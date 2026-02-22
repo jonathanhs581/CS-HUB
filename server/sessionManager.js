@@ -1,0 +1,503 @@
+const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, makeCacheableSignalKeyStore } = require('@whiskeysockets/baileys');
+const path = require('path');
+const fs = require('fs');
+const qrcode = require('qrcode');
+const { dbRun, dbAll, dbGet, saveDB, saveDBNow, dbTransaction } = require('./db');
+
+// Store active sockets
+const activeSessions = new Map();
+
+// Track reconnect attempts per session (prevent infinite loops)
+const reconnectAttempts = new Map();
+const MAX_RECONNECT_ATTEMPTS = 3;
+
+const AUTH_DIR = path.join(__dirname, 'auth_sessions');
+if (!fs.existsSync(AUTH_DIR)) {
+    fs.mkdirSync(AUTH_DIR, { recursive: true });
+}
+
+/**
+ * Extract text content from a Baileys message object
+ */
+function extractMessageText(msg) {
+    if (!msg.message) return null;
+
+    const m = msg.message;
+
+    // Direct text messages
+    if (m.conversation) return m.conversation;
+    if (m.extendedTextMessage?.text) return m.extendedTextMessage.text;
+
+    // Media with captions
+    if (m.imageMessage?.caption) return m.imageMessage.caption;
+    if (m.videoMessage?.caption) return m.videoMessage.caption;
+    if (m.documentMessage?.caption) return m.documentMessage.caption;
+
+    // Named media
+    if (m.imageMessage) return '[Image]';
+    if (m.videoMessage) return '[Video]';
+    if (m.audioMessage) return '[Audio]';
+    if (m.stickerMessage) return '[Sticker]';
+    if (m.documentMessage) return `[Document: ${m.documentMessage.title || 'file'}]`;
+    if (m.contactMessage) return `[Contact: ${m.contactMessage.displayName || 'unknown'}]`;
+    if (m.locationMessage) return '[Location]';
+
+    // Protocol messages (reactions, polls, etc.)
+    if (m.reactionMessage) return null; // skip reactions
+    if (m.protocolMessage) return null; // skip protocol messages
+    if (m.senderKeyDistributionMessage) return null; // skip key distribution
+
+    return '[Media]';
+}
+
+/**
+ * Create or restore a Baileys session
+ */
+async function createSession(sessionId, sessionName, io) {
+    const sessionDir = path.join(AUTH_DIR, sessionId);
+
+    if (!fs.existsSync(sessionDir)) {
+        fs.mkdirSync(sessionDir, { recursive: true });
+    }
+
+    console.log(`[${sessionId}] Starting Baileys connection...`);
+
+    let state, saveCreds;
+    try {
+        const authState = await useMultiFileAuthState(sessionDir);
+        state = authState.state;
+        saveCreds = authState.saveCreds;
+    } catch (err) {
+        console.error(`[${sessionId}] Auth state error:`, err.message);
+        throw err;
+    }
+
+    // Custom logger that's quiet but surfaces important info
+    const logger = {
+        level: 'silent',
+        info: () => { },
+        debug: () => { },
+        warn: () => { },
+        error: () => { },
+        trace: () => { },
+        child: function () { return this; },
+    };
+
+    let sock;
+    try {
+        sock = makeWASocket({
+            auth: {
+                creds: state.creds,
+                keys: makeCacheableSignalKeyStore(state.keys, logger),
+            },
+            printQRInTerminal: false,
+            defaultQueryTimeoutMs: 60000,
+            connectTimeoutMs: 30000,
+            syncFullHistory: true,
+            logger,
+        });
+    } catch (err) {
+        console.error(`[${sessionId}] makeWASocket error:`, err.message);
+        throw err;
+    }
+
+    activeSessions.set(sessionId, sock);
+
+    // Upsert session in DB
+    const existing = dbGet('SELECT id FROM sessions WHERE id = ?', [sessionId]);
+    if (existing) {
+        dbRun('UPDATE sessions SET status = ? WHERE id = ?', ['scanning', sessionId]);
+    } else {
+        dbRun('INSERT INTO sessions (id, name, status) VALUES (?, ?, ?)', [sessionId, sessionName, 'scanning']);
+    }
+
+    // ─── Helper: process & store a single message ───
+    // Cache: participant JID → display name (built from pushName over time)
+    const participantNames = new Map();
+
+    function resolveParticipantName(participantJid, pushName) {
+        // If we have pushName, cache it and return
+        if (pushName) {
+            participantNames.set(participantJid, pushName);
+            return pushName;
+        }
+
+        // Check our in-memory cache
+        if (participantNames.has(participantJid)) {
+            return participantNames.get(participantJid);
+        }
+
+        // Look up in contacts DB (they may have a @s.whatsapp.net entry)
+        const phoneJid = participantJid.replace('@lid', '@s.whatsapp.net');
+        const fromContacts = dbGet(
+            'SELECT name FROM contacts WHERE session_id = ? AND (jid = ? OR jid = ?)',
+            [sessionId, participantJid, phoneJid]
+        );
+        if (fromContacts?.name && !/^\d{10,}$/.test(fromContacts.name)) {
+            participantNames.set(participantJid, fromContacts.name);
+            return fromContacts.name;
+        }
+
+        // Last resort: format the number or show short ID
+        const raw = participantJid.split('@')[0];
+        // If it looks like a phone number (starts with country code, reasonable length)
+        if (/^\d{7,15}$/.test(raw)) {
+            return `+${raw}`;
+        }
+        // LID or other weird ID — show last 4 digits
+        return `User-${raw.slice(-4)}`;
+    }
+
+    function processMessage(msg, emitToFrontend = false) {
+        if (!msg.message) return;
+        const remoteJid = msg.key?.remoteJid;
+        if (!remoteJid || remoteJid === 'status@broadcast') return;
+
+        const messageText = extractMessageText(msg);
+        if (!messageText) return; // skip protocol/reaction messages
+
+        const isFromMe = msg.key.fromMe ? 1 : 0;
+        const timestamp = msg.messageTimestamp
+            ? (typeof msg.messageTimestamp === 'object'
+                ? (msg.messageTimestamp.low || msg.messageTimestamp.toNumber?.() || Number(msg.messageTimestamp))
+                : Number(msg.messageTimestamp))
+            : Math.floor(Date.now() / 1000);
+
+        const isGroup = remoteJid.endsWith('@g.us');
+
+        // Resolve sender name
+        let sender;
+        if (isGroup) {
+            const participant = msg.key.participant || '';
+            sender = resolveParticipantName(participant, msg.pushName || '');
+        } else {
+            sender = msg.pushName || remoteJid.split('@')[0];
+        }
+
+        const messageId = msg.key.id || `msg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+
+        // Save/update contact — for groups, don't overwrite group name with participant name
+        const existingContact = dbGet('SELECT name FROM contacts WHERE session_id = ? AND jid = ?', [sessionId, remoteJid]);
+        const contactName = existingContact?.name || (isGroup ? (remoteJid.split('@')[0]) : sender);
+
+        dbRun(
+            `INSERT INTO contacts (session_id, jid, name, last_message, last_timestamp)
+             VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT(session_id, jid) DO UPDATE SET
+                last_message = excluded.last_message,
+                last_timestamp = MAX(excluded.last_timestamp, contacts.last_timestamp),
+                name = CASE WHEN contacts.name = '' OR contacts.name IS NULL THEN excluded.name ELSE contacts.name END`,
+            [sessionId, remoteJid, contactName, messageText, timestamp]
+        );
+
+        // Save message — include sender for group messages
+        dbRun(
+            `INSERT OR IGNORE INTO messages (session_id, remote_jid, sender, message_text, timestamp, is_from_me, message_id) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            [sessionId, remoteJid, sender, messageText, timestamp, isFromMe, messageId]
+        );
+
+        // Emit real-time messages to frontend
+        if (emitToFrontend) {
+            io.emit('new-message', {
+                sessionId, remoteJid, sender, messageText, timestamp,
+                isFromMe: Boolean(isFromMe), messageId, isGroup,
+            });
+        }
+    }
+
+    // ─── Connection updates ───
+    sock.ev.on('connection.update', async (update) => {
+        const { connection, lastDisconnect, qr } = update;
+
+        if (qr) {
+            console.log(`[${sessionId}] ✅ QR code received!`);
+            try {
+                const qrDataUrl = await qrcode.toDataURL(qr, { width: 300 });
+                console.log(`[${sessionId}] ✅ Emitting QR to clients (${qrDataUrl.length} bytes)`);
+                dbRun('UPDATE sessions SET status = ? WHERE id = ?', ['scanning', sessionId]);
+                io.emit('qr', { sessionId, qr: qrDataUrl });
+                io.emit('connection-status', { sessionId, status: 'scanning' });
+            } catch (err) {
+                console.error(`[${sessionId}] QR conversion error:`, err.message);
+            }
+        }
+
+        if (connection === 'close') {
+            const statusCode = lastDisconnect?.error?.output?.statusCode;
+            const reason = lastDisconnect?.error?.message || 'Unknown';
+            console.log(`[${sessionId}] Connection closed. Code: ${statusCode}, Reason: ${reason}`);
+
+            const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
+            dbRun('UPDATE sessions SET status = ? WHERE id = ?', ['disconnected', sessionId]);
+            io.emit('connection-status', { sessionId, status: 'disconnected' });
+            activeSessions.delete(sessionId);
+
+            if (shouldReconnect) {
+                const attempts = (reconnectAttempts.get(sessionId) || 0) + 1;
+                reconnectAttempts.set(sessionId, attempts);
+                if (attempts <= MAX_RECONNECT_ATTEMPTS) {
+                    const delay = Math.min(attempts * 5000, 15000);
+                    console.log(`[${sessionId}] Reconnecting (attempt ${attempts}/${MAX_RECONNECT_ATTEMPTS}) in ${delay / 1000}s...`);
+                    setTimeout(() => {
+                        createSession(sessionId, sessionName, io).catch((err) => {
+                            console.error(`[${sessionId}] Reconnect failed:`, err.message);
+                        });
+                    }, delay);
+                } else {
+                    console.log(`[${sessionId}] Max reconnect attempts reached.`);
+                }
+            } else {
+                console.log(`[${sessionId}] Logged out. Cleaning auth.`);
+                if (fs.existsSync(sessionDir)) {
+                    fs.rmSync(sessionDir, { recursive: true, force: true });
+                }
+            }
+        }
+
+        if (connection === 'open') {
+            console.log(`[${sessionId}] ✅ Connected to WhatsApp!`);
+            reconnectAttempts.delete(sessionId);
+            dbRun('UPDATE sessions SET status = ? WHERE id = ?', ['connected', sessionId]);
+            io.emit('connection-status', { sessionId, status: 'connected' });
+        }
+    });
+
+    sock.ev.on('creds.update', saveCreds);
+
+    // ─── Messages ───
+    sock.ev.on('messages.upsert', ({ messages: msgs, type }) => {
+        console.log(`[${sessionId}] messages.upsert: type=${type}, count=${msgs.length}`);
+        const isRealTime = type === 'notify';
+        for (const msg of msgs) {
+            try {
+                processMessage(msg, isRealTime);
+            } catch (err) {
+                // silently skip bad messages
+            }
+        }
+        saveDB();
+        // For non-notify (history sync), tell frontend to refresh
+        if (!isRealTime && msgs.length > 0) {
+            io.emit('history-sync', { sessionId });
+        }
+    });
+
+    // ─── Chats (conversation list) ───
+    sock.ev.on('chats.upsert', (chats) => {
+        console.log(`[${sessionId}] 📋 chats.upsert: ${chats.length} chats`);
+        for (const chat of chats) {
+            if (!chat.id || chat.id === 'status@broadcast') continue;
+            const name = chat.name || chat.id.split('@')[0];
+            const lastTs = chat.conversationTimestamp
+                ? (typeof chat.conversationTimestamp === 'object'
+                    ? (chat.conversationTimestamp.low || Number(chat.conversationTimestamp))
+                    : Number(chat.conversationTimestamp))
+                : 0;
+            const lastMsg = chat.lastMessage?.message
+                ? (extractMessageText(chat.lastMessage) || '')
+                : '';
+            dbRun(
+                `INSERT OR REPLACE INTO contacts (session_id, jid, name, last_message, last_timestamp) VALUES (?, ?, ?, ?, ?)`,
+                [sessionId, chat.id, name, lastMsg, lastTs]
+            );
+        }
+        saveDB();
+        io.emit('history-sync', { sessionId });
+    });
+
+    sock.ev.on('chats.update', (updates) => {
+        console.log(`[${sessionId}] 📋 chats.update: ${updates.length} updates`);
+        for (const update of updates) {
+            if (!update.id || update.id === 'status@broadcast') continue;
+            // Update existing contact's timestamp if newer
+            const existing = dbGet('SELECT * FROM contacts WHERE session_id = ? AND jid = ?', [sessionId, update.id]);
+            if (existing && update.conversationTimestamp) {
+                const newTs = typeof update.conversationTimestamp === 'object'
+                    ? (update.conversationTimestamp.low || Number(update.conversationTimestamp))
+                    : Number(update.conversationTimestamp);
+                if (newTs > (existing.last_timestamp || 0)) {
+                    dbRun('UPDATE contacts SET last_timestamp = ? WHERE session_id = ? AND jid = ?',
+                        [newTs, sessionId, update.id]);
+                }
+            }
+        }
+        saveDB();
+    });
+
+    // ─── Contacts ───
+    sock.ev.on('contacts.upsert', (contacts) => {
+        console.log(`[${sessionId}] 👤 contacts.upsert: ${contacts.length} contacts`);
+        for (const contact of contacts) {
+            if (!contact.id || contact.id === 'status@broadcast') continue;
+            const name = contact.name || contact.notify || contact.id.split('@')[0];
+            // Only update the name, don't overwrite message data
+            const existing = dbGet('SELECT * FROM contacts WHERE session_id = ? AND jid = ?', [sessionId, contact.id]);
+            if (existing) {
+                dbRun('UPDATE contacts SET name = ? WHERE session_id = ? AND jid = ?',
+                    [name, sessionId, contact.id]);
+            } else {
+                dbRun('INSERT INTO contacts (session_id, jid, name, last_message, last_timestamp) VALUES (?, ?, ?, ?, ?)',
+                    [sessionId, contact.id, name, '', 0]);
+            }
+        }
+        saveDB();
+        io.emit('history-sync', { sessionId });
+    });
+
+    sock.ev.on('contacts.update', (updates) => {
+        for (const update of updates) {
+            if (!update.id) continue;
+            const name = update.name || update.notify;
+            if (name) {
+                dbRun('UPDATE contacts SET name = ? WHERE session_id = ? AND jid = ?',
+                    [name, sessionId, update.id]);
+            }
+        }
+        saveDB();
+    });
+
+    // ─── History sync (Baileys 6.x) ───
+    sock.ev.on('messaging-history.set', ({ chats, contacts: syncedContacts, messages: syncedMsgs, isLatest }) => {
+        console.log(`[${sessionId}] 📋 messaging-history.set: ${chats?.length || 0} chats, ${syncedContacts?.length || 0} contacts, ${syncedMsgs?.length || 0} msgs, isLatest=${isLatest}`);
+
+        if (syncedContacts) {
+            for (const contact of syncedContacts) {
+                if (!contact.id || contact.id === 'status@broadcast') continue;
+                const name = contact.name || contact.notify || contact.id.split('@')[0];
+                const existing = dbGet('SELECT * FROM contacts WHERE session_id = ? AND jid = ?', [sessionId, contact.id]);
+                if (!existing) {
+                    dbRun('INSERT INTO contacts (session_id, jid, name, last_message, last_timestamp) VALUES (?, ?, ?, ?, ?)',
+                        [sessionId, contact.id, name, '', 0]);
+                } else if (name !== contact.id.split('@')[0]) {
+                    dbRun('UPDATE contacts SET name = ? WHERE session_id = ? AND jid = ?',
+                        [name, sessionId, contact.id]);
+                }
+            }
+        }
+
+        if (chats) {
+            for (const chat of chats) {
+                if (!chat.id || chat.id === 'status@broadcast') continue;
+                const name = chat.name || chat.id.split('@')[0];
+                const lastTs = chat.conversationTimestamp
+                    ? (typeof chat.conversationTimestamp === 'object'
+                        ? (chat.conversationTimestamp.low || Number(chat.conversationTimestamp))
+                        : Number(chat.conversationTimestamp))
+                    : 0;
+                dbRun(
+                    `INSERT OR REPLACE INTO contacts (session_id, jid, name, last_message, last_timestamp) VALUES (?, ?, ?, COALESCE((SELECT last_message FROM contacts WHERE session_id = ? AND jid = ?), ''), ?)`,
+                    [sessionId, chat.id, name, sessionId, chat.id, lastTs]
+                );
+            }
+        }
+
+        if (syncedMsgs) {
+            for (const msg of syncedMsgs) {
+                try { processMessage(msg, false); } catch (e) { }
+            }
+        }
+
+        saveDB();
+        io.emit('history-sync', { sessionId });
+    });
+
+    return sock;
+}
+
+/**
+ * Send a message
+ */
+async function sendMessage(sessionId, jid, text) {
+    const sock = activeSessions.get(sessionId);
+    if (!sock) throw new Error('Session not found or not connected');
+
+    const result = await sock.sendMessage(jid, { text });
+    const timestamp = Math.floor(Date.now() / 1000);
+    const messageId = result.key.id;
+
+    dbRun(
+        `INSERT OR IGNORE INTO messages (session_id, remote_jid, sender, message_text, timestamp, is_from_me, message_id) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [sessionId, jid, 'me', text, timestamp, 1, messageId]
+    );
+    dbRun(
+        `INSERT OR REPLACE INTO contacts (session_id, jid, name, last_message, last_timestamp) VALUES (?, ?, ?, ?, ?)`,
+        [sessionId, jid, jid.split('@')[0], text, timestamp]
+    );
+    saveDB();
+
+    return { messageId, timestamp };
+}
+
+function getSession(sessionId) {
+    return activeSessions.get(sessionId);
+}
+
+function deleteSession(sessionId) {
+    const sock = activeSessions.get(sessionId);
+    if (sock) {
+        try { sock.end(); } catch (e) { }
+        activeSessions.delete(sessionId);
+    }
+    reconnectAttempts.delete(sessionId);
+    const sessionDir = path.join(AUTH_DIR, sessionId);
+    if (fs.existsSync(sessionDir)) {
+        fs.rmSync(sessionDir, { recursive: true, force: true });
+    }
+    dbRun('DELETE FROM sessions WHERE id = ?', [sessionId]);
+    dbRun('DELETE FROM contacts WHERE session_id = ?', [sessionId]);
+    dbRun('DELETE FROM messages WHERE session_id = ?', [sessionId]);
+    saveDBNow();
+}
+
+async function restoreAllSessions(io) {
+    const sessions = dbAll('SELECT id, name FROM sessions');
+    console.log(`[Startup] Found ${sessions.length} sessions to restore`);
+    for (const session of sessions) {
+        console.log(`[Startup] Restoring: ${session.name} (${session.id})`);
+        try {
+            await createSession(session.id, session.name, io);
+        } catch (err) {
+            console.error(`[Startup] Failed to restore ${session.id}:`, err.message);
+        }
+    }
+}
+
+async function restoreSession(sessionId, io) {
+    const session = dbGet('SELECT id, name FROM sessions WHERE id = ?', [sessionId]);
+    if (!session) throw new Error('Session not found');
+    const existingSock = activeSessions.get(sessionId);
+    if (existingSock) {
+        try { existingSock.end(); } catch (e) { }
+        activeSessions.delete(sessionId);
+    }
+    reconnectAttempts.delete(sessionId);
+    await createSession(session.id, session.name, io);
+    return { id: session.id, name: session.name, status: 'scanning' };
+}
+
+async function newQRSession(sessionId, io) {
+    const session = dbGet('SELECT id, name FROM sessions WHERE id = ?', [sessionId]);
+    if (!session) throw new Error('Session not found');
+    const existingSock = activeSessions.get(sessionId);
+    if (existingSock) {
+        try { existingSock.end(); } catch (e) { }
+        activeSessions.delete(sessionId);
+    }
+    reconnectAttempts.delete(sessionId);
+    const sessionDir = path.join(AUTH_DIR, sessionId);
+    if (fs.existsSync(sessionDir)) {
+        fs.rmSync(sessionDir, { recursive: true, force: true });
+    }
+    await createSession(session.id, session.name, io);
+    return { id: session.id, name: session.name, status: 'scanning' };
+}
+
+module.exports = {
+    createSession,
+    sendMessage,
+    getSession,
+    deleteSession,
+    restoreAllSessions,
+    restoreSession,
+    newQRSession,
+};

@@ -1,0 +1,28 @@
+# Dependencies
+node_modules/
+
+# Database
+server/wa_dashboard.db
+
+# Auth sessions (contains private keys)
+server/auth_sessions/
+
+# Build output
+client/dist/
+
+# Environment
+.env
+.env.local
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE
+.vscode/
+.idea/
+
+# Logs
+*.log
+npm-debug.log*
