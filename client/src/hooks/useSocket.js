@@ -43,6 +43,7 @@ export default function useSocket({
         socket.on('message-error', (data) => callbackRefs.current.onMessageError?.(data));
         socket.on('session-deleted', (data) => callbackRefs.current.onSessionDeleted?.(data));
         socket.on('history-sync', (data) => callbackRefs.current.onHistorySync?.(data));
+        socket.on('unread-update', (data) => callbackRefs.current.onUnreadUpdate?.(data));
 
         return () => {
             socket.disconnect();

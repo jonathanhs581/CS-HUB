@@ -183,20 +183,21 @@ export default function ContactList({ contacts, selectedContact, onSelectContact
                             <div style={{ flex: 1, minWidth: 0 }}>
                                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                                     <p style={{
-                                        fontSize: 14, fontWeight: 500,
+                                        fontSize: 14, fontWeight: contact.unread_count > 0 ? 700 : 500,
                                         color: 'var(--text-primary)',
                                         lineHeight: 1.4,
                                         overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
                                     }}>
                                         {displayName}
                                     </p>
-                                    <span style={{ fontSize: 11, color: 'var(--text-secondary)', flexShrink: 0 }}>
+                                    <span style={{ fontSize: 11, color: contact.unread_count > 0 ? 'var(--accent-green)' : 'var(--text-secondary)', flexShrink: 0 }}>
                                         {formatTimestamp(contact.last_timestamp)}
                                     </span>
                                 </div>
                                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 4 }}>
                                     <p style={{
-                                        fontSize: 12, color: 'var(--text-secondary)',
+                                        fontSize: 12, color: contact.unread_count > 0 ? 'var(--text-primary)' : 'var(--text-secondary)',
+                                        fontWeight: contact.unread_count > 0 ? 500 : 400,
                                         lineHeight: 1.4,
                                         overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
                                     }}>

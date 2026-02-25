@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { HiOutlinePlus, HiOutlineTrash, HiOutlineArrowPath, HiOutlineQrCode, HiOutlineEllipsisVertical, HiOutlinePencilSquare } from 'react-icons/hi2';
-import { BsWhatsapp } from 'react-icons/bs';
+import { BsWhatsapp, BsBell, BsBellSlash } from 'react-icons/bs';
 
 const STATUS_CONFIG = {
     connected: { color: '#00A884', label: 'Connected', pulse: true },
@@ -120,6 +120,7 @@ function RenameInput({ session, onSave, onCancel }) {
 
 export default function Sidebar({
     sessions,
+    contacts,
     selectedSession,
     onSelectSession,
     onAddSession,
@@ -127,6 +128,8 @@ export default function Sidebar({
     onReconnect,
     onNewQR,
     onRename,
+    notificationsEnabled,
+    onToggleNotifications,
 }) {
     const [openDropdown, setOpenDropdown] = useState(null);
     const [renamingSession, setRenamingSession] = useState(null);
@@ -153,6 +156,47 @@ export default function Sidebar({
                             Multi-Number
                         </p>
                     </div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <button
+                        onClick={onToggleNotifications}
+                        title={notificationsEnabled ? 'Notifications ON' : 'Notifications OFF'}
+                        style={{
+                            background: 'transparent',
+                            border: 'none',
+                            color: notificationsEnabled ? 'var(--accent-green)' : 'var(--text-secondary)',
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            padding: 6,
+                            borderRadius: '50%',
+                            transition: 'background 0.2s',
+                        }}
+                        onMouseEnter={(e) => e.currentTarget.style.background = 'var(--bg-contact-hover)'}
+                        onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
+                    >
+                        {notificationsEnabled ? <BsBell size={18} /> : <BsBellSlash size={18} />}
+                    </button>
+                    <button
+                        onClick={onAddSession}
+                        style={{
+                            background: 'transparent',
+                            border: 'none',
+                            color: 'var(--accent-green)',
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            padding: 6,
+                            borderRadius: '50%',
+                            transition: 'background 0.2s',
+                        }}
+                        onMouseEnter={(e) => e.currentTarget.style.background = 'var(--bg-contact-hover)'}
+                        onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
+                    >
+                        <HiOutlinePlus size={20} />
+                    </button>
                 </div>
             </div>
 
@@ -182,6 +226,10 @@ export default function Sidebar({
                 {sessions.map((session) => {
                     const statusCfg = STATUS_CONFIG[session.status] || STATUS_CONFIG.disconnected;
                     const isActive = selectedSession?.id === session.id;
+
+                    const sessionUnread = contacts
+                        .filter(c => c.session_id === session.id)
+                        .reduce((sum, c) => sum + (c.unread_count || 0), 0);
 
                     return (
                         <div key={session.id} style={{ position: 'relative', marginBottom: 2 }}>
@@ -225,21 +273,35 @@ export default function Sidebar({
                                     />
                                 </div>
                                 <div style={{ flex: 1, minWidth: 0 }}>
-                                    {renamingSession === session.id ? (
-                                        <RenameInput
-                                            session={session}
-                                            onSave={onRename}
-                                            onCancel={() => setRenamingSession(null)}
-                                        />
-                                    ) : (
-                                        <p style={{
-                                            fontSize: 13, fontWeight: 500,
-                                            color: isActive ? 'var(--text-primary)' : 'var(--text-primary)',
-                                            overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-                                        }}>
-                                            {session.name}
-                                        </p>
-                                    )}
+                                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 4 }}>
+                                        {renamingSession === session.id ? (
+                                            <RenameInput
+                                                session={session}
+                                                onSave={onRename}
+                                                onCancel={() => setRenamingSession(null)}
+                                            />
+                                        ) : (
+                                            <p style={{
+                                                fontSize: 13, fontWeight: 500,
+                                                color: isActive ? 'var(--text-primary)' : 'var(--text-primary)',
+                                                overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+                                            }}>
+                                                {session.name}
+                                            </p>
+                                        )}
+                                        {sessionUnread > 0 && (
+                                            <span style={{
+                                                flexShrink: 0,
+                                                minWidth: 18, height: 18, borderRadius: 9,
+                                                background: 'var(--accent-green)',
+                                                color: '#fff', fontSize: 9, fontWeight: 700,
+                                                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                                padding: '0 4px',
+                                            }}>
+                                                {sessionUnread > 99 ? '99+' : sessionUnread}
+                                            </span>
+                                        )}
+                                    </div>
                                     <p style={{
                                         fontSize: 10,
                                         color: session.status === 'connected' ? 'var(--accent-green)'

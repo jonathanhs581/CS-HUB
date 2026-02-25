@@ -122,13 +122,39 @@ app.get('/api/sessions/:id/messages/:jid', (req, res) => {
 
     const messages = dbAll(sql, params).reverse(); // Reverse to get chronological order
 
-    // Reset unread count
+    // Reset unread count and notify frontend
     dbRun(
         'UPDATE contacts SET unread_count = 0 WHERE session_id = ? AND jid = ?',
         [req.params.id, req.params.jid]
     );
+    io.emit('unread-update', {
+        sessionId: req.params.id,
+        remoteJid: req.params.jid,
+        unreadCount: 0
+    });
 
     res.json(messages);
+});
+
+// Mark a contact as read
+app.post('/api/sessions/:id/contacts/:jid/read', (req, res) => {
+    try {
+        dbRun(
+            'UPDATE contacts SET unread_count = 0 WHERE session_id = ? AND jid = ?',
+            [req.params.id, req.params.jid]
+        );
+        saveDB(); // Debounced save
+
+        io.emit('unread-update', {
+            sessionId: req.params.id,
+            remoteJid: req.params.jid,
+            unreadCount: 0
+        });
+
+        res.json({ success: true });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
 });
 
 // ──────────── SOCKET.IO ────────────
@@ -137,8 +163,10 @@ io.on('connection', (socket) => {
     console.log('Client connected:', socket.id);
 
     socket.on('send-message', async ({ sessionId, jid, text }) => {
+        console.log(`[socket] send-message from ${socket.id}: sessionId=${sessionId}, jid=${jid}, textLength=${text?.length}`);
         try {
             const result = await sendMessage(sessionId, jid, text);
+            console.log(`[send-message] ✅ Sent! messageId=${result.messageId}`);
             socket.emit('message-sent', {
                 sessionId,
                 remoteJid: jid,
@@ -148,6 +176,7 @@ io.on('connection', (socket) => {
                 isFromMe: true,
             });
         } catch (err) {
+            console.error(`[send-message] ❌ Error:`, err.message);
             socket.emit('message-error', { error: err.message });
         }
     });

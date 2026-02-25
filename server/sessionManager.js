@@ -181,14 +181,22 @@ async function createSession(sessionId, sessionName, io) {
         const contactName = existingContact?.name || (isGroup ? (remoteJid.split('@')[0]) : sender);
 
         dbRun(
-            `INSERT INTO contacts (session_id, jid, name, last_message, last_timestamp)
-             VALUES (?, ?, ?, ?, ?)
+            `INSERT INTO contacts (session_id, jid, name, last_message, last_timestamp, unread_count)
+             VALUES (?, ?, ?, ?, ?, ?)
              ON CONFLICT(session_id, jid) DO UPDATE SET
                 last_message = excluded.last_message,
                 last_timestamp = MAX(excluded.last_timestamp, contacts.last_timestamp),
+                unread_count = CASE WHEN ? = 0 THEN contacts.unread_count + 1 ELSE contacts.unread_count END,
                 name = CASE WHEN contacts.name = '' OR contacts.name IS NULL THEN excluded.name ELSE contacts.name END`,
-            [sessionId, remoteJid, contactName, messageText, timestamp]
+            [sessionId, remoteJid, contactName, messageText, timestamp, isFromMe ? 0 : 1, isFromMe]
         );
+
+        // Fetch new unread count if it's an incoming message
+        let newUnreadCount = 0;
+        if (!isFromMe) {
+            const updatedContact = dbGet('SELECT unread_count FROM contacts WHERE session_id = ? AND jid = ?', [sessionId, remoteJid]);
+            newUnreadCount = updatedContact?.unread_count || 0;
+        }
 
         // Save message — include sender for group messages
         dbRun(
@@ -202,6 +210,14 @@ async function createSession(sessionId, sessionName, io) {
                 sessionId, remoteJid, sender, messageText, timestamp,
                 isFromMe: Boolean(isFromMe), messageId, isGroup,
             });
+
+            if (!isFromMe) {
+                io.emit('unread-update', {
+                    sessionId,
+                    remoteJid,
+                    unreadCount: newUnreadCount
+                });
+            }
         }
     }
 
@@ -408,24 +424,40 @@ async function createSession(sessionId, sessionName, io) {
  * Send a message
  */
 async function sendMessage(sessionId, jid, text) {
+    console.log(`[sendMessage] sessionId=${sessionId}, jid=${jid}, textLength=${text?.length}`);
     const sock = activeSessions.get(sessionId);
-    if (!sock) throw new Error('Session not found or not connected');
+    if (!sock) {
+        console.error(`[sendMessage] ❌ Session ${sessionId} not found`);
+        throw new Error('Session not found or not connected');
+    }
 
-    const result = await sock.sendMessage(jid, { text });
-    const timestamp = Math.floor(Date.now() / 1000);
-    const messageId = result.key.id;
+    try {
+        console.log(`[sendMessage] 🚀 Sending to Baileys...`);
+        const result = await sock.sendMessage(jid, { text });
+        console.log(`[sendMessage] ✅ Baileys success:`, JSON.stringify(result?.key));
+        const timestamp = Math.floor(Date.now() / 1000);
+        const messageId = result.key.id;
 
-    dbRun(
-        `INSERT OR IGNORE INTO messages (session_id, remote_jid, sender, message_text, timestamp, is_from_me, message_id) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [sessionId, jid, 'me', text, timestamp, 1, messageId]
-    );
-    dbRun(
-        `INSERT OR REPLACE INTO contacts (session_id, jid, name, last_message, last_timestamp) VALUES (?, ?, ?, ?, ?)`,
-        [sessionId, jid, jid.split('@')[0], text, timestamp]
-    );
-    saveDB();
+        dbRun(
+            `INSERT OR IGNORE INTO messages (session_id, remote_jid, sender, message_text, timestamp, is_from_me, message_id) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+            [sessionId, jid, 'me', text, timestamp, 1, messageId]
+        );
+        // Avoid overwriting group name with raw number JID if contact already exists
+        dbRun(
+            `INSERT INTO contacts (session_id, jid, name, last_message, last_timestamp)
+             VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT(session_id, jid) DO UPDATE SET
+                last_message = excluded.last_message,
+                last_timestamp = excluded.last_timestamp`,
+            [sessionId, jid, jid.split('@')[0], text, timestamp]
+        );
+        saveDB();
 
-    return { messageId, timestamp };
+        return { messageId, timestamp };
+    } catch (err) {
+        console.error(`[sendMessage] ❌ Baileys error:`, err.message, err.stack?.split('\n').slice(0, 3).join('\n'));
+        throw err;
+    }
 }
 
 function getSession(sessionId) {
