@@ -1,33 +1,26 @@
 import { useState, useMemo } from 'react';
-import { HiOutlineMagnifyingGlass, HiOutlineUserGroup } from 'react-icons/hi2';
+import { HiOutlineMagnifyingGlass, HiOutlineUserGroup, HiOutlineUserPlus } from 'react-icons/hi2';
 import { BsChatDots } from 'react-icons/bs';
+import { useRole } from '../hooks/useRole';
+import { useAuth } from '../context/AuthContext';
 
 function formatTimestamp(ts) {
     if (!ts) return '';
     const date = new Date(ts * 1000);
     const now = new Date();
     const isToday = date.toDateString() === now.toDateString();
-    if (isToday) {
-        return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    }
+    if (isToday) return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const yesterday = new Date(now);
     yesterday.setDate(yesterday.getDate() - 1);
-    if (date.toDateString() === yesterday.toDateString()) {
-        return 'Yesterday';
-    }
+    if (date.toDateString() === yesterday.toDateString()) return 'Yesterday';
     return date.toLocaleDateString([], { month: 'short', day: 'numeric' });
 }
 
-/**
- * Filter valid chat JIDs — allow personal chats AND groups
- * Skip: status@broadcast, @lid, @broadcast (non-status)
- */
 function isValidChatJid(jid) {
     if (!jid) return false;
     if (jid === 'status@broadcast') return false;
     if (jid.endsWith('@lid')) return false;
     if (jid.endsWith('@broadcast') && jid !== 'status@broadcast') return false;
-    // Allow @s.whatsapp.net (DMs) and @g.us (groups)
     if (jid.endsWith('@s.whatsapp.net')) {
         const localPart = jid.split('@')[0];
         return /^\d+/.test(localPart);
@@ -43,38 +36,70 @@ function isGroupJid(jid) {
 function formatDisplayName(contact) {
     const name = contact.name || '';
     const jidNumber = contact.jid?.split('@')[0] || '';
-
-    if (isGroupJid(contact.jid)) {
-        // For groups, show group name or fallback to JID
-        return name || jidNumber;
-    }
-
-    // DM: if we have a real name (not just a number), use it
-    if (name && name !== jidNumber && !/^\d+$/.test(name)) {
-        return name;
-    }
+    if (isGroupJid(contact.jid)) return name || jidNumber;
+    if (name && !/^\d+$/.test(name)) return name;
     const number = name && /^\d+$/.test(name) ? name : jidNumber;
     if (number) return `+${number}`;
     return 'Unknown';
 }
 
-export default function ContactList({ contacts, selectedContact, onSelectContact, sessionName }) {
-    const [search, setSearch] = useState('');
+const TAG_CONFIG = {
+    billing: { label: '💳 Billing', bg: 'rgba(234, 179, 8, 0.15)', color: '#eab308' },
+    teknis: { label: '🔧 Teknis', bg: 'rgba(56, 189, 248, 0.15)', color: '#38bdf8' },
+    komplain: { label: '😠 Komplain', bg: 'rgba(239, 68, 68, 0.15)', color: '#ef4444' },
+    refund: { label: '↩️ Refund', bg: 'rgba(168, 85, 247, 0.15)', color: '#a855f7' },
+    umum: { label: '💬 Umum', bg: 'rgba(156, 163, 175, 0.15)', color: '#9ca3af' },
+    urgent: { label: '🚨 URGENT', bg: 'rgba(239, 68, 68, 0.2)', color: '#f87171', bold: true },
+};
+const TAG_FILTERS = ['all', 'urgent', 'billing', 'teknis', 'komplain', 'refund', 'umum'];
 
-    // Filter: valid personal chats + groups
-    const validContacts = useMemo(() => {
-        return contacts.filter((c) => isValidChatJid(c.jid));
-    }, [contacts]);
+export default function ContactList({ contacts, selectedContact, onSelectContact, sessionName, usersMap, onAssign }) {
+    const [search, setSearch] = useState('');
+    const [tagFilter, setTagFilter] = useState('all');
+    const { canDo, isAgent } = useRole();
+    const { user } = useAuth();
+    const canAssign = canDo('assign_chat');
+    const canViewAll = canDo('view_all_chats');
+
+    // For agents: only show contacts assigned to them
+    const visibleContacts = useMemo(() => {
+        const valid = contacts.filter(c => isValidChatJid(c.jid));
+        if (isAgent) return valid.filter(c => c.assigned_to === user?.id);
+        return valid;
+    }, [contacts, isAgent, user]);
 
     const filtered = useMemo(() => {
-        if (!search.trim()) return validContacts;
-        const q = search.toLowerCase();
-        return validContacts.filter((c) => {
-            const displayName = formatDisplayName(c).toLowerCase();
-            const jidNum = c.jid?.split('@')[0] || '';
-            return displayName.includes(q) || jidNum.includes(q);
+        let result = visibleContacts;
+        if (tagFilter !== 'all') {
+            result = result.filter(c => c.tag === tagFilter);
+        }
+        if (search.trim()) {
+            const q = search.toLowerCase();
+            result = result.filter(c => {
+                const displayName = formatDisplayName(c).toLowerCase();
+                const jidNum = c.jid?.split('@')[0] || '';
+                return displayName.includes(q) || jidNum.includes(q);
+            });
+        }
+
+        // Sort: Urgent first, then by last_timestamp
+        return [...result].sort((a, b) => {
+            if (a.tag === 'urgent' && b.tag !== 'urgent') return -1;
+            if (b.tag === 'urgent' && a.tag !== 'urgent') return 1;
+            return (b.last_timestamp || 0) - (a.last_timestamp || 0);
         });
-    }, [validContacts, search]);
+    }, [visibleContacts, search, tagFilter]);
+
+    // Tag counts calculation
+    const tagCounts = useMemo(() => {
+        const counts = { all: visibleContacts.length };
+        visibleContacts.forEach(c => {
+            if (c.tag && TAG_CONFIG[c.tag]) {
+                counts[c.tag] = (counts[c.tag] || 0) + 1;
+            }
+        });
+        return counts;
+    }, [visibleContacts]);
 
     return (
         <div style={{ display: 'flex', flexDirection: 'column', height: '100%', width: '100%' }}>
@@ -87,17 +112,15 @@ export default function ContactList({ contacts, selectedContact, onSelectContact
                     {sessionName || 'Select a session'}
                 </h2>
                 <div style={{ position: 'relative' }}>
-                    <HiOutlineMagnifyingGlass
-                        style={{
-                            position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)',
-                            color: 'var(--text-secondary)', fontSize: 14,
-                        }}
-                    />
+                    <HiOutlineMagnifyingGlass style={{
+                        position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)',
+                        color: 'var(--text-secondary)', fontSize: 14,
+                    }} />
                     <input
                         type="text"
                         placeholder="Search contacts..."
                         value={search}
-                        onChange={(e) => setSearch(e.target.value)}
+                        onChange={e => setSearch(e.target.value)}
                         style={{
                             width: '100%',
                             paddingLeft: 36, paddingRight: 12, paddingTop: 8, paddingBottom: 8,
@@ -109,69 +132,99 @@ export default function ContactList({ contacts, selectedContact, onSelectContact
                         }}
                     />
                 </div>
+                {/* Tag Filters */}
+                <div style={{
+                    display: 'flex', gap: 6, overflowX: 'auto', marginTop: 12, paddingBottom: 4,
+                    scrollbarWidth: 'none', msOverflowStyle: 'none'
+                }} className="hide-scroll">
+                    {TAG_FILTERS.map(t => {
+                        const isActive = tagFilter === t;
+                        const label = t === 'all' ? 'All' : (TAG_CONFIG[t]?.label.split(' ')[1] || t);
+                        const count = tagCounts[t] || 0;
+                        if (t !== 'all' && count === 0) return null; // Hide empty tags
+
+                        return (
+                            <button
+                                key={t}
+                                onClick={() => setTagFilter(t)}
+                                style={{
+                                    whiteSpace: 'nowrap', padding: '4px 10px',
+                                    borderRadius: 12, fontSize: 11, fontWeight: isActive ? 600 : 500,
+                                    border: '1px solid',
+                                    borderColor: isActive ? 'var(--accent-green)' : 'rgba(255,255,255,0.1)',
+                                    background: isActive ? 'rgba(0,168,132,0.15)' : 'transparent',
+                                    color: isActive ? 'var(--accent-green)' : 'var(--text-secondary)',
+                                    cursor: 'pointer', transition: 'all 0.2s',
+                                }}
+                            >
+                                {label} {count > 0 && <span style={{ opacity: 0.7, marginLeft: 2 }}>({count})</span>}
+                            </button>
+                        );
+                    })}
+                </div>
+                <style>{`.hide-scroll::-webkit-scrollbar { display: none; }`}</style>
             </div>
 
             {/* Contact list */}
             <div style={{ flex: 1, overflowY: 'auto' }}>
                 {filtered.length === 0 && (
                     <div style={{ textAlign: 'center', padding: '48px 16px' }}>
-                        <div
-                            style={{
-                                width: 56, height: 56, borderRadius: 14,
-                                background: 'var(--bg-contact-hover)',
-                                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                margin: '0 auto 12px',
-                            }}
-                        >
+                        <div style={{
+                            width: 56, height: 56, borderRadius: 14,
+                            background: 'var(--bg-contact-hover)',
+                            display: 'flex', alignItems: 'center', justifyContent: 'center',
+                            margin: '0 auto 12px',
+                        }}>
                             <BsChatDots style={{ color: 'var(--text-secondary)', fontSize: 24 }} />
                         </div>
                         <p style={{ color: 'var(--text-secondary)', fontSize: 13, fontWeight: 500 }}>
-                            {validContacts.length === 0 ? 'No messages yet' : 'No results found'}
+                            {isAgent
+                                ? (visibleContacts.length === 0 ? 'Belum ada chat yang di-assign' : 'No results found')
+                                : (visibleContacts.length === 0 ? 'No messages yet' : 'No results found')
+                            }
                         </p>
                         <p style={{ color: 'var(--text-secondary)', fontSize: 11, marginTop: 4, opacity: 0.6 }}>
-                            {validContacts.length === 0 ? 'Incoming messages will appear here' : 'Try a different search'}
+                            {isAgent && visibleContacts.length === 0
+                                ? 'Hubungi supervisor untuk assignment'
+                                : (visibleContacts.length === 0 ? 'Incoming messages will appear here' : 'Try a different search')
+                            }
                         </p>
                     </div>
                 )}
-                {filtered.map((contact) => {
-                    const isActive = selectedContact?.jid === contact.jid;
+                {filtered.map(contact => {
+                    const isActive = selectedContact?.jid === contact.jid && selectedContact?.session_id === contact.session_id;
                     const displayName = formatDisplayName(contact);
                     const isGroup = isGroupJid(contact.jid);
                     const initial = displayName.charAt(0) === '+' ? displayName.charAt(1) : displayName.charAt(0);
+                    const assignedUser = contact.assigned_to ? usersMap?.[contact.assigned_to] : null;
 
                     return (
-                        <button
-                            key={contact.jid}
+                        <div
+                            key={`${contact.session_id}-${contact.jid}`}
                             onClick={() => onSelectContact(contact)}
+                            role="button"
+                            tabIndex={0}
+                            onKeyDown={e => e.key === 'Enter' && onSelectContact(contact)}
                             style={{
-                                width: '100%',
-                                display: 'flex',
-                                alignItems: 'center',
-                                gap: 0,
-                                padding: '14px 16px',
-                                textAlign: 'left',
-                                border: 'none',
+                                width: '100%', display: 'flex', alignItems: 'center',
+                                gap: 0, padding: '12px 16px', textAlign: 'left',
                                 borderBottom: '1px solid rgba(255,255,255,0.06)',
-                                cursor: 'pointer',
-                                transition: 'background 0.1s',
+                                cursor: 'pointer', transition: 'background 0.1s',
                                 background: isActive ? 'var(--bg-contact-active)' : 'transparent',
-                                color: 'var(--text-primary)',
+                                color: 'var(--text-primary)', position: 'relative',
                             }}
-                            onMouseEnter={(e) => { if (!isActive) e.currentTarget.style.background = 'var(--bg-contact-hover)'; }}
-                            onMouseLeave={(e) => { if (!isActive) e.currentTarget.style.background = isActive ? 'var(--bg-contact-active)' : 'transparent'; }}
+                            onMouseEnter={e => { if (!isActive) e.currentTarget.style.background = 'var(--bg-contact-hover)'; }}
+                            onMouseLeave={e => { if (!isActive) e.currentTarget.style.background = 'transparent'; }}
                         >
                             {/* Avatar */}
                             <div style={{ position: 'relative', marginRight: 12, flexShrink: 0 }}>
-                                <div
-                                    style={{
-                                        minWidth: 42, width: 42, height: 42,
-                                        borderRadius: '50%',
-                                        background: isGroup ? '#1B3A2D' : 'var(--bg-contact-hover)',
-                                        display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                        fontSize: 15, fontWeight: 600,
-                                        color: isGroup ? 'var(--accent-green)' : 'var(--text-secondary)',
-                                    }}
-                                >
+                                <div style={{
+                                    minWidth: 42, width: 42, height: 42, borderRadius: '50%',
+                                    background: isGroup ? '#1B3A2D' : 'var(--bg-contact-hover)',
+                                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                    fontSize: 15, fontWeight: 600,
+                                    color: isGroup ? 'var(--accent-green)' : 'var(--text-secondary)',
+                                }}>
                                     {isGroup
                                         ? <HiOutlineUserGroup style={{ fontSize: 20 }} />
                                         : (initial || '?').toUpperCase()
@@ -184,8 +237,7 @@ export default function ContactList({ contacts, selectedContact, onSelectContact
                                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                                     <p style={{
                                         fontSize: 14, fontWeight: contact.unread_count > 0 ? 700 : 500,
-                                        color: 'var(--text-primary)',
-                                        lineHeight: 1.4,
+                                        color: 'var(--text-primary)', lineHeight: 1.4,
                                         overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
                                     }}>
                                         {displayName}
@@ -194,30 +246,73 @@ export default function ContactList({ contacts, selectedContact, onSelectContact
                                         {formatTimestamp(contact.last_timestamp)}
                                     </span>
                                 </div>
-                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 4 }}>
+
+                                {/* Tag Badge */}
+                                {contact.tag && TAG_CONFIG[contact.tag] && (
+                                    <div style={{ marginTop: 2, marginBottom: 2 }}>
+                                        <span style={{
+                                            display: 'inline-block',
+                                            padding: '2px 6px',
+                                            borderRadius: 4,
+                                            background: TAG_CONFIG[contact.tag].bg,
+                                            color: TAG_CONFIG[contact.tag].color,
+                                            fontSize: 9,
+                                            fontWeight: TAG_CONFIG[contact.tag].bold ? 800 : 600,
+                                        }}>
+                                            {TAG_CONFIG[contact.tag].label}
+                                        </span>
+                                    </div>
+                                )}
+
+                                {/* Assigned-to label (supervisor/admin only) */}
+                                {canViewAll && assignedUser && (
+                                    <p style={{ fontSize: 10, color: '#60a5fa', marginBottom: 2, fontWeight: 500 }}>
+                                        👤 {assignedUser.name}
+                                    </p>
+                                )}
+
+                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 2 }}>
                                     <p style={{
                                         fontSize: 12, color: contact.unread_count > 0 ? 'var(--text-primary)' : 'var(--text-secondary)',
-                                        fontWeight: contact.unread_count > 0 ? 500 : 400,
-                                        lineHeight: 1.4,
+                                        fontWeight: contact.unread_count > 0 ? 500 : 400, lineHeight: 1.4,
                                         overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
                                     }}>
                                         {contact.last_message || '...'}
                                     </p>
-                                    {contact.unread_count > 0 && (
-                                        <span style={{
-                                            flexShrink: 0,
-                                            minWidth: 20, height: 20, borderRadius: 10,
-                                            background: 'var(--accent-green)',
-                                            color: '#fff', fontSize: 10, fontWeight: 700,
-                                            display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                            padding: '0 5px',
-                                        }}>
-                                            {contact.unread_count > 99 ? '99+' : contact.unread_count}
-                                        </span>
-                                    )}
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+                                        {contact.unread_count > 0 && (
+                                            <span style={{
+                                                minWidth: 20, height: 20, borderRadius: 10,
+                                                background: 'var(--accent-green)',
+                                                color: '#fff', fontSize: 10, fontWeight: 700,
+                                                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                                padding: '0 5px',
+                                            }}>
+                                                {contact.unread_count > 99 ? '99+' : contact.unread_count}
+                                            </span>
+                                        )}
+                                        {/* Assign button (supervisor/admin only) */}
+                                        {canAssign && (
+                                            <button
+                                                onClick={e => { e.stopPropagation(); onAssign?.(contact); }}
+                                                title="Assign chat"
+                                                style={{
+                                                    background: 'transparent', border: 'none',
+                                                    color: contact.assigned_to ? '#60a5fa' : 'var(--text-secondary)',
+                                                    cursor: 'pointer', padding: 2, borderRadius: 4,
+                                                    display: 'flex', alignItems: 'center',
+                                                    opacity: 0.6, transition: 'opacity 0.15s',
+                                                }}
+                                                onMouseEnter={e => { e.currentTarget.style.opacity = 1; }}
+                                                onMouseLeave={e => { e.currentTarget.style.opacity = 0.6; }}
+                                            >
+                                                <HiOutlineUserPlus size={14} />
+                                            </button>
+                                        )}
+                                    </div>
                                 </div>
                             </div>
-                        </button>
+                        </div>
                     );
                 })}
             </div>

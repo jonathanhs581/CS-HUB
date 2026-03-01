@@ -4,6 +4,7 @@ import { io } from 'socket.io-client';
 const SOCKET_URL = 'http://localhost:3001';
 
 export default function useSocket({
+    token,
     onQR,
     onConnectionStatus,
     onNewMessage,
@@ -11,6 +12,10 @@ export default function useSocket({
     onMessageError,
     onSessionDeleted,
     onHistorySync,
+    onUnreadUpdate,
+    onUnauthorized,
+    onContactAssigned,
+    onContactTagged,
 }) {
     const socketRef = useRef(null);
 
@@ -23,16 +28,31 @@ export default function useSocket({
         onMessageSent,
         onMessageError,
         onSessionDeleted,
+        onHistorySync,
+        onUnreadUpdate,
+        onUnauthorized,
+        onContactAssigned,
+        onContactTagged,
     };
 
     useEffect(() => {
+        if (!token) return; // Don't connect without a token
+
         const socket = io(SOCKET_URL, {
             transports: ['websocket', 'polling'],
+            auth: { token },
         });
         socketRef.current = socket;
 
         socket.on('connect', () => {
             console.log('Socket connected:', socket.id);
+        });
+
+        socket.on('connect_error', (err) => {
+            console.error('Socket connect error:', err.message);
+            if (err.message === 'Unauthorized') {
+                callbackRefs.current.onUnauthorized?.();
+            }
         });
 
         // All handlers go through refs → always fresh closures
@@ -44,11 +64,13 @@ export default function useSocket({
         socket.on('session-deleted', (data) => callbackRefs.current.onSessionDeleted?.(data));
         socket.on('history-sync', (data) => callbackRefs.current.onHistorySync?.(data));
         socket.on('unread-update', (data) => callbackRefs.current.onUnreadUpdate?.(data));
+        socket.on('contact-assigned', (data) => callbackRefs.current.onContactAssigned?.(data));
+        socket.on('contact-tagged', (data) => callbackRefs.current.onContactTagged?.(data));
 
         return () => {
             socket.disconnect();
         };
-    }, []);
+    }, [token]); // Re-connect when token changes
 
     const sendMessage = useCallback((sessionId, jid, text) => {
         if (socketRef.current) {

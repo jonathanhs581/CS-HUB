@@ -431,34 +431,69 @@ async function sendMessage(sessionId, jid, text) {
         throw new Error('Session not found or not connected');
     }
 
-    try {
+    const isGroup = jid.endsWith('@g.us');
+
+    const doSend = async () => {
         console.log(`[sendMessage] 🚀 Sending to Baileys...`);
         const result = await sock.sendMessage(jid, { text });
         console.log(`[sendMessage] ✅ Baileys success:`, JSON.stringify(result?.key));
-        const timestamp = Math.floor(Date.now() / 1000);
-        const messageId = result.key.id;
+        return result;
+    };
 
-        dbRun(
-            `INSERT OR IGNORE INTO messages (session_id, remote_jid, sender, message_text, timestamp, is_from_me, message_id) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-            [sessionId, jid, 'me', text, timestamp, 1, messageId]
-        );
-        // Avoid overwriting group name with raw number JID if contact already exists
-        dbRun(
-            `INSERT INTO contacts (session_id, jid, name, last_message, last_timestamp)
-             VALUES (?, ?, ?, ?, ?)
-             ON CONFLICT(session_id, jid) DO UPDATE SET
-                last_message = excluded.last_message,
-                last_timestamp = excluded.last_timestamp`,
-            [sessionId, jid, jid.split('@')[0], text, timestamp]
-        );
-        saveDB();
+    let result;
+    try {
+        // For groups: pre-fetch metadata to ensure sender keys are distributed
+        if (isGroup) {
+            try {
+                console.log(`[sendMessage] 📋 Pre-fetching group metadata for ${jid}...`);
+                await sock.groupMetadata(jid);
+                console.log(`[sendMessage] ✅ Group metadata fetched`);
+            } catch (metaErr) {
+                console.warn(`[sendMessage] ⚠️ Could not prefetch group metadata: ${metaErr.message}`);
+            }
+        }
 
-        return { messageId, timestamp };
+        result = await doSend();
     } catch (err) {
-        console.error(`[sendMessage] ❌ Baileys error:`, err.message, err.stack?.split('\n').slice(0, 3).join('\n'));
-        throw err;
+        console.error(`[sendMessage] ❌ Baileys error:`, err.message);
+
+        // If not-acceptable for a group, wait a bit then retry once
+        if (isGroup && err.message?.includes('not-acceptable')) {
+            console.log(`[sendMessage] 🔄 Retrying group send after 1s...`);
+            await new Promise(r => setTimeout(r, 1000));
+            try {
+                result = await doSend();
+            } catch (retryErr) {
+                console.error(`[sendMessage] ❌ Retry also failed:`, retryErr.message);
+                throw retryErr;
+            }
+        } else {
+            throw err;
+        }
     }
+
+    const timestamp = Math.floor(Date.now() / 1000);
+    const messageId = result.key.id;
+
+    dbRun(
+        `INSERT OR IGNORE INTO messages (session_id, remote_jid, sender, message_text, timestamp, is_from_me, message_id) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [sessionId, jid, 'me', text, timestamp, 1, messageId]
+    );
+    // Avoid overwriting group name with raw number JID if contact already exists
+    dbRun(
+        `INSERT INTO contacts (session_id, jid, name, last_message, last_timestamp)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(session_id, jid) DO UPDATE SET
+            last_message = excluded.last_message,
+            last_timestamp = excluded.last_timestamp`,
+        [sessionId, jid, jid.split('@')[0], text, timestamp]
+    );
+    saveDB();
+
+    return { messageId, timestamp };
 }
+
+
 
 function getSession(sessionId) {
     return activeSessions.get(sessionId);

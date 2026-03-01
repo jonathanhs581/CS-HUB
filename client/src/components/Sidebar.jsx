@@ -1,6 +1,17 @@
 import { useState, useRef, useEffect } from 'react';
-import { HiOutlinePlus, HiOutlineTrash, HiOutlineArrowPath, HiOutlineQrCode, HiOutlineEllipsisVertical, HiOutlinePencilSquare } from 'react-icons/hi2';
+import { HiOutlinePlus, HiOutlineTrash, HiOutlineArrowPath, HiOutlineQrCode, HiOutlineEllipsisVertical, HiOutlinePencilSquare, HiOutlineArrowRightOnRectangle, HiOutlineUsers, HiOutlineShieldCheck } from 'react-icons/hi2';
 import { BsWhatsapp, BsBell, BsBellSlash } from 'react-icons/bs';
+import { useAuth } from '../context/AuthContext';
+import { useNavigate } from 'react-router-dom';
+import { useRole } from '../hooks/useRole';
+
+const USER_STATUSES = [
+    { value: 'online', label: 'Online', color: '#00A884', emoji: '🟢' },
+    { value: 'away', label: 'Away', color: '#F59E0B', emoji: '🟡' },
+    { value: 'lunch', label: 'Lunch', color: '#F97316', emoji: '🟠' },
+    { value: 'dinner', label: 'Dinner', color: '#8B5CF6', emoji: '🍽️' },
+    { value: 'offline', label: 'Offline', color: '#6B7280', emoji: '🔴' },
+];
 
 const STATUS_CONFIG = {
     connected: { color: '#00A884', label: 'Connected', pulse: true },
@@ -8,7 +19,7 @@ const STATUS_CONFIG = {
     disconnected: { color: '#EF4444', label: 'Disconnected', pulse: false },
 };
 
-function SessionDropdown({ session, onReconnect, onNewQR, onDelete, onRename, onClose }) {
+function SessionDropdown({ session, onReconnect, onNewQR, onDelete, onRename, onClose, canDelete }) {
     const dropdownRef = useRef(null);
 
     useEffect(() => {
@@ -31,7 +42,7 @@ function SessionDropdown({ session, onReconnect, onNewQR, onDelete, onRename, on
             ]
             : []),
         { icon: HiOutlinePencilSquare, label: 'Rename', onClick: () => { onRename(session); onClose(); } },
-        { icon: HiOutlineTrash, label: 'Delete', onClick: () => { onDelete(session.id); onClose(); }, danger: true },
+        ...(canDelete ? [{ icon: HiOutlineTrash, label: 'Delete', onClick: () => { onDelete(session.id); onClose(); }, danger: true }] : []),
     ];
 
     return (
@@ -119,20 +130,54 @@ function RenameInput({ session, onSave, onCancel }) {
 }
 
 export default function Sidebar({
-    sessions,
-    contacts,
-    selectedSession,
-    onSelectSession,
-    onAddSession,
-    onDeleteSession,
-    onReconnect,
-    onNewQR,
-    onRename,
-    notificationsEnabled,
-    onToggleNotifications,
+    sessions, contacts, selectedSession, onSelectSession,
+    onAddSession, onDeleteSession, onReconnect, onNewQR, onRename,
+    notificationsEnabled, onToggleNotifications,
+    token, onLogout,
 }) {
     const [openDropdown, setOpenDropdown] = useState(null);
     const [renamingSession, setRenamingSession] = useState(null);
+    const [userMenuOpen, setUserMenuOpen] = useState(false);
+    const [userStatus, setUserStatus] = useState('online');
+    const [menuPos, setMenuPos] = useState({ top: 0, left: 0 });
+    const userMenuRef = useRef(null);
+    const avatarBtnRef = useRef(null);
+    const { user } = useAuth();
+    const navigate = useNavigate();
+    const { canDo, isSuperAdmin, isSupervisor } = useRole();
+
+    const ROLE_BADGE = isSuperAdmin
+        ? { label: '👑 Super Admin', bg: '#78350f', color: '#fcd34d' }
+        : isSupervisor
+            ? { label: '🔵 Supervisor', bg: '#1e3a5f', color: '#60a5fa' }
+            : { label: '⚪ Agent', bg: '#1f2c33', color: '#8696a0' };
+
+    // Close user menu on outside click
+    useEffect(() => {
+        function handleClick(e) {
+            if (userMenuRef.current && !userMenuRef.current.contains(e.target)) {
+                setUserMenuOpen(false);
+            }
+        }
+        document.addEventListener('mousedown', handleClick);
+        return () => document.removeEventListener('mousedown', handleClick);
+    }, []);
+
+    const handleStatusChange = async (newStatus) => {
+        setUserStatus(newStatus);
+        setUserMenuOpen(false);
+        try {
+            await fetch('http://localhost:3001/api/auth/status', {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                body: JSON.stringify({ status: newStatus }),
+            });
+        } catch (err) {
+            console.error('Failed to update status:', err);
+        }
+    };
+
+    const currentStatus = USER_STATUSES.find(s => s.value === userStatus) || USER_STATUSES[0];
 
     return (
         <aside style={{ display: 'flex', flexDirection: 'column', height: '100%', width: '100%' }}>
@@ -178,27 +223,156 @@ export default function Sidebar({
                     >
                         {notificationsEnabled ? <BsBell size={18} /> : <BsBellSlash size={18} />}
                     </button>
-                    <button
-                        onClick={onAddSession}
-                        style={{
-                            background: 'transparent',
-                            border: 'none',
-                            color: 'var(--accent-green)',
-                            cursor: 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            padding: 6,
-                            borderRadius: '50%',
-                            transition: 'background 0.2s',
-                        }}
-                        onMouseEnter={(e) => e.currentTarget.style.background = 'var(--bg-contact-hover)'}
-                        onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
-                    >
-                        <HiOutlinePlus size={20} />
-                    </button>
+                    {/* Users nav (super_admin only) */}
+                    {user?.role === 'super_admin' && (
+                        <>
+                            <button
+                                onClick={() => navigate('/users')}
+                                title="User Management"
+                                style={{
+                                    background: 'transparent', border: 'none',
+                                    color: 'var(--text-secondary)', cursor: 'pointer',
+                                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                    padding: 6, borderRadius: '50%', transition: 'all 0.2s',
+                                }}
+                                onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--bg-contact-hover)'; e.currentTarget.style.color = '#60a5fa'; }}
+                                onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = 'var(--text-secondary)'; }}
+                            >
+                                <HiOutlineUsers size={18} />
+                            </button>
+                            <button
+                                onClick={() => navigate('/audit-logs')}
+                                title="Audit Log"
+                                style={{
+                                    background: 'transparent', border: 'none',
+                                    color: 'var(--text-secondary)', cursor: 'pointer',
+                                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                    padding: 6, borderRadius: '50%', transition: 'all 0.2s',
+                                }}
+                                onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--bg-contact-hover)'; e.currentTarget.style.color = '#a855f7'; }}
+                                onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = 'var(--text-secondary)'; }}
+                            >
+                                <HiOutlineShieldCheck size={18} />
+                            </button>
+                        </>
+                    )}
+                    {/* + Add Session (super_admin only) */}
+                    {canDo('add_session') && (
+                        <button
+                            onClick={onAddSession}
+                            style={{
+                                background: 'transparent',
+                                border: 'none',
+                                color: 'var(--accent-green)',
+                                cursor: 'pointer',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                padding: 6,
+                                borderRadius: '50%',
+                                transition: 'background 0.2s',
+                            }}
+                            onMouseEnter={(e) => e.currentTarget.style.background = 'var(--bg-contact-hover)'}
+                            onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
+                        >
+                            <HiOutlinePlus size={20} />
+                        </button>
+                    )}
+
+                    {/* User avatar + menu */}
+                    <div ref={userMenuRef} style={{ position: 'relative' }}>
+                        <button
+                            ref={avatarBtnRef}
+                            onClick={() => {
+                                if (!userMenuOpen) {
+                                    const rect = avatarBtnRef.current?.getBoundingClientRect();
+                                    if (rect) {
+                                        const dropdownWidth = 190;
+                                        const left = Math.max(8, rect.right - dropdownWidth);
+                                        setMenuPos({ top: rect.bottom + 8, left });
+                                    }
+                                }
+                                setUserMenuOpen(o => !o);
+                            }}
+                            title={user?.name || 'User'}
+                            style={{
+                                width: 32, height: 32, borderRadius: '50%', border: `2px solid ${currentStatus.color}`,
+                                background: '#2a3942', cursor: 'pointer', display: 'flex',
+                                alignItems: 'center', justifyContent: 'center',
+                                color: 'var(--text-primary)', fontSize: 13, fontWeight: 700,
+                                transition: 'opacity 0.2s',
+                            }}
+                        >
+                            {(user?.name || 'U')[0].toUpperCase()}
+                        </button>
+
+                        {userMenuOpen && (
+                            <div style={{
+                                position: 'fixed', top: menuPos.top, left: menuPos.left, zIndex: 1000,
+                                background: '#233138', borderRadius: 12,
+                                boxShadow: '0 8px 32px rgba(0,0,0,0.5)',
+                                border: '1px solid #2a3942', minWidth: 180,
+                                overflow: 'hidden',
+                            }}>
+                                {/* User info + role badge */}
+                                <div style={{ padding: '12px 14px', borderBottom: '1px solid #2a3942' }}>
+                                    <div style={{ color: 'var(--text-primary)', fontSize: 13, fontWeight: 600 }}>
+                                        {user?.name || 'User'}
+                                    </div>
+                                    <div style={{ marginTop: 4 }}>
+                                        <span style={{
+                                            display: 'inline-flex', alignItems: 'center',
+                                            padding: '2px 8px', borderRadius: 999,
+                                            background: ROLE_BADGE.bg, color: ROLE_BADGE.color,
+                                            fontSize: 10, fontWeight: 600,
+                                        }}>
+                                            {ROLE_BADGE.label}
+                                        </span>
+                                    </div>
+                                </div>
+                                {/* Status options */}
+                                <div style={{ padding: '6px 0' }}>
+                                    {USER_STATUSES.map(s => (
+                                        <button
+                                            key={s.value}
+                                            onClick={() => handleStatusChange(s.value)}
+                                            style={{
+                                                width: '100%', padding: '8px 14px', background: userStatus === s.value ? 'rgba(255,255,255,0.06)' : 'transparent',
+                                                border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8,
+                                                color: 'var(--text-primary)', fontSize: 13, textAlign: 'left',
+                                                transition: 'background 0.15s',
+                                            }}
+                                            onMouseEnter={e => e.currentTarget.style.background = 'rgba(255,255,255,0.08)'}
+                                            onMouseLeave={e => e.currentTarget.style.background = userStatus === s.value ? 'rgba(255,255,255,0.06)' : 'transparent'}
+                                        >
+                                            <span style={{ fontSize: 14 }}>{s.emoji}</span>
+                                            <span>{s.label}</span>
+                                            {userStatus === s.value && <span style={{ marginLeft: 'auto', color: '#00a884', fontSize: 12 }}>✓</span>}
+                                        </button>
+                                    ))}
+                                </div>
+                                {/* Logout */}
+                                <div style={{ borderTop: '1px solid #2a3942', padding: '6px 0' }}>
+                                    <button
+                                        onClick={() => { setUserMenuOpen(false); onLogout?.(); }}
+                                        style={{
+                                            width: '100%', padding: '8px 14px', background: 'transparent',
+                                            border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 8,
+                                            color: '#ef4444', fontSize: 13, textAlign: 'left', transition: 'background 0.15s',
+                                        }}
+                                        onMouseEnter={e => e.currentTarget.style.background = 'rgba(239,68,68,0.1)'}
+                                        onMouseLeave={e => e.currentTarget.style.background = 'transparent'}
+                                    >
+                                        <HiOutlineArrowRightOnRectangle size={16} />
+                                        Logout
+                                    </button>
+                                </div>
+                            </div>
+                        )}
+                    </div>
                 </div>
             </div>
+
 
             {/* Sessions list */}
             <div style={{ flex: 1, overflowY: 'auto', padding: '8px 8px' }}>
@@ -233,8 +407,11 @@ export default function Sidebar({
 
                     return (
                         <div key={session.id} style={{ position: 'relative', marginBottom: 2 }}>
-                            <button
+                            <div
                                 onClick={() => onSelectSession(session)}
+                                role="button"
+                                tabIndex={0}
+                                onKeyDown={(e) => e.key === 'Enter' && onSelectSession(session)}
                                 style={{
                                     width: '100%',
                                     display: 'flex',
@@ -329,7 +506,7 @@ export default function Sidebar({
                                 >
                                     <HiOutlineEllipsisVertical style={{ fontSize: 16 }} />
                                 </button>
-                            </button>
+                            </div>
 
                             {openDropdown === session.id && (
                                 <SessionDropdown
@@ -339,6 +516,7 @@ export default function Sidebar({
                                     onDelete={onDeleteSession}
                                     onRename={(s) => setRenamingSession(s.id)}
                                     onClose={() => setOpenDropdown(null)}
+                                    canDelete={canDo('delete_session')}
                                 />
                             )}
                         </div>

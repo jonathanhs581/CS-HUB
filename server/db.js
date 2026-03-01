@@ -57,13 +57,89 @@ async function initDB() {
     )
   `);
 
+  db.run(`
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      email TEXT UNIQUE NOT NULL,
+      password_hash TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'agent',
+      status TEXT NOT NULL DEFAULT 'offline',
+      created_at INTEGER NOT NULL
+    )
+  `);
+
   db.run(`CREATE INDEX IF NOT EXISTS idx_messages_session_jid ON messages(session_id, remote_jid)`);
   db.run(`CREATE INDEX IF NOT EXISTS idx_messages_timestamp ON messages(session_id, remote_jid, timestamp)`);
   db.run(`CREATE INDEX IF NOT EXISTS idx_contacts_session ON contacts(session_id)`);
 
+  // Migration: add assigned_to column if not exists (safe — no-op on subsequent restarts)
+  try { db.run(`ALTER TABLE contacts ADD COLUMN assigned_to TEXT DEFAULT NULL`); } catch (_) { }
+  try { db.run(`CREATE INDEX IF NOT EXISTS idx_contacts_assigned ON contacts(assigned_to)`); } catch (_) { }
+
+  // Migration: add tag column to contacts
+  try { db.run(`ALTER TABLE contacts ADD COLUMN tag TEXT DEFAULT NULL`); } catch (_) { }
+
+  // Internal notes table
+  db.run(`
+    CREATE TABLE IF NOT EXISTS internal_notes (
+      id TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL,
+      contact_jid TEXT NOT NULL,
+      note TEXT NOT NULL,
+      created_by_id TEXT NOT NULL,
+      created_by_name TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    )
+  `);
+  try { db.run(`CREATE INDEX IF NOT EXISTS idx_notes_contact ON internal_notes(session_id, contact_jid)`); } catch (_) { }
+
+  // Audit logs table
+  db.run(`
+    CREATE TABLE IF NOT EXISTS audit_logs (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      user_name TEXT NOT NULL,
+      user_role TEXT NOT NULL,
+      action TEXT NOT NULL,
+      target_type TEXT,
+      target_id TEXT,
+      target_label TEXT,
+      detail TEXT,
+      ip_address TEXT,
+      created_at INTEGER NOT NULL
+    )
+  `);
+  try { db.run(`CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at)`); } catch (_) { }
+  try { db.run(`CREATE INDEX IF NOT EXISTS idx_audit_action ON audit_logs(action)`); } catch (_) { }
+
+  // Seed default super admin on first run
+  await seedDefaultAdmin();
+
   saveToDisk();
   return db;
 }
+
+async function seedDefaultAdmin() {
+  const existing = dbAll('SELECT id FROM users LIMIT 1');
+  if (existing.length > 0) return; // already seeded
+
+  const { hashPassword } = require('./auth');
+  const crypto = require('crypto');
+  const id = 'user_' + crypto.randomBytes(6).toString('hex');
+  const hash = await hashPassword('Admin1234!');
+  const now = Math.floor(Date.now() / 1000);
+
+  dbRun(
+    'INSERT INTO users (id, name, email, password_hash, role, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    [id, 'Super Admin', 'admin@wadashboard.com', hash, 'super_admin', 'offline', now]
+  );
+  saveToDisk();
+
+  console.log('\n[SETUP] ✅ Default admin created: admin@wadashboard.com / Admin1234!');
+  console.log('[SETUP] ⚠️  Please change this password after first login!\n');
+}
+
 
 /**
  * Actually write DB to disk (synchronous, called sparingly)

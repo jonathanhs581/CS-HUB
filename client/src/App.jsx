@@ -1,13 +1,28 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import Sidebar from './components/Sidebar';
 import ContactList from './components/ContactList';
 import ChatWindow from './components/ChatWindow';
 import QRModal from './components/QRModal';
+import AssignModal from './components/AssignModal';
 import useSocket from './hooks/useSocket';
+import { useAuth } from './context/AuthContext';
+import { useRole } from './hooks/useRole';
 
 const API = 'http://localhost:3001/api';
 
 export default function App() {
+    const { token, logout, user } = useAuth();
+    const { isAgent, canDo } = useRole();
+
+    // Helper: fetch with auth header, auto-logout on 401
+    const authFetch = useCallback(async (url, opts = {}) => {
+        const res = await fetch(url, {
+            ...opts,
+            headers: { ...(opts.headers || {}), Authorization: `Bearer ${token}` },
+        });
+        if (res.status === 401) { logout(); return null; }
+        return res;
+    }, [token, logout]);
     const [sessions, setSessions] = useState([]);
     const [selectedSession, setSelectedSession] = useState(null);
     const [contacts, setContacts] = useState([]);
@@ -19,10 +34,15 @@ export default function App() {
     const [pendingSessionName, setPendingSessionName] = useState('');
     const [isCreating, setIsCreating] = useState(false);
     const [modalStatus, setModalStatus] = useState('');
+    const [users, setUsers] = useState([]);
+    const [assignTarget, setAssignTarget] = useState(null); // contact being assigned
     const [notificationsEnabled, setNotificationsEnabled] = useState(() => {
         const saved = localStorage.getItem('notif_enabled');
         return saved === null ? true : saved === 'true';
     });
+
+    // Map userId → user for quick lookup
+    const usersMap = useMemo(() => Object.fromEntries(users.map(u => [u.id, u])), [users]);
 
     // ──────────── REFS for race-condition-free socket handlers ────────────
     const pendingSessionIdRef = useRef(null);
@@ -238,21 +258,42 @@ export default function App() {
         setSessions((prev) => prev.filter((s) => s.id !== sessionId));
     }, []);
 
+    const handleContactAssigned = useCallback(({ sessionId, jid, assignedTo }) => {
+        setContacts(prev => prev.map(c =>
+            c.session_id === sessionId && c.jid === jid
+                ? { ...c, assigned_to: assignedTo?.id || null }
+                : c
+        ));
+    }, []);
+
+    const handleContactTagged = useCallback(({ sessionId, jid, tag }) => {
+        setContacts(prev => prev.map(c =>
+            c.session_id === sessionId && c.jid === jid
+                ? { ...c, tag }
+                : c
+        ));
+    }, []);
+
     const fetchContacts = useCallback(async (sessionId) => {
-        if (!sessionId) {
-            setContacts([]);
-            return;
-        }
+        if (!sessionId) { setContacts([]); return; }
         try {
-            const r = await fetch(`${API}/sessions/${sessionId}/contacts`);
+            let r;
+            if (isAgent) {
+                // Agents: fetch their assigned contacts across all sessions
+                r = await authFetch(`${API}/sessions/assigned`);
+            } else {
+                r = await authFetch(`${API}/sessions/${sessionId}/contacts`);
+            }
+            if (!r) return;
             const data = await r.json();
             setContacts(data);
         } catch (error) {
             console.error('Failed to fetch contacts:', error);
         }
-    }, []);
+    }, [authFetch, isAgent]);
 
     const { sendMessage } = useSocket({
+        token,
         onQR: handleQR,
         onConnectionStatus: handleConnectionStatus,
         onNewMessage: handleNewMessage,
@@ -261,6 +302,9 @@ export default function App() {
         onSessionDeleted: handleSessionDeleted,
         onHistorySync: () => fetchContacts(selectedSession?.id),
         onUnreadUpdate: handleUnreadUpdate,
+        onUnauthorized: logout,
+        onContactAssigned: handleContactAssigned,
+        onContactTagged: handleContactTagged,
     });
 
     // ──────────── Title Management ────────────
@@ -275,14 +319,23 @@ export default function App() {
 
     // ──────────── Fetch Data ────────────
 
+    // Fetch sessions
     useEffect(() => {
-        fetch(`${API}/sessions`)
-            .then((r) => r.json())
-            .then((data) => {
-                setSessions(data.filter((s) => s.status !== 'scanning'));
-            })
+        if (!token) return;
+        authFetch(`${API}/sessions`)
+            .then(r => r?.json())
+            .then(data => { if (data) setSessions(data.filter(s => s.status !== 'scanning')); })
             .catch(console.error);
-    }, []);
+    }, [token, authFetch]);
+
+    // Fetch users list (super_admin only, for AssignModal)
+    useEffect(() => {
+        if (!token || !canDo('assign_chat')) return;
+        authFetch(`${API}/users`)
+            .then(r => r?.json())
+            .then(data => { if (data) setUsers(data.filter(u => u.role === 'agent')); })
+            .catch(console.error);
+    }, [token, canDo, authFetch]);
 
     useEffect(() => {
         if (!selectedSession) {
@@ -309,9 +362,9 @@ export default function App() {
             setMessages([]);
             return;
         }
-        fetch(`${API}/sessions/${selectedSession.id}/messages/${encodeURIComponent(selectedContact.jid)}`)
-            .then((r) => r.json())
-            .then(setMessages)
+        authFetch(`${API}/sessions/${selectedSession.id}/messages/${encodeURIComponent(selectedContact.jid)}`)
+            .then((r) => r?.json())
+            .then((data) => { if (data) setMessages(data); })
             .catch(console.error);
     }, [selectedSession?.id, selectedContact?.jid]);
 
@@ -335,11 +388,12 @@ export default function App() {
             setPendingSessionName(name);
             pendingSessionNameRef.current = name;
 
-            const res = await fetch(`${API}/sessions`, {
+            const res = await authFetch(`${API}/sessions`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ name }),
             });
+            if (!res) return;
             const data = await res.json();
             console.log('[Create session response]', data);
 
@@ -358,7 +412,7 @@ export default function App() {
     const handleDeleteSession = async (sessionId) => {
         if (!confirm('Remove this WhatsApp session? This will disconnect and delete all data.')) return;
         try {
-            await fetch(`${API}/sessions/${sessionId}`, { method: 'DELETE' });
+            await authFetch(`${API}/sessions/${sessionId}`, { method: 'DELETE' });
             setSessions((prev) => prev.filter((s) => s.id !== sessionId));
             if (selectedSession?.id === sessionId) {
                 setSelectedSession(null);
@@ -373,7 +427,7 @@ export default function App() {
 
     const handleReconnect = async (sessionId) => {
         try {
-            await fetch(`${API}/sessions/${sessionId}/reconnect`, { method: 'POST' });
+            await authFetch(`${API}/sessions/${sessionId}/reconnect`, { method: 'POST' });
         } catch (err) {
             console.error('Failed to reconnect:', err);
         }
@@ -388,7 +442,8 @@ export default function App() {
             setModalStatus('scanning');
             setShowQRModal(true);
 
-            const res = await fetch(`${API}/sessions/${sessionId}/new-qr`, { method: 'POST' });
+            const res = await authFetch(`${API}/sessions/${sessionId}/new-qr`, { method: 'POST' });
+            if (!res) return;
             const data = await res.json();
             setPendingSessionName(data.name || '');
             pendingSessionNameRef.current = data.name || '';
@@ -404,11 +459,12 @@ export default function App() {
 
     const handleRename = async (sessionId, newName) => {
         try {
-            const res = await fetch(`${API}/sessions/${sessionId}/rename`, {
+            const res = await authFetch(`${API}/sessions/${sessionId}/rename`, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ name: newName }),
             });
+            if (!res) return;
             const data = await res.json();
             if (data.success) {
                 setSessions((prev) =>
@@ -450,6 +506,8 @@ export default function App() {
                     onRename={handleRename}
                     notificationsEnabled={notificationsEnabled}
                     onToggleNotifications={handleToggleNotifications}
+                    token={token}
+                    onLogout={logout}
                 />
             </div>
             <div className="panel-contacts flex flex-col">
@@ -458,6 +516,8 @@ export default function App() {
                     selectedContact={selectedContact}
                     onSelectContact={setSelectedContact}
                     sessionName={selectedSession?.name}
+                    usersMap={usersMap}
+                    onAssign={setAssignTarget}
                 />
             </div>
             <div className="panel-chat flex flex-col">
@@ -466,6 +526,7 @@ export default function App() {
                     contact={selectedContact}
                     onSendMessage={handleSendMessage}
                     onBack={() => setSelectedContact(null)}
+                    usersMap={usersMap}
                 />
             </div>
 
@@ -484,6 +545,22 @@ export default function App() {
                     onSubmit={handleCreateSession}
                     isCreating={isCreating}
                     modalStatus={modalStatus}
+                />
+            )}
+
+            {assignTarget && (
+                <AssignModal
+                    contact={assignTarget}
+                    sessionId={assignTarget.session_id || selectedSession?.id}
+                    agents={users}
+                    token={token}
+                    onClose={() => setAssignTarget(null)}
+                    onAssigned={(updated) => {
+                        setContacts(prev => prev.map(c =>
+                            c.session_id === updated.session_id && c.jid === updated.jid ? updated : c
+                        ));
+                        setAssignTarget(null);
+                    }}
                 />
             )}
         </div>

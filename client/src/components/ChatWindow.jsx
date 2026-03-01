@@ -1,6 +1,20 @@
-import { useState, useRef, useEffect } from 'react';
-import { HiOutlinePaperAirplane, HiOutlineArrowLeft, HiOutlineUserGroup } from 'react-icons/hi2';
+import { useState, useRef, useEffect, useCallback } from 'react';
+import { HiOutlinePaperAirplane, HiOutlineArrowLeft, HiOutlineUserGroup, HiOutlineTrash } from 'react-icons/hi2';
 import { BsChatDots } from 'react-icons/bs';
+import { useRole } from '../hooks/useRole';
+import { useAuth } from '../context/AuthContext';
+
+const API = 'http://localhost:3001/api';
+
+const TAG_CONFIG = {
+    billing: { label: '💳 Billing', bg: 'rgba(234, 179, 8, 0.15)', color: '#eab308' },
+    teknis: { label: '🔧 Teknis', bg: 'rgba(56, 189, 248, 0.15)', color: '#38bdf8' },
+    komplain: { label: '😠 Komplain', bg: 'rgba(239, 68, 68, 0.15)', color: '#ef4444' },
+    refund: { label: '↩️ Refund', bg: 'rgba(168, 85, 247, 0.15)', color: '#a855f7' },
+    umum: { label: '💬 Umum', bg: 'rgba(156, 163, 175, 0.15)', color: '#9ca3af' },
+    urgent: { label: '🚨 URGENT', bg: 'rgba(239, 68, 68, 0.2)', color: '#f87171', bold: true },
+};
+const TAG_FILTERS = ['billing', 'teknis', 'komplain', 'refund', 'umum', 'urgent'];
 
 function formatTime(ts) {
     if (!ts) return '';
@@ -33,14 +47,124 @@ function getSenderColor(name) {
     return SENDER_COLORS[Math.abs(hash) % SENDER_COLORS.length];
 }
 
-export default function ChatWindow({ messages, contact, onSendMessage, onBack }) {
+export default function ChatWindow({ messages, contact, onSendMessage, onBack, usersMap }) {
+    const { token, user } = useAuth();
+    const { canDo, isSuperAdmin } = useRole();
     const [text, setText] = useState('');
     const messagesEndRef = useRef(null);
+    const messagesContainerRef = useRef(null);
     const inputRef = useRef(null);
+    const [showNewMessageBtn, setShowNewMessageBtn] = useState(false);
+
+    // Notes & Tag state
+    const [showPanel, setShowPanel] = useState(false);
+    const [notes, setNotes] = useState([]);
+    const [newNote, setNewNote] = useState('');
+    const [isSavingNote, setIsSavingNote] = useState(false);
+
+    const fetchNotes = useCallback(async () => {
+        if (!contact || !token) return;
+        try {
+            const res = await fetch(`${API}/sessions/${contact.session_id}/contacts/${encodeURIComponent(contact.jid)}/notes`, {
+                headers: { Authorization: `Bearer ${token}` }
+            });
+            if (res.ok) setNotes(await res.json());
+        } catch (err) { console.error(err); }
+    }, [contact, token]);
 
     useEffect(() => {
-        messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-    }, [messages]);
+        if (contact && showPanel) {
+            fetchNotes();
+        }
+    }, [contact, showPanel, fetchNotes]);
+
+    const handleSaveNote = async () => {
+        if (!newNote.trim()) return;
+        setIsSavingNote(true);
+        try {
+            const res = await fetch(`${API}/sessions/${contact.session_id}/contacts/${encodeURIComponent(contact.jid)}/notes`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                body: JSON.stringify({ note: newNote })
+            });
+            if (res.ok) {
+                const created = await res.json();
+                setNotes([created, ...notes]);
+                setNewNote('');
+            }
+        } catch (err) { console.error(err); } finally { setIsSavingNote(false); }
+    };
+
+    const handleDeleteNote = async (noteId) => {
+        if (!confirm('Hapus catatan ini?')) return;
+        try {
+            const res = await fetch(`${API}/sessions/${contact.session_id}/contacts/${encodeURIComponent(contact.jid)}/notes/${noteId}`, {
+                method: 'DELETE',
+                headers: { Authorization: `Bearer ${token}` }
+            });
+            if (res.ok) setNotes(notes.filter(n => n.id !== noteId));
+        } catch (err) { console.error(err); }
+    };
+
+    const handleSetTag = async (tag) => {
+        // Tag is updated optimistically via App.js socket handler when server emits
+        try {
+            await fetch(`${API}/sessions/${contact.session_id}/contacts/${encodeURIComponent(contact.jid)}/tag`, {
+                method: 'PATCH',
+                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                body: JSON.stringify({ tag })
+            });
+        } catch (err) { console.error(err); }
+    };
+
+    const isNearBottom = () => {
+        const el = messagesContainerRef.current;
+        if (!el) return true;
+        return el.scrollHeight - el.scrollTop - el.clientHeight < 150;
+    };
+
+    const scrollToBottom = (behavior = 'instant') => {
+        messagesEndRef.current?.scrollIntoView({ behavior });
+    };
+
+    const handleScroll = () => {
+        if (isNearBottom()) {
+            setShowNewMessageBtn(false);
+        }
+    };
+
+    const lastContactRef = useRef(null);
+
+    // Initial load vs new message logic
+    useEffect(() => {
+        if (!messages || messages.length === 0 || !contact) return;
+
+        const isNewContact = lastContactRef.current !== contact.jid;
+
+        // Small timeout to allow DOM to render the new messages before measuring/scrolling
+        setTimeout(() => {
+            if (isNewContact) {
+                // First time rendering messages for this contact: instant jump
+                scrollToBottom('instant');
+                lastContactRef.current = contact.jid;
+                setShowNewMessageBtn(false);
+            } else {
+                // A new message arrived in the already active contact
+                if (isNearBottom()) {
+                    scrollToBottom('smooth');
+                } else {
+                    setShowNewMessageBtn(true);
+                }
+            }
+        }, 10);
+    }, [messages, contact]);
+
+    // Handle initial contact change (reset scroll state early)
+    useEffect(() => {
+        if (!contact) return;
+        lastContactRef.current = null;
+        setShowNewMessageBtn(false);
+    }, [contact?.jid]);
 
     useEffect(() => {
         inputRef.current?.focus();
@@ -133,14 +257,156 @@ export default function ChatWindow({ messages, contact, onSendMessage, onBack })
                     <h3 style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {displayName}
                     </h3>
-                    <p style={{ fontSize: 11, color: 'var(--text-secondary)', fontFamily: 'monospace' }}>
-                        {isGroup ? 'Group chat' : contact.jid?.split('@')[0]}
-                    </p>
+                    {/* Assigned agent info — visible to admin/supervisor */}
+                    {canDo('view_all_chats') && contact.assigned_to && usersMap?.[contact.assigned_to] ? (
+                        <p style={{ fontSize: 10, color: '#60a5fa', fontWeight: 500 }}>
+                            👤 Ditangani: {usersMap[contact.assigned_to].name}
+                        </p>
+                    ) : (
+                        <p style={{ fontSize: 11, color: 'var(--text-secondary)', fontFamily: 'monospace' }}>
+                            {isGroup ? 'Group chat' : contact.jid?.split('@')[0]}
+                        </p>
+                    )}
                 </div>
+                <button
+                    onClick={() => setShowPanel(p => !p)}
+                    style={{
+                        padding: '6px 12px', borderRadius: 8, fontSize: 12, fontWeight: 600,
+                        border: '1px solid var(--border-color)', background: showPanel ? 'var(--bg-contact-hover)' : 'transparent',
+                        color: showPanel ? 'var(--text-primary)' : 'var(--text-secondary)', cursor: 'pointer',
+                        transition: 'all 0.2s',
+                    }}
+                >
+                    📋 Notes & Tag
+                </button>
             </div>
 
+            {/* Notes & Tag Panel */}
+            {showPanel && (
+                <div style={{
+                    display: 'flex', flexDirection: 'column', gap: 16, borderBottom: '1px solid var(--border-color)',
+                    background: 'var(--bg-chat-header)', padding: '16px', maxHeight: '40%', overflowY: 'auto'
+                }}>
+                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 24, flexWrap: 'wrap' }}>
+
+                        {/* LEFT: Internal Notes */}
+                        <div style={{ flex: '1 1 300px', display: 'flex', flexDirection: 'column', gap: 12 }}>
+                            <h4 style={{ fontSize: 13, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: 1 }}>Internal Notes</h4>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 150, overflowY: 'auto', paddingRight: 4 }}>
+                                {notes.length === 0 ? (
+                                    <p style={{ fontSize: 13, color: 'var(--text-secondary)', opacity: 0.7 }}>Belum ada catatan.</p>
+                                ) : (
+                                    notes.map(n => {
+                                        const date = new Date(n.created_at);
+                                        const isCreatorOrAdmin = user?.id === n.created_by_id || isSuperAdmin;
+                                        return (
+                                            <div key={n.id} style={{
+                                                background: 'var(--bg-contact-hover)', padding: '10px 12px',
+                                                borderRadius: 8, position: 'relative', group: 'note'
+                                            }}>
+                                                <p style={{ fontSize: 13, color: 'var(--text-primary)', whiteSpace: 'pre-wrap', marginBottom: 4 }}>
+                                                    {n.note}
+                                                </p>
+                                                <p style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                                                    — {n.created_by_name}, {date.toLocaleDateString()} {date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                                </p>
+                                                {isCreatorOrAdmin && (
+                                                    <button onClick={() => handleDeleteNote(n.id)} title="Hapus catatan" style={{
+                                                        position: 'absolute', top: 8, right: 8, background: 'transparent',
+                                                        border: 'none', color: '#ef4444', cursor: 'pointer', opacity: 0.6,
+                                                    }}>
+                                                        <HiOutlineTrash size={14} />
+                                                    </button>
+                                                )}
+                                            </div>
+                                        );
+                                    })
+                                )}
+                            </div>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                                <textarea
+                                    value={newNote} onChange={e => setNewNote(e.target.value)}
+                                    placeholder="Tambah catatan internal..." rows={2} maxLength={1000}
+                                    style={{
+                                        width: '100%', padding: '8px 12px', borderRadius: 8, background: 'var(--bg-chat)',
+                                        border: '1px solid var(--border-color)', color: 'var(--text-primary)',
+                                        fontSize: 13, resize: 'none', outline: 'none'
+                                    }}
+                                />
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                    <span style={{ fontSize: 11, color: newNote.length > 950 ? '#ef4444' : 'var(--text-secondary)' }}>
+                                        {newNote.length}/1000
+                                    </span>
+                                    <button
+                                        onClick={handleSaveNote} disabled={!newNote.trim() || isSavingNote}
+                                        style={{
+                                            padding: '4px 12px', borderRadius: 6, fontSize: 12, fontWeight: 600,
+                                            background: newNote.trim() ? 'var(--accent-green)' : 'var(--bg-contact-hover)',
+                                            color: newNote.trim() ? '#fff' : 'var(--text-secondary)',
+                                            border: 'none', cursor: newNote.trim() ? 'pointer' : 'not-allowed',
+                                        }}
+                                    >
+                                        {isSavingNote ? 'Menyimpan...' : 'Simpan'}
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* RIGHT: Tag */}
+                        <div style={{ flex: '1 1 200px', display: 'flex', flexDirection: 'column', gap: 12 }}>
+                            <h4 style={{ fontSize: 13, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: 1 }}>Label Chat</h4>
+                            {canDo('assign_chat') ? (
+                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                                    {TAG_FILTERS.map(t => {
+                                        const isSelected = contact.tag === t;
+                                        return (
+                                            <button key={t} onClick={() => handleSetTag(t)} style={{
+                                                padding: '4px 10px', borderRadius: 12, fontSize: 12, fontWeight: isSelected ? 700 : 500,
+                                                border: '1px solid', borderColor: isSelected ? TAG_CONFIG[t].color : 'rgba(255,255,255,0.1)',
+                                                background: isSelected ? TAG_CONFIG[t].bg : 'transparent',
+                                                color: isSelected ? TAG_CONFIG[t].color : 'var(--text-secondary)',
+                                                cursor: 'pointer', transition: 'all 0.2s',
+                                            }}>
+                                                {TAG_CONFIG[t].label}
+                                            </button>
+                                        );
+                                    })}
+                                    {contact.tag && (
+                                        <button onClick={() => handleSetTag(null)} style={{
+                                            padding: '4px 10px', borderRadius: 12, fontSize: 12, fontWeight: 500,
+                                            border: '1px dashed var(--text-secondary)', background: 'transparent',
+                                            color: 'var(--text-secondary)', cursor: 'pointer'
+                                        }}>
+                                            ✕ Hapus Label
+                                        </button>
+                                    )}
+                                </div>
+                            ) : (
+                                <div>
+                                    {contact.tag && TAG_CONFIG[contact.tag] ? (
+                                        <span style={{
+                                            padding: '4px 12px', borderRadius: 12, fontSize: 13, fontWeight: 600,
+                                            background: TAG_CONFIG[contact.tag].bg, color: TAG_CONFIG[contact.tag].color,
+                                        }}>
+                                            {TAG_CONFIG[contact.tag].label}
+                                        </span>
+                                    ) : (
+                                        <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>Tidak ada label</span>
+                                    )}
+                                </div>
+                            )}
+                        </div>
+
+                    </div>
+                </div>
+            )}
+
             {/* Messages */}
-            <div style={{ flex: 1, overflowY: 'auto', padding: '12px 16px' }}>
+            <div
+                ref={messagesContainerRef}
+                onScroll={handleScroll}
+                style={{ flex: 1, overflowY: 'auto', padding: '12px 16px', position: 'relative' }}
+            >
                 {messages.map((msg, i) => {
                     const dateStr = formatDateSeparator(msg.timestamp);
                     let showDate = false;
@@ -214,6 +480,32 @@ export default function ChatWindow({ messages, contact, onSendMessage, onBack })
                 })}
                 <div ref={messagesEndRef} />
             </div>
+
+            {/* Floating New Message Button */}
+            {showNewMessageBtn && (
+                <div style={{
+                    position: 'absolute', bottom: 85, right: 24, zIndex: 10
+                }}>
+                    <button
+                        onClick={() => {
+                            scrollToBottom('smooth');
+                            setShowNewMessageBtn(false);
+                        }}
+                        style={{
+                            background: '#00A884', color: '#fff', border: 'none',
+                            padding: '8px 16px', borderRadius: 20, fontSize: 13,
+                            fontWeight: 600, cursor: 'pointer',
+                            boxShadow: '0 2px 8px rgba(0,0,0,0.3)',
+                            display: 'flex', alignItems: 'center', gap: 6,
+                            transition: 'transform 0.2s',
+                        }}
+                        onMouseEnter={e => e.currentTarget.style.transform = 'translateY(-2px)'}
+                        onMouseLeave={e => e.currentTarget.style.transform = 'translateY(0)'}
+                    >
+                        ↓ Pesan baru
+                    </button>
+                </div>
+            )}
 
             {/* Input */}
             <div style={{
