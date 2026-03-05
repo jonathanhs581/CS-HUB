@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react';
-import { HiOutlineMagnifyingGlass, HiOutlineUserGroup, HiOutlineUserPlus } from 'react-icons/hi2';
+import { HiOutlineMagnifyingGlass, HiOutlineUserGroup } from 'react-icons/hi2';
 import { BsChatDots } from 'react-icons/bs';
 import { useRole } from '../hooks/useRole';
 import { useAuth } from '../context/AuthContext';
@@ -53,15 +53,14 @@ const TAG_CONFIG = {
 };
 const TAG_FILTERS = ['all', 'urgent', 'billing', 'teknis', 'komplain', 'refund', 'umum'];
 
-export default function ContactList({ contacts, selectedContact, onSelectContact, sessionName, usersMap, onAssign }) {
+export default function ContactList({ contacts, selectedContact, onSelectContact, sessionName, usersMap }) {
     const [search, setSearch] = useState('');
     const [tagFilter, setTagFilter] = useState('all');
-    const { canDo, isAgent } = useRole();
+    const { isAgent } = useRole();
     const { user } = useAuth();
-    const canAssign = canDo('assign_chat');
-    const canViewAll = canDo('view_all_chats');
+    const canViewAll = !isAgent;
 
-    // For agents: only show contacts assigned to them
+    // For agents: only show contacts assigned to them (contacts already fetched per-session from backend)
     const visibleContacts = useMemo(() => {
         const valid = contacts.filter(c => isValidChatJid(c.jid));
         if (isAgent) return valid.filter(c => c.assigned_to === user?.id);
@@ -185,7 +184,7 @@ export default function ContactList({ contacts, selectedContact, onSelectContact
                         </p>
                         <p style={{ color: 'var(--text-secondary)', fontSize: 11, marginTop: 4, opacity: 0.6 }}>
                             {isAgent && visibleContacts.length === 0
-                                ? 'Hubungi supervisor untuk assignment'
+                                ? 'Chat masuk akan otomatis di-assign oleh sistem'
                                 : (visibleContacts.length === 0 ? 'Incoming messages will appear here' : 'Try a different search')
                             }
                         </p>
@@ -291,23 +290,15 @@ export default function ContactList({ contacts, selectedContact, onSelectContact
                                                 {contact.unread_count > 99 ? '99+' : contact.unread_count}
                                             </span>
                                         )}
-                                        {/* Assign button (supervisor/admin only) */}
-                                        {canAssign && (
-                                            <button
-                                                onClick={e => { e.stopPropagation(); onAssign?.(contact); }}
-                                                title="Assign chat"
-                                                style={{
-                                                    background: 'transparent', border: 'none',
-                                                    color: contact.assigned_to ? '#60a5fa' : 'var(--text-secondary)',
-                                                    cursor: 'pointer', padding: 2, borderRadius: 4,
-                                                    display: 'flex', alignItems: 'center',
-                                                    opacity: 0.6, transition: 'opacity 0.15s',
-                                                }}
-                                                onMouseEnter={e => { e.currentTarget.style.opacity = 1; }}
-                                                onMouseLeave={e => { e.currentTarget.style.opacity = 0.6; }}
-                                            >
-                                                <HiOutlineUserPlus size={14} />
-                                            </button>
+                                        {/* Read-only unassigned indicator (admin/supervisor view only) */}
+                                        {canViewAll && !contact.assigned_to && (
+                                            <span style={{
+                                                fontSize: 9, fontWeight: 600, padding: '2px 5px',
+                                                borderRadius: 4, background: 'rgba(251,191,36,0.15)',
+                                                color: '#fbbf24', letterSpacing: 0.3,
+                                            }} title="Menunggu auto-assign">
+                                                UNASSIGNED
+                                            </span>
                                         )}
                                     </div>
                                 </div>

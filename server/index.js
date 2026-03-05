@@ -7,7 +7,9 @@ const { initDB, dbRun, dbAll, dbGet, saveDB, saveDBNow } = require('./db');
 const { createSession, sendMessage, deleteSession, restoreAllSessions, restoreSession, newQRSession } = require('./sessionManager');
 const { generateToken, verifyToken, comparePassword } = require('./auth');
 const authMiddleware = require('./middleware/authMiddleware');
+const { requireRole } = require('./middleware/roleMiddleware');
 const { logAudit } = require('./utils/auditLogger');
+const { autoAssignContact, assignPendingContactsToAgent } = require('./utils/autoAssign');
 
 const app = express();
 const server = http.createServer(app);
@@ -106,7 +108,6 @@ app.get('/api/auth/me', authMiddleware, (req, res) => {
 });
 
 // ──────────── USER MANAGEMENT (super_admin only) ────────────
-const { requireRole } = require('./middleware/roleMiddleware');
 const { hashPassword } = require('./auth');
 
 // GET /api/users
@@ -233,6 +234,12 @@ app.patch('/api/auth/status', authMiddleware, (req, res) => {
 
     const user = dbGet('SELECT id, name, email, role, status FROM users WHERE id = ?', [req.user.userId]);
     io.emit('user-status-update', { userId: user.id, name: user.name, status: user.status });
+
+    // If agent just came online, try to assign pending unassigned contacts
+    if (status === 'online' && user.role === 'agent') {
+        setImmediate(() => assignPendingContactsToAgent(req.user.userId, io));
+    }
+
     res.json(user);
 });
 
@@ -247,21 +254,46 @@ app.get('/api/sessions', authMiddleware, (req, res) => {
 // GET /api/sessions/assigned — agent sees only assigned contacts; supervisor/admin sees all
 app.get('/api/sessions/assigned', authMiddleware, (req, res) => {
     const { userId, role } = req.user;
+    const { sessionId } = req.query; // optional — filter by specific session
+
     let contacts;
     if (role === 'agent') {
-        contacts = dbAll(
-            `SELECT c.*, s.name as session_name FROM contacts c
-             JOIN sessions s ON s.id = c.session_id
-             WHERE c.assigned_to = ?
-             ORDER BY c.last_timestamp DESC`,
-            [userId]
-        );
+        if (sessionId) {
+            // Agent, session-scoped: only contacts assigned to them in this session
+            contacts = dbAll(
+                `SELECT c.*, s.name as session_name FROM contacts c
+                 JOIN sessions s ON s.id = c.session_id
+                 WHERE c.assigned_to = ? AND c.session_id = ?
+                 ORDER BY c.last_timestamp DESC`,
+                [userId, sessionId]
+            );
+        } else {
+            // Agent, all sessions (used for notification counts etc.)
+            contacts = dbAll(
+                `SELECT c.*, s.name as session_name FROM contacts c
+                 JOIN sessions s ON s.id = c.session_id
+                 WHERE c.assigned_to = ?
+                 ORDER BY c.last_timestamp DESC`,
+                [userId]
+            );
+        }
     } else {
-        contacts = dbAll(
-            `SELECT c.*, s.name as session_name FROM contacts c
-             JOIN sessions s ON s.id = c.session_id
-             ORDER BY c.last_timestamp DESC`
-        );
+        // Admin/supervisor: see all contacts (optionally filtered by session)
+        if (sessionId) {
+            contacts = dbAll(
+                `SELECT c.*, s.name as session_name FROM contacts c
+                 JOIN sessions s ON s.id = c.session_id
+                 WHERE c.session_id = ?
+                 ORDER BY c.last_timestamp DESC`,
+                [sessionId]
+            );
+        } else {
+            contacts = dbAll(
+                `SELECT c.*, s.name as session_name FROM contacts c
+                 JOIN sessions s ON s.id = c.session_id
+                 ORDER BY c.last_timestamp DESC`
+            );
+        }
     }
     res.json(contacts);
 });
@@ -352,6 +384,19 @@ app.get('/api/sessions/:id/contacts', authMiddleware, requireRole('super_admin',
     res.json(contacts);
 });
 
+// Get a single contact — all roles (agent check: must be assigned to them)
+app.get('/api/sessions/:id/contacts/:jid', authMiddleware, (req, res) => {
+    const contact = dbGet(
+        'SELECT * FROM contacts WHERE session_id = ? AND jid = ?',
+        [req.params.id, decodeURIComponent(req.params.jid)]
+    );
+    if (!contact) return res.status(404).json({ error: 'Contact not found' });
+    if (req.user.role === 'agent' && contact.assigned_to !== req.user.userId) {
+        return res.status(403).json({ error: 'Not assigned to you' });
+    }
+    res.json(contact);
+});
+
 // Assign contact to agent (super_admin + supervisor)
 app.patch('/api/sessions/:sessionId/contacts/:jid/assign', authMiddleware, requireRole('super_admin', 'supervisor'), (req, res) => {
     const { sessionId, jid } = req.params;
@@ -438,6 +483,168 @@ app.post('/api/sessions/:id/contacts/:jid/read', authMiddleware, (req, res) => {
         res.status(500).json({ error: err.message });
     }
 });
+
+// ──────────── SYSTEM SETTINGS ────────────
+
+app.get('/api/settings', authMiddleware, requireRole('super_admin'), (req, res) => {
+    try {
+        const rows = dbAll('SELECT key, value FROM system_settings');
+        const result = {};
+        for (const row of rows) {
+            result[row.key] = row.key === 'auto_assign_enabled' ? row.value === 'true' : Number(row.value);
+        }
+        res.json(result);
+    } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+app.patch('/api/settings', authMiddleware, requireRole('super_admin'), (req, res) => {
+    try {
+        const { max_tickets_per_agent, auto_assign_enabled } = req.body;
+        const now = Math.floor(Date.now() / 1000);
+        if (max_tickets_per_agent !== undefined) {
+            const v = parseInt(max_tickets_per_agent);
+            if (isNaN(v) || v < 1 || v > 100) return res.status(400).json({ error: 'max_tickets_per_agent must be 1-100' });
+            dbRun('UPDATE system_settings SET value=?, updated_by=?, updated_at=? WHERE key=?', [String(v), req.user.userId, now, 'max_tickets_per_agent']);
+        }
+        if (auto_assign_enabled !== undefined) {
+            dbRun('UPDATE system_settings SET value=?, updated_by=?, updated_at=? WHERE key=?', [auto_assign_enabled ? 'true' : 'false', req.user.userId, now, 'auto_assign_enabled']);
+        }
+        saveDB();
+        const rows = dbAll('SELECT key, value FROM system_settings');
+        const result = {};
+        for (const row of rows) {
+            result[row.key] = row.key === 'auto_assign_enabled' ? row.value === 'true' : Number(row.value);
+        }
+        res.json(result);
+    } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+app.get('/api/agents/workload', authMiddleware, requireRole('super_admin', 'supervisor'), (req, res) => {
+    try {
+        const maxSetting = dbGet("SELECT value FROM system_settings WHERE key='max_tickets_per_agent'");
+        const maxTickets = parseInt(maxSetting?.value || '20');
+        const agents = dbAll(`
+            SELECT u.id, u.name, u.status,
+            COUNT(c.id) as ticket_count
+            FROM users u
+            LEFT JOIN contacts c ON c.assigned_to = u.id
+            WHERE u.role = 'agent'
+            GROUP BY u.id
+            ORDER BY u.name ASC
+        `);
+        const unassigned = dbGet('SELECT COUNT(*) as cnt FROM contacts WHERE assigned_to IS NULL');
+        res.json({
+            agents: agents.map(a => ({ ...a, max_tickets: maxTickets })),
+            unassigned_count: unassigned?.cnt || 0
+        });
+    } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
+// ──────────── CANNED RESPONSES ────────────
+
+// GET /api/canned-responses — all roles
+app.get('/api/canned-responses', authMiddleware, (req, res) => {
+    try {
+        const { sessionId } = req.query;
+        let rows;
+        if (sessionId) {
+            // Return global (null) + session-specific
+            rows = dbAll(
+                `SELECT * FROM canned_responses WHERE session_id IS NULL OR session_id = ? ORDER BY category ASC, title ASC`,
+                [sessionId]
+            );
+        } else {
+            rows = dbAll(`SELECT * FROM canned_responses ORDER BY category ASC, title ASC`);
+        }
+        res.json(rows);
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// POST /api/canned-responses — supervisor + super_admin
+app.post('/api/canned-responses', authMiddleware, requireRole('super_admin', 'supervisor'), (req, res) => {
+    try {
+        const { title, shortcut, content, category = 'umum', session_id = null } = req.body;
+        if (!title?.trim() || !shortcut?.trim() || !content?.trim()) {
+            return res.status(400).json({ error: 'title, shortcut, and content are required' });
+        }
+        if (!shortcut.startsWith('/')) {
+            return res.status(400).json({ error: 'Shortcut must start with /' });
+        }
+        if (content.length > 1000) {
+            return res.status(400).json({ error: 'Content exceeds 1000 character limit' });
+        }
+        const existing = dbGet('SELECT id FROM canned_responses WHERE shortcut = ?', [shortcut.trim()]);
+        if (existing) return res.status(409).json({ error: 'Shortcut already taken' });
+
+        const id = crypto.randomUUID();
+        const now = Date.now();
+        dbRun(
+            'INSERT INTO canned_responses (id, session_id, title, shortcut, content, category, created_by_id, created_by_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            [id, session_id || null, title.trim(), shortcut.trim(), content.trim(), category, req.user.userId, req.user.name, now]
+        );
+        saveDB();
+        logAudit({ userId: req.user.userId, userName: req.user.name, userRole: req.user.role, action: 'knowledge_base_added', targetType: 'canned_response', targetLabel: shortcut.trim(), ipAddress: req.ip || req.headers['x-forwarded-for'] });
+        const created = dbGet('SELECT * FROM canned_responses WHERE id = ?', [id]);
+        res.json(created);
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// PATCH /api/canned-responses/:id — supervisor + super_admin
+app.patch('/api/canned-responses/:id', authMiddleware, requireRole('super_admin', 'supervisor'), (req, res) => {
+    try {
+        const { id } = req.params;
+        const target = dbGet('SELECT * FROM canned_responses WHERE id = ?', [id]);
+        if (!target) return res.status(404).json({ error: 'Canned response not found' });
+
+        const { title, shortcut, content, category } = req.body;
+        if (shortcut && !shortcut.startsWith('/')) {
+            return res.status(400).json({ error: 'Shortcut must start with /' });
+        }
+        if (shortcut && shortcut !== target.shortcut) {
+            const dup = dbGet('SELECT id FROM canned_responses WHERE shortcut = ? AND id != ?', [shortcut.trim(), id]);
+            if (dup) return res.status(409).json({ error: 'Shortcut already taken' });
+        }
+        if (content && content.length > 1000) {
+            return res.status(400).json({ error: 'Content exceeds 1000 character limit' });
+        }
+
+        const updates = [];
+        const params = [];
+        if (title) { updates.push('title = ?'); params.push(title.trim()); }
+        if (shortcut) { updates.push('shortcut = ?'); params.push(shortcut.trim()); }
+        if (content) { updates.push('content = ?'); params.push(content.trim()); }
+        if (category) { updates.push('category = ?'); params.push(category); }
+
+        if (updates.length === 0) return res.status(400).json({ error: 'No fields to update' });
+
+        params.push(id);
+        dbRun(`UPDATE canned_responses SET ${updates.join(', ')} WHERE id = ?`, params);
+        saveDB();
+        const updated = dbGet('SELECT * FROM canned_responses WHERE id = ?', [id]);
+        res.json(updated);
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// DELETE /api/canned-responses/:id — supervisor + super_admin
+app.delete('/api/canned-responses/:id', authMiddleware, requireRole('super_admin', 'supervisor'), (req, res) => {
+    try {
+        const target = dbGet('SELECT * FROM canned_responses WHERE id = ?', [req.params.id]);
+        if (!target) return res.status(404).json({ error: 'Canned response not found' });
+        dbRun('DELETE FROM canned_responses WHERE id = ?', [req.params.id]);
+        saveDB();
+        logAudit({ userId: req.user.userId, userName: req.user.name, userRole: req.user.role, action: 'knowledge_base_deleted', targetType: 'canned_response', targetLabel: target.shortcut, ipAddress: req.ip || req.headers['x-forwarded-for'] });
+        res.json({ success: true });
+    } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
 // ──────────── AUDIT LOGS ────────────
 
 app.get('/api/audit-logs', authMiddleware, requireRole('super_admin'), (req, res) => {
@@ -596,7 +803,14 @@ io.use((socket, next) => {
     const token = socket.handshake.auth?.token;
     if (!token) return next(new Error('Unauthorized'));
     try {
-        socket.user = verifyToken(token);
+        const payload = verifyToken(token);
+        // Enrich with name from DB (same as authMiddleware)
+        const userRow = dbGet('SELECT name FROM users WHERE id = ?', [payload.userId]);
+        socket.user = {
+            userId: payload.userId,
+            role: payload.role,
+            name: userRow?.name || 'Unknown',
+        };
         next();
     } catch {
         next(new Error('Unauthorized'));

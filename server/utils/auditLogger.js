@@ -17,7 +17,7 @@ function logAudit({
         // Audit logs are safe to flush on next regular write.
     } catch (err) {
         // Silently fail if audit log fails so it doesn't break main flow
-        console.error('[Audit Log Error]', err.message);
+        console.error('[Audit Log Error]', err instanceof Error ? err.message : String(err));
     }
 }
 

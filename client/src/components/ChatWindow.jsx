@@ -47,7 +47,7 @@ function getSenderColor(name) {
     return SENDER_COLORS[Math.abs(hash) % SENDER_COLORS.length];
 }
 
-export default function ChatWindow({ messages, contact, onSendMessage, onBack, usersMap }) {
+export default function ChatWindow({ messages, contact, onSendMessage, onBack, usersMap, cannedResponses = [], selectedSessionId }) {
     const { token, user } = useAuth();
     const { canDo, isSuperAdmin } = useRole();
     const [text, setText] = useState('');
@@ -55,6 +55,41 @@ export default function ChatWindow({ messages, contact, onSendMessage, onBack, u
     const messagesContainerRef = useRef(null);
     const inputRef = useRef(null);
     const [showNewMessageBtn, setShowNewMessageBtn] = useState(false);
+
+    // Canned response popup state
+    const [showCanned, setShowCanned] = useState(false);
+    const [cannedQuery, setCannedQuery] = useState('');
+    const [cannedHighlight, setCannedHighlight] = useState(0);
+    const cannedListRef = useRef(null);
+
+    // Filter canned responses for current session
+    const filteredCanned = cannedResponses
+        .filter(r => !selectedSessionId || r.session_id === null || r.session_id === selectedSessionId)
+        .filter(r => !cannedQuery || r.shortcut.toLowerCase().includes(cannedQuery.toLowerCase()) || r.title.toLowerCase().includes(cannedQuery.toLowerCase()));
+
+    const openCannedPopup = (query = '') => {
+        setCannedQuery(query);
+        setCannedHighlight(0);
+        setShowCanned(true);
+    };
+
+    const closeCannedPopup = () => {
+        setShowCanned(false);
+        setCannedQuery('');
+        inputRef.current?.focus();
+    };
+
+    const insertCannedResponse = (content) => {
+        setText(content);
+        closeCannedPopup();
+        // Move cursor to end on next tick
+        setTimeout(() => {
+            if (inputRef.current) {
+                inputRef.current.focus();
+                inputRef.current.setSelectionRange(content.length, content.length);
+            }
+        }, 10);
+    };
 
     // Notes & Tag state
     const [showPanel, setShowPanel] = useState(false);
@@ -177,7 +212,43 @@ export default function ChatWindow({ messages, contact, onSendMessage, onBack, u
         setText('');
     };
 
+    const handleTextChange = (e) => {
+        const val = e.target.value;
+        setText(val);
+
+        // Trigger canned popup when '/' is the first and only non-space prefix
+        if (val.startsWith('/')) {
+            openCannedPopup(val);
+        } else if (showCanned) {
+            closeCannedPopup();
+        }
+    };
+
     const handleKeyDown = (e) => {
+        // Canned popup keyboard navigation
+        if (showCanned) {
+            if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                setCannedHighlight(i => Math.min(i + 1, filteredCanned.length - 1));
+                return;
+            }
+            if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                setCannedHighlight(i => Math.max(i - 1, 0));
+                return;
+            }
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                if (filteredCanned[cannedHighlight]) {
+                    insertCannedResponse(filteredCanned[cannedHighlight].content);
+                }
+                return;
+            }
+            if (e.key === 'Escape') {
+                closeCannedPopup();
+                return;
+            }
+        }
         if (e.key === 'Enter' && !e.shiftKey) {
             e.preventDefault();
             handleSend();
@@ -513,14 +584,79 @@ export default function ChatWindow({ messages, contact, onSendMessage, onBack, u
                 background: 'var(--bg-chat-header)',
                 borderTop: '1px solid var(--border-color)',
                 flexShrink: 0,
+                position: 'relative',
             }}>
+                {/* Canned Response Popup */}
+                {showCanned && (
+                    <div
+                        ref={cannedListRef}
+                        style={{
+                            position: 'absolute', bottom: '100%', left: 16, right: 16,
+                            background: 'var(--bg-secondary, #1a2733)', border: '1px solid var(--border-color)',
+                            borderRadius: 10, maxHeight: 300, overflowY: 'auto',
+                            boxShadow: '0 -4px 20px rgba(0,0,0,0.3)', zIndex: 999,
+                            marginBottom: 4,
+                        }}
+                    >
+                        {filteredCanned.length === 0 ? (
+                            <div style={{ padding: '12px 16px', fontSize: 13, color: 'var(--text-secondary)', fontStyle: 'italic' }}>
+                                Tidak ada template untuk &quot;{cannedQuery}&quot;
+                            </div>
+                        ) : (
+                            filteredCanned.map((r, idx) => (
+                                <div
+                                    key={r.id}
+                                    onClick={() => insertCannedResponse(r.content)}
+                                    style={{
+                                        padding: '10px 16px', cursor: 'pointer',
+                                        borderLeft: idx === cannedHighlight ? '3px solid var(--accent-green)' : '3px solid transparent',
+                                        background: idx === cannedHighlight ? 'rgba(0,168,132,0.1)' : 'transparent',
+                                        transition: 'background 0.12s',
+                                        display: 'flex', flexDirection: 'column', gap: 2,
+                                    }}
+                                    onMouseEnter={() => setCannedHighlight(idx)}
+                                >
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                                        <span style={{
+                                            fontSize: 11, fontFamily: 'monospace', fontWeight: 700,
+                                            color: 'var(--accent-green)', background: 'rgba(0,168,132,0.12)',
+                                            padding: '2px 7px', borderRadius: 5
+                                        }}>{r.shortcut}</span>
+                                        <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)' }}>{r.title}</span>
+                                    </div>
+                                    <span style={{ fontSize: 12, color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                        {r.content.substring(0, 70)}{r.content.length > 70 ? '…' : ''}
+                                    </span>
+                                </div>
+                            ))
+                        )}
+                    </div>
+                )}
+
                 <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8 }}>
+                    {/* ⚡ Canned Response Trigger Button */}
+                    <button
+                        onClick={() => showCanned ? closeCannedPopup() : openCannedPopup('')}
+                        title="Template Cepat"
+                        style={{
+                            width: 36, height: 36, borderRadius: '50%', flexShrink: 0,
+                            background: showCanned ? 'rgba(0,168,132,0.2)' : 'transparent',
+                            border: '1px solid var(--border-color)',
+                            color: showCanned ? 'var(--accent-green)' : 'var(--text-secondary)',
+                            cursor: 'pointer', display: 'flex', alignItems: 'center',
+                            justifyContent: 'center', fontSize: 18, transition: 'all 0.15s',
+                        }}
+                        onMouseEnter={e => { e.currentTarget.style.background = 'rgba(0,168,132,0.15)'; e.currentTarget.style.color = 'var(--accent-green)'; }}
+                        onMouseLeave={e => { e.currentTarget.style.background = showCanned ? 'rgba(0,168,132,0.2)' : 'transparent'; e.currentTarget.style.color = showCanned ? 'var(--accent-green)' : 'var(--text-secondary)'; }}
+                    >
+                        ⚡
+                    </button>
                     <textarea
                         ref={inputRef}
                         value={text}
-                        onChange={(e) => setText(e.target.value)}
+                        onChange={handleTextChange}
                         onKeyDown={handleKeyDown}
-                        placeholder="Type a message..."
+                        placeholder="Type a message or '/' for templates..."
                         rows={1}
                         style={{
                             flex: 1, resize: 'none',

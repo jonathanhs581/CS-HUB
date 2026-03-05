@@ -110,14 +110,85 @@ async function initDB() {
       created_at INTEGER NOT NULL
     )
   `);
-  try { db.run(`CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at)`); } catch (_) { }
-  try { db.run(`CREATE INDEX IF NOT EXISTS idx_audit_action ON audit_logs(action)`); } catch (_) { }
+  // Audit logs table (indexes above)
+
+  // Canned responses table
+  db.run(`
+    CREATE TABLE IF NOT EXISTS canned_responses (
+      id TEXT PRIMARY KEY,
+      session_id TEXT DEFAULT NULL,
+      title TEXT NOT NULL,
+      shortcut TEXT NOT NULL,
+      content TEXT NOT NULL,
+      category TEXT DEFAULT 'umum',
+      created_by_id TEXT NOT NULL,
+      created_by_name TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    )
+  `);
+  try { db.run(`CREATE UNIQUE INDEX IF NOT EXISTS idx_canned_shortcut ON canned_responses(shortcut)`); } catch (_) { }
+  try { db.run(`CREATE INDEX IF NOT EXISTS idx_canned_category ON canned_responses(category)`); } catch (_) { }
+
+  // Seed default canned responses
+  await seedDefaultCannedResponses();
+
+  // System settings table
+  db.run(`
+    CREATE TABLE IF NOT EXISTS system_settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL,
+      updated_by TEXT,
+      updated_at INTEGER
+    )
+  `);
+  // Seed default settings (use INSERT OR IGNORE so they're never overwritten on restart)
+  db.run(`INSERT OR IGNORE INTO system_settings (key, value, updated_by, updated_at) VALUES ('max_tickets_per_agent', '20', 'system', ${Math.floor(Date.now() / 1000)})`);
+  db.run(`INSERT OR IGNORE INTO system_settings (key, value, updated_by, updated_at) VALUES ('auto_assign_enabled', 'true', 'system', ${Math.floor(Date.now() / 1000)})`);
 
   // Seed default super admin on first run
   await seedDefaultAdmin();
 
   saveToDisk();
   return db;
+}
+
+async function seedDefaultCannedResponses() {
+  const existing = dbAll('SELECT id FROM canned_responses LIMIT 1');
+  if (existing.length > 0) return; // already seeded
+
+  const crypto = require('crypto');
+  const now = Date.now();
+  const defaults = [
+    {
+      id: crypto.randomUUID(), session_id: null, title: 'Salam Pembuka', shortcut: '/halo',
+      content: 'Halo! Selamat datang, ada yang bisa kami bantu? 😊', category: 'umum',
+      created_by_id: 'system', created_by_name: 'System', created_at: now,
+    },
+    {
+      id: crypto.randomUUID(), session_id: null, title: 'Mohon Tunggu', shortcut: '/tunggu',
+      content: 'Baik, mohon ditunggu sebentar ya kak, kami sedang cek terlebih dahulu 🙏', category: 'umum',
+      created_by_id: 'system', created_by_name: 'System', created_at: now,
+    },
+    {
+      id: crypto.randomUUID(), session_id: null, title: 'Penutup', shortcut: '/selesai',
+      content: 'Terima kasih sudah menghubungi kami kak! Jika ada pertanyaan lain jangan ragu untuk chat kembali ya 😊', category: 'umum',
+      created_by_id: 'system', created_by_name: 'System', created_at: now,
+    },
+    {
+      id: crypto.randomUUID(), session_id: null, title: 'Cek Data', shortcut: '/cek',
+      content: 'Boleh kami minta nomor order / email yang terdaftar kak?', category: 'umum',
+      created_by_id: 'system', created_by_name: 'System', created_at: now,
+    },
+  ];
+
+  for (const r of defaults) {
+    dbRun(
+      'INSERT INTO canned_responses (id, session_id, title, shortcut, content, category, created_by_id, created_by_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [r.id, r.session_id, r.title, r.shortcut, r.content, r.category, r.created_by_id, r.created_by_name, r.created_at]
+    );
+  }
+  saveToDisk();
+  console.log('[SETUP] ✅ Default canned responses seeded.');
 }
 
 async function seedDefaultAdmin() {

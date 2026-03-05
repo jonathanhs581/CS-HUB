@@ -6,6 +6,8 @@ import ProtectedRoute from './components/ProtectedRoute.jsx';
 import Login from './pages/Login.jsx';
 import UserManagement from './pages/UserManagement.jsx';
 import AuditLog from './pages/AuditLog.jsx';
+import CannedResponses from './pages/CannedResponses.jsx';
+import Settings from './pages/Settings.jsx';
 import App from './App.jsx';
 import './index.css';
 
@@ -23,6 +25,16 @@ ReactDOM.createRoot(document.getElementById('root')).render(
                     <Route path="/audit-logs" element={
                         <ProtectedRoute>
                             <AuditLog />
+                        </ProtectedRoute>
+                    } />
+                    <Route path="/canned-responses" element={
+                        <ProtectedRoute>
+                            <CannedResponses />
+                        </ProtectedRoute>
+                    } />
+                    <Route path="/settings" element={
+                        <ProtectedRoute>
+                            <Settings />
                         </ProtectedRoute>
                     } />
                     <Route path="/*" element={

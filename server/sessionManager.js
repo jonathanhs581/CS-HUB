@@ -3,6 +3,7 @@ const path = require('path');
 const fs = require('fs');
 const qrcode = require('qrcode');
 const { dbRun, dbAll, dbGet, saveDB, saveDBNow, dbTransaction } = require('./db');
+const { autoAssignContact } = require('./utils/autoAssign');
 
 // Store active sockets
 const activeSessions = new Map();
@@ -217,6 +218,11 @@ async function createSession(sessionId, sessionName, io) {
                     remoteJid,
                     unreadCount: newUnreadCount
                 });
+
+                // Auto-assign: only for incoming 1:1 (non-group) messages
+                if (!isGroup) {
+                    autoAssignContact(sessionId, remoteJid, io);
+                }
             }
         }
     }

@@ -3,7 +3,6 @@ import Sidebar from './components/Sidebar';
 import ContactList from './components/ContactList';
 import ChatWindow from './components/ChatWindow';
 import QRModal from './components/QRModal';
-import AssignModal from './components/AssignModal';
 import useSocket from './hooks/useSocket';
 import { useAuth } from './context/AuthContext';
 import { useRole } from './hooks/useRole';
@@ -35,7 +34,7 @@ export default function App() {
     const [isCreating, setIsCreating] = useState(false);
     const [modalStatus, setModalStatus] = useState('');
     const [users, setUsers] = useState([]);
-    const [assignTarget, setAssignTarget] = useState(null); // contact being assigned
+    const [cannedResponses, setCannedResponses] = useState([]);
     const [notificationsEnabled, setNotificationsEnabled] = useState(() => {
         const saved = localStorage.getItem('notif_enabled');
         return saved === null ? true : saved === 'true';
@@ -64,6 +63,15 @@ export default function App() {
             Notification.requestPermission();
         }
     }, [notificationsEnabled]);
+
+    // Load canned responses once on mount
+    useEffect(() => {
+        if (!token) return;
+        fetch('http://localhost:3001/api/canned-responses', { headers: { Authorization: `Bearer ${token}` } })
+            .then(res => res.json())
+            .then(data => { if (Array.isArray(data)) setCannedResponses(data); })
+            .catch(console.error);
+    }, [token]);
 
     // ──────────── Socket Events (use refs, NOT state) ────────────
 
@@ -150,20 +158,22 @@ export default function App() {
         }
 
         setContacts((prev) => {
-            const existing = prev.find((c) => c.jid === remoteJid);
+            const existing = prev.find((c) => c.session_id === sessionId && c.jid === remoteJid);
             if (existing) {
+                // Update existing contact's last message and sort
                 return prev.map((c) =>
-                    c.jid === remoteJid
+                    c.session_id === sessionId && c.jid === remoteJid
                         ? {
                             ...c,
                             last_message: messageText,
                             last_timestamp: timestamp,
                             name: sender || c.name,
-                            // Handled by unread-update socket event if not active
                         }
                         : c
                 ).sort((a, b) => (b.last_timestamp || 0) - (a.last_timestamp || 0));
-            } else {
+            } else if (!isAgent) {
+                // Only super_admin/supervisor add new contacts from socket
+                // Agents wait for contact-assigned event which fetches full data including assigned_to
                 return [
                     {
                         session_id: sessionId,
@@ -176,6 +186,7 @@ export default function App() {
                     ...prev
                 ];
             }
+            return prev;
         });
 
         // Browser Notification Logic
@@ -227,7 +238,7 @@ export default function App() {
                 message_id: messageId,
             },
         ]);
-    }, [selectedSession, selectedContact, markAsRead, notificationsEnabled, sessions]);
+    }, [selectedSession, selectedContact, markAsRead, notificationsEnabled, sessions, isAgent]);
 
     const handleMessageSent = useCallback(({ sessionId, remoteJid, messageText, timestamp, messageId }) => {
         setContacts((prev) => {
@@ -259,12 +270,38 @@ export default function App() {
     }, []);
 
     const handleContactAssigned = useCallback(({ sessionId, jid, assignedTo }) => {
-        setContacts(prev => prev.map(c =>
-            c.session_id === sessionId && c.jid === jid
-                ? { ...c, assigned_to: assignedTo?.id || null }
-                : c
-        ));
-    }, []);
+        setContacts(prev => {
+            const exists = prev.find(c => c.session_id === sessionId && c.jid === jid);
+            if (exists) {
+                // Update assigned_to on existing contact
+                return prev.map(c =>
+                    c.session_id === sessionId && c.jid === jid
+                        ? { ...c, assigned_to: assignedTo?.id || null }
+                        : c
+                );
+            }
+            // Contact not in local state → schedule a fresh fetch to get it with all fields
+            return prev; // return unchanged; fetch below will update
+        });
+        // Always do a fresh fetch so agents see newly assigned contacts immediately
+        // Use setTimeout to let the DB settle before fetching
+        setTimeout(async () => {
+            try {
+                const r = await authFetch(`${API}/sessions/${sessionId}/contacts/${encodeURIComponent(jid)}`);
+                if (r && r.ok) {
+                    const freshContact = await r.json();
+                    setContacts(prev => {
+                        const exists = prev.find(c => c.session_id === sessionId && c.jid === jid);
+                        if (exists) {
+                            return prev.map(c => c.session_id === sessionId && c.jid === jid ? { ...c, ...freshContact } : c);
+                        }
+                        // Add to front
+                        return [freshContact, ...prev];
+                    });
+                }
+            } catch (_) { }
+        }, 200);
+    }, [authFetch]);
 
     const handleContactTagged = useCallback(({ sessionId, jid, tag }) => {
         setContacts(prev => prev.map(c =>
@@ -279,8 +316,8 @@ export default function App() {
         try {
             let r;
             if (isAgent) {
-                // Agents: fetch their assigned contacts across all sessions
-                r = await authFetch(`${API}/sessions/assigned`);
+                // Agents: fetch only their assigned contacts FOR THIS SPECIFIC SESSION
+                r = await authFetch(`${API}/sessions/assigned?sessionId=${encodeURIComponent(sessionId)}`);
             } else {
                 r = await authFetch(`${API}/sessions/${sessionId}/contacts`);
             }
@@ -328,9 +365,9 @@ export default function App() {
             .catch(console.error);
     }, [token, authFetch]);
 
-    // Fetch users list (super_admin only, for AssignModal)
+    // Fetch users list (super_admin + supervisor, for usersMap — read-only display)
     useEffect(() => {
-        if (!token || !canDo('assign_chat')) return;
+        if (!token || !canDo('view_all_chats')) return;
         authFetch(`${API}/users`)
             .then(r => r?.json())
             .then(data => { if (data) setUsers(data.filter(u => u.role === 'agent')); })
@@ -453,8 +490,12 @@ export default function App() {
     };
 
     const handleSendMessage = (text) => {
-        if (!selectedSession || !selectedContact) return;
-        sendMessage(selectedSession.id, selectedContact.jid, text);
+        if (!selectedContact) return;
+        // ALWAYS use the contact's own session_id — never the sidebar's selectedSession
+        // This guarantees the reply goes through the same WA number the customer messaged
+        const sessionId = selectedContact.session_id;
+        if (!sessionId) return;
+        sendMessage(sessionId, selectedContact.jid, text);
     };
 
     const handleRename = async (sessionId, newName) => {
@@ -517,7 +558,6 @@ export default function App() {
                     onSelectContact={setSelectedContact}
                     sessionName={selectedSession?.name}
                     usersMap={usersMap}
-                    onAssign={setAssignTarget}
                 />
             </div>
             <div className="panel-chat flex flex-col">
@@ -527,6 +567,8 @@ export default function App() {
                     onSendMessage={handleSendMessage}
                     onBack={() => setSelectedContact(null)}
                     usersMap={usersMap}
+                    cannedResponses={cannedResponses}
+                    selectedSessionId={selectedSession?.id}
                 />
             </div>
 
@@ -545,22 +587,6 @@ export default function App() {
                     onSubmit={handleCreateSession}
                     isCreating={isCreating}
                     modalStatus={modalStatus}
-                />
-            )}
-
-            {assignTarget && (
-                <AssignModal
-                    contact={assignTarget}
-                    sessionId={assignTarget.session_id || selectedSession?.id}
-                    agents={users}
-                    token={token}
-                    onClose={() => setAssignTarget(null)}
-                    onAssigned={(updated) => {
-                        setContacts(prev => prev.map(c =>
-                            c.session_id === updated.session_id && c.jid === updated.jid ? updated : c
-                        ));
-                        setAssignTarget(null);
-                    }}
                 />
             )}
         </div>

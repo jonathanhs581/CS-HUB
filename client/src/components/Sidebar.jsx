@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { HiOutlinePlus, HiOutlineTrash, HiOutlineArrowPath, HiOutlineQrCode, HiOutlineEllipsisVertical, HiOutlinePencilSquare, HiOutlineArrowRightOnRectangle, HiOutlineUsers, HiOutlineShieldCheck } from 'react-icons/hi2';
+import { HiOutlinePlus, HiOutlineTrash, HiOutlineArrowPath, HiOutlineQrCode, HiOutlineEllipsisVertical, HiOutlinePencilSquare, HiOutlineArrowRightOnRectangle, HiOutlineUsers, HiOutlineShieldCheck, HiOutlineBolt, HiOutlineCog6Tooth } from 'react-icons/hi2';
 import { BsWhatsapp, BsBell, BsBellSlash } from 'react-icons/bs';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
@@ -19,7 +19,7 @@ const STATUS_CONFIG = {
     disconnected: { color: '#EF4444', label: 'Disconnected', pulse: false },
 };
 
-function SessionDropdown({ session, onReconnect, onNewQR, onDelete, onRename, onClose, canDelete }) {
+function SessionDropdown({ session, onReconnect, onNewQR, onDelete, onRename, onClose, canDelete, canRename }) {
     const dropdownRef = useRef(null);
 
     useEffect(() => {
@@ -41,7 +41,7 @@ function SessionDropdown({ session, onReconnect, onNewQR, onDelete, onRename, on
                 { icon: HiOutlineQrCode, label: 'New QR', onClick: () => { onNewQR(session.id); onClose(); } },
             ]
             : []),
-        { icon: HiOutlinePencilSquare, label: 'Rename', onClick: () => { onRename(session); onClose(); } },
+        ...(canRename ? [{ icon: HiOutlinePencilSquare, label: 'Rename', onClick: () => { onRename(session); onClose(); } }] : []),
         ...(canDelete ? [{ icon: HiOutlineTrash, label: 'Delete', onClick: () => { onDelete(session.id); onClose(); }, danger: true }] : []),
     ];
 
@@ -256,6 +256,40 @@ export default function Sidebar({
                             </button>
                         </>
                     )}
+                    {/* ⚙️ Settings (super_admin only) */}
+                    {user?.role === 'super_admin' && (
+                        <button
+                            onClick={() => navigate('/settings')}
+                            title="Pengaturan"
+                            style={{
+                                background: 'transparent', border: 'none',
+                                color: 'var(--text-secondary)', cursor: 'pointer',
+                                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                padding: 6, borderRadius: '50%', transition: 'all 0.2s',
+                            }}
+                            onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--bg-contact-hover)'; e.currentTarget.style.color = '#94a3b8'; }}
+                            onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = 'var(--text-secondary)'; }}
+                        >
+                            <HiOutlineCog6Tooth size={18} />
+                        </button>
+                    )}
+                    {/* ⚡ Canned Responses (super_admin + supervisor) */}
+                    {(user?.role === 'super_admin' || user?.role === 'supervisor') && (
+                        <button
+                            onClick={() => navigate('/canned-responses')}
+                            title="Template Cepat"
+                            style={{
+                                background: 'transparent', border: 'none',
+                                color: 'var(--text-secondary)', cursor: 'pointer',
+                                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                padding: 6, borderRadius: '50%', transition: 'all 0.2s',
+                            }}
+                            onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--bg-contact-hover)'; e.currentTarget.style.color = '#eab308'; }}
+                            onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = 'var(--text-secondary)'; }}
+                        >
+                            <HiOutlineBolt size={18} />
+                        </button>
+                    )}
                     {/* + Add Session (super_admin only) */}
                     {canDo('add_session') && (
                         <button
@@ -402,7 +436,12 @@ export default function Sidebar({
                     const isActive = selectedSession?.id === session.id;
 
                     const sessionUnread = contacts
-                        .filter(c => c.session_id === session.id)
+                        .filter(c => {
+                            if (c.session_id !== session.id) return false;
+                            // For agents: only count unread on THEIR assigned contacts
+                            if (user?.role === 'agent') return c.assigned_to === user?.id;
+                            return true;
+                        })
                         .reduce((sum, c) => sum + (c.unread_count || 0), 0);
 
                     return (
@@ -517,6 +556,7 @@ export default function Sidebar({
                                     onRename={(s) => setRenamingSession(s.id)}
                                     onClose={() => setOpenDropdown(null)}
                                     canDelete={canDo('delete_session')}
+                                    canRename={isSuperAdmin}
                                 />
                             )}
                         </div>
@@ -524,29 +564,77 @@ export default function Sidebar({
                 })}
             </div>
 
-            {/* Add button */}
-            <div style={{ padding: 12, borderTop: '1px solid var(--border-color)' }}>
-                <button
-                    onClick={onAddSession}
-                    style={{
-                        width: '100%',
-                        display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
-                        padding: '10px 0',
-                        borderRadius: 10,
-                        border: 'none',
-                        background: 'var(--accent-green)',
-                        color: '#fff',
-                        fontSize: 13,
-                        fontWeight: 600,
-                        cursor: 'pointer',
-                        transition: 'filter 0.15s',
-                    }}
-                    onMouseEnter={(e) => e.currentTarget.style.filter = 'brightness(1.1)'}
-                    onMouseLeave={(e) => e.currentTarget.style.filter = 'brightness(1)'}
-                >
-                    <HiOutlinePlus style={{ fontSize: 18 }} />
-                    Add Number
-                </button>
+            {/* Add button — super_admin / supervisor only */}
+            {canDo('add_session') && (
+                <div style={{ padding: '8px 12px', borderTop: '1px solid var(--border-color)' }}>
+                    <button
+                        onClick={onAddSession}
+                        style={{
+                            width: '100%',
+                            display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
+                            padding: '10px 0',
+                            borderRadius: 10,
+                            border: 'none',
+                            background: 'var(--accent-green)',
+                            color: '#fff',
+                            fontSize: 13,
+                            fontWeight: 600,
+                            cursor: 'pointer',
+                            transition: 'filter 0.15s',
+                        }}
+                        onMouseEnter={(e) => e.currentTarget.style.filter = 'brightness(1.1)'}
+                        onMouseLeave={(e) => e.currentTarget.style.filter = 'brightness(1)'}
+                    >
+                        <HiOutlinePlus style={{ fontSize: 18 }} />
+                        Add Number
+                    </button>
+                </div>
+            )}
+
+            {/* ─────── User info + Logout — always visible for ALL roles ─────── */}
+            <div style={{ padding: '10px 12px', borderTop: '1px solid var(--border-color)', flexShrink: 0 }}>
+                <div style={{
+                    display: 'flex', alignItems: 'center', gap: 10,
+                    padding: '8px 10px', borderRadius: 10,
+                    background: 'var(--bg-contact-hover)',
+                }}>
+                    {/* Avatar */}
+                    <div style={{
+                        width: 34, height: 34, borderRadius: '50%', flexShrink: 0,
+                        background: '#2a3942', border: `2px solid ${currentStatus.color}`,
+                        display: 'flex', alignItems: 'center', justifyContent: 'center',
+                        color: 'var(--text-primary)', fontSize: 13, fontWeight: 700,
+                    }}>
+                        {(user?.name || 'U')[0].toUpperCase()}
+                    </div>
+                    {/* Name + Role */}
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                        <p style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {user?.name || 'User'}
+                        </p>
+                        <span style={{
+                            fontSize: 10, fontWeight: 600, padding: '1px 6px', borderRadius: 999,
+                            background: ROLE_BADGE.bg, color: ROLE_BADGE.color,
+                        }}>
+                            {ROLE_BADGE.label}
+                        </span>
+                    </div>
+                    {/* Logout button — always visible */}
+                    <button
+                        onClick={() => { onLogout?.(); }}
+                        title="Keluar"
+                        style={{
+                            flexShrink: 0, padding: 7, borderRadius: 8, border: 'none',
+                            background: 'transparent', color: '#ef4444',
+                            cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                            transition: 'background 0.15s',
+                        }}
+                        onMouseEnter={(e) => e.currentTarget.style.background = 'rgba(239,68,68,0.12)'}
+                        onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
+                    >
+                        <HiOutlineArrowRightOnRectangle size={18} />
+                    </button>
+                </div>
             </div>
         </aside>
     );
