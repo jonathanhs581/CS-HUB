@@ -16,6 +16,7 @@ export default function useSocket({
     onUnauthorized,
     onContactAssigned,
     onContactTagged,
+    onUserStatusUpdate,
 }) {
     const socketRef = useRef(null);
 
@@ -33,6 +34,7 @@ export default function useSocket({
         onUnauthorized,
         onContactAssigned,
         onContactTagged,
+        onUserStatusUpdate,
     };
 
     useEffect(() => {
@@ -66,6 +68,7 @@ export default function useSocket({
         socket.on('unread-update', (data) => callbackRefs.current.onUnreadUpdate?.(data));
         socket.on('contact-assigned', (data) => callbackRefs.current.onContactAssigned?.(data));
         socket.on('contact-tagged', (data) => callbackRefs.current.onContactTagged?.(data));
+        socket.on('user-status-update', (data) => callbackRefs.current.onUserStatusUpdate?.(data));
 
         return () => {
             socket.disconnect();

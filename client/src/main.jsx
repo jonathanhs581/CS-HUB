@@ -8,6 +8,7 @@ import UserManagement from './pages/UserManagement.jsx';
 import AuditLog from './pages/AuditLog.jsx';
 import CannedResponses from './pages/CannedResponses.jsx';
 import Settings from './pages/Settings.jsx';
+import MonitoringPanel from './pages/MonitoringPanel.jsx';
 import App from './App.jsx';
 import './index.css';
 
@@ -35,6 +36,11 @@ ReactDOM.createRoot(document.getElementById('root')).render(
                     <Route path="/settings" element={
                         <ProtectedRoute>
                             <Settings />
+                        </ProtectedRoute>
+                    } />
+                    <Route path="/monitoring" element={
+                        <ProtectedRoute allowedRoles={['super_admin', 'supervisor']}>
+                            <MonitoringPanel />
                         </ProtectedRoute>
                     } />
                     <Route path="/*" element={

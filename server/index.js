@@ -47,6 +47,7 @@ app.use('/api/sessions', require('./routes/sessions.routes'));
 app.use('/api/settings', require('./routes/settings.routes'));
 app.use('/api/canned-responses', require('./routes/canned.routes'));
 app.use('/api/audit-logs', require('./routes/audit.routes'));
+app.use('/api/monitoring', require('./routes/monitoring.routes'));
 
 // ──────────── SOCKET.IO ────────────
 

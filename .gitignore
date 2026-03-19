@@ -6,6 +6,7 @@ server/wa_dashboard.db
 
 # Auth sessions (contains private keys)
 server/auth_sessions/
+server/media/
 
 # Build output
 client/dist/

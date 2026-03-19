@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { HiOutlinePlus, HiOutlineTrash, HiOutlineArrowPath, HiOutlineQrCode, HiOutlineEllipsisVertical, HiOutlinePencilSquare, HiOutlineArrowRightOnRectangle, HiOutlineUsers, HiOutlineShieldCheck, HiOutlineBolt, HiOutlineCog6Tooth } from 'react-icons/hi2';
+import { HiOutlinePlus, HiOutlineTrash, HiOutlineArrowPath, HiOutlineQrCode, HiOutlineEllipsisVertical, HiOutlinePencilSquare, HiOutlineArrowRightOnRectangle, HiOutlineUsers, HiOutlineShieldCheck, HiOutlineBolt, HiOutlineCog6Tooth, HiOutlineChartBar } from 'react-icons/hi2';
 import { BsWhatsapp, BsBell, BsBellSlash } from 'react-icons/bs';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
@@ -182,7 +182,7 @@ export default function Sidebar({
     return (
         <aside style={{ display: 'flex', flexDirection: 'column', height: '100%', width: '100%' }}>
             {/* Header */}
-            <div style={{ padding: '14px 16px', borderBottom: '1px solid var(--border-color)' }}>
+            <div style={{ padding: '14px 16px', borderBottom: '1px solid var(--border-color)', minHeight: 56 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                     <div
                         style={{
@@ -202,7 +202,7 @@ export default function Sidebar({
                         </p>
                     </div>
                 </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
                     <button
                         onClick={onToggleNotifications}
                         title={notificationsEnabled ? 'Notifications ON' : 'Notifications OFF'}
@@ -273,6 +273,24 @@ export default function Sidebar({
                             <HiOutlineCog6Tooth size={18} />
                         </button>
                     )}
+                    {/* 📊 Monitoring (super_admin + supervisor) */}
+                    {(user?.role === 'super_admin' || user?.role === 'supervisor') && (
+                        <button
+                            onClick={() => navigate('/monitoring')}
+                            title="Monitor Dashboard"
+                            style={{
+                                background: 'transparent', border: 'none',
+                                color: window.location.pathname === '/monitoring' ? '#10b981' : 'var(--text-secondary)',
+                                cursor: 'pointer',
+                                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                padding: 6, borderRadius: '50%', transition: 'all 0.2s',
+                            }}
+                            onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--bg-contact-hover)'; e.currentTarget.style.color = '#10b981'; }}
+                            onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = window.location.pathname === '/monitoring' ? '#10b981' : 'var(--text-secondary)'; }}
+                        >
+                            <HiOutlineChartBar size={18} />
+                        </button>
+                    )}
                     {/* ⚡ Canned Responses (super_admin + supervisor) */}
                     {(user?.role === 'super_admin' || user?.role === 'supervisor') && (
                         <button
@@ -288,28 +306,6 @@ export default function Sidebar({
                             onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = 'var(--text-secondary)'; }}
                         >
                             <HiOutlineBolt size={18} />
-                        </button>
-                    )}
-                    {/* + Add Session (super_admin only) */}
-                    {canDo('add_session') && (
-                        <button
-                            onClick={onAddSession}
-                            style={{
-                                background: 'transparent',
-                                border: 'none',
-                                color: 'var(--accent-green)',
-                                cursor: 'pointer',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                padding: 6,
-                                borderRadius: '50%',
-                                transition: 'background 0.2s',
-                            }}
-                            onMouseEnter={(e) => e.currentTarget.style.background = 'var(--bg-contact-hover)'}
-                            onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}
-                        >
-                            <HiOutlinePlus size={20} />
                         </button>
                     )}
 

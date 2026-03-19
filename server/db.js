@@ -80,6 +80,9 @@ async function initDB() {
   // Migration: add tag column to contacts
   try { db.run(`ALTER TABLE contacts ADD COLUMN tag TEXT DEFAULT NULL`); } catch (_) { }
 
+  // Migration: add priority column to contacts
+  try { db.run(`ALTER TABLE contacts ADD COLUMN priority TEXT DEFAULT 'normal'`); } catch (_) { }
+
   // Migration: add media columns to messages
   try { db.run(`ALTER TABLE messages ADD COLUMN media_url TEXT DEFAULT NULL`); } catch (_) { }
   try { db.run(`ALTER TABLE messages ADD COLUMN media_type TEXT DEFAULT NULL`); } catch (_) { }
