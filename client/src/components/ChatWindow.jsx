@@ -1,10 +1,11 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
-import { HiOutlinePaperAirplane, HiOutlineArrowLeft, HiOutlineUserGroup, HiOutlineTrash } from 'react-icons/hi2';
+import { HiOutlinePaperAirplane, HiOutlineArrowLeft, HiOutlineUserGroup, HiOutlineTrash, HiOutlinePaperClip } from 'react-icons/hi2';
 import { BsChatDots } from 'react-icons/bs';
 import { useRole } from '../hooks/useRole';
 import { useAuth } from '../context/AuthContext';
 
 const API = 'http://localhost:3001/api';
+const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:3001';
 
 const TAG_CONFIG = {
     billing: { label: '💳 Billing', bg: 'rgba(234, 179, 8, 0.15)', color: '#eab308' },
@@ -210,6 +211,46 @@ export default function ChatWindow({ messages, contact, onSendMessage, onBack, u
         if (!trimmed) return;
         onSendMessage(trimmed);
         setText('');
+    };
+
+    const [isUploading, setIsUploading] = useState(false);
+
+    const handleFileSelect = async (e) => {
+        const file = e.target.files[0];
+        if (!file || !contact) return;
+
+        if (file.size > 16 * 1024 * 1024) {
+            alert('File terlalu besar. Maksimal 16MB.');
+            e.target.value = '';
+            return;
+        }
+
+        setIsUploading(true);
+        const formData = new FormData();
+        formData.append('file', file);
+        formData.append('jid', contact.jid);
+        formData.append('caption', text.trim());
+
+        try {
+            const res = await fetch(`${API}/sessions/${contact.session_id}/send-media`, {
+                method: 'POST',
+                headers: { Authorization: `Bearer ${token}` },
+                body: formData
+            });
+
+            if (res.ok) {
+                setText('');
+            } else {
+                const errData = await res.json();
+                alert(`Gagal mengirim media: ${errData.error || 'Unknown error'}`);
+            }
+        } catch (err) {
+            console.error('Upload error:', err);
+            alert('Gagal mengirim media.');
+        } finally {
+            setIsUploading(false);
+            e.target.value = '';
+        }
     };
 
     const handleTextChange = (e) => {
@@ -528,16 +569,59 @@ export default function ChatWindow({ messages, contact, onSendMessage, onBack, u
                                             {msg.sender}
                                         </p>
                                     )}
-                                    <p style={{
-                                        fontSize: 14, lineHeight: 1.5,
-                                        color: 'var(--text-primary)',
-                                        whiteSpace: 'pre-wrap',
-                                        wordBreak: 'break-word',
-                                        overflowWrap: 'break-word',
-                                        margin: 0,
-                                    }}>
-                                        {msg.message_text}
-                                    </p>
+
+                                    {/* Media Renderer */}
+                                    {msg.media_url && (
+                                        <div style={{ marginBottom: 4, marginTop: showSenderName ? 4 : 0 }}>
+                                            {(msg.media_type?.includes('image') || msg.media_url?.match(/\.(jpg|jpeg|png|gif)$/i)) ? (
+                                                <img
+                                                    src={`${API_BASE}${msg.media_url}`}
+                                                    alt="Image"
+                                                    style={{ maxWidth: '280px', maxHeight: '240px', borderRadius: '8px', cursor: 'pointer', objectFit: 'cover' }}
+                                                    onClick={() => window.open(`${API_BASE}${msg.media_url}`, '_blank')}
+                                                />
+                                            ) : (msg.media_type?.includes('video') || msg.media_url?.match(/\.(mp4|mov|avi)$/i)) ? (
+                                                <video src={`${API_BASE}${msg.media_url}`} style={{ maxWidth: '280px', borderRadius: '8px' }} controls />
+                                            ) : (msg.media_type?.includes('audio') || msg.media_url?.match(/\.(mp3|ogg|m4a|wav)$/i)) ? (
+                                                <audio controls style={{ width: '220px', height: '36px' }}>
+                                                    <source src={`${API_BASE}${msg.media_url}`} />
+                                                </audio>
+                                            ) : (msg.media_type === 'sticker' || msg.media_url?.match(/\.webp$/i)) ? (
+                                                <img src={`${API_BASE}${msg.media_url}`}
+                                                    style={{ width: '120px', height: '120px', objectFit: 'contain', background: 'transparent' }}
+                                                    alt="Sticker" />
+                                            ) : (
+                                                <div style={{
+                                                    display: 'flex', alignItems: 'center', gap: '8px', padding: '10px',
+                                                    background: 'rgba(255,255,255,0.1)', borderRadius: '8px', cursor: 'pointer'
+                                                }} onClick={() => window.open(`${API_BASE}${msg.media_url}`, '_blank')}>
+                                                    <span style={{ fontSize: '24px' }}>📄</span>
+                                                    <div>
+                                                        <div style={{ fontWeight: 'bold', fontSize: '13px' }}>
+                                                            {msg.media_filename || 'Document'}
+                                                        </div>
+                                                        <div style={{ fontSize: '11px', color: '#8696A0' }}>
+                                                            {msg.media_size ? (msg.media_size / 1024).toFixed(1) + ' KB' : 'Download'}
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            )}
+                                        </div>
+                                    )}
+
+                                    {msg.message_text && !['[Media]', '[Image]', '[Video]', '[Document]', '[Audio]', '📎 Media'].includes(msg.message_text) && (
+                                        <p style={{
+                                            fontSize: 14, lineHeight: 1.5,
+                                            color: 'var(--text-primary)',
+                                            whiteSpace: 'pre-wrap',
+                                            wordBreak: 'break-word',
+                                            overflowWrap: 'break-word',
+                                            margin: 0,
+                                            marginTop: msg.media_url ? '4px' : '0'
+                                        }}>
+                                            {msg.message_text}
+                                        </p>
+                                    )}
                                     <p style={{
                                         fontSize: 10, color: 'var(--text-secondary)',
                                         textAlign: 'right', marginTop: 2, lineHeight: 1,
@@ -651,6 +735,31 @@ export default function ChatWindow({ messages, contact, onSendMessage, onBack, u
                     >
                         ⚡
                     </button>
+
+                    {/* ATTACHMENT BUTTON */}
+                    <input
+                        type="file"
+                        id="media-upload"
+                        style={{ display: 'none' }}
+                        onChange={handleFileSelect}
+                        accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.zip"
+                        disabled={isUploading}
+                    />
+                    <label htmlFor="media-upload" style={{
+                        width: 36, height: 36, borderRadius: '50%', flexShrink: 0,
+                        background: 'transparent',
+                        border: '1px solid var(--border-color)',
+                        color: isUploading ? 'var(--accent-green)' : 'var(--text-secondary)',
+                        cursor: isUploading ? 'wait' : 'pointer', display: 'flex', alignItems: 'center',
+                        justifyContent: 'center', fontSize: 20, transition: 'all 0.15s',
+                        opacity: isUploading ? 0.7 : 1
+                    }}
+                        onMouseEnter={e => { if (!isUploading) e.currentTarget.style.color = 'var(--text-primary)' }}
+                        onMouseLeave={e => { if (!isUploading) e.currentTarget.style.color = 'var(--text-secondary)' }}
+                        title={isUploading ? "Mengirim..." : "Kirim Media"}>
+                        <HiOutlinePaperClip />
+                    </label>
+
                     <textarea
                         ref={inputRef}
                         value={text}

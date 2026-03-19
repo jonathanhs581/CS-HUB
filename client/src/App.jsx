@@ -151,7 +151,7 @@ export default function App() {
         }
     }, []);
 
-    const handleNewMessage = useCallback(({ sessionId, remoteJid, sender, messageText, timestamp, isFromMe, messageId }) => {
+    const handleNewMessage = useCallback(({ sessionId, remoteJid, sender, messageText, timestamp, isFromMe, messageId, mediaUrl, mediaType, mediaFilename, mediaSize }) => {
         // If this message belongs to the currently active chat, mark it as read immediately
         if (!isFromMe && selectedSession?.id === sessionId && selectedContact?.jid === remoteJid) {
             markAsRead(sessionId, remoteJid);
@@ -165,7 +165,7 @@ export default function App() {
                     c.session_id === sessionId && c.jid === remoteJid
                         ? {
                             ...c,
-                            last_message: messageText,
+                            last_message: messageText || '[Media]',
                             last_timestamp: timestamp,
                             name: sender || c.name,
                         }
@@ -173,13 +173,12 @@ export default function App() {
                 ).sort((a, b) => (b.last_timestamp || 0) - (a.last_timestamp || 0));
             } else if (!isAgent) {
                 // Only super_admin/supervisor add new contacts from socket
-                // Agents wait for contact-assigned event which fetches full data including assigned_to
                 return [
                     {
                         session_id: sessionId,
                         jid: remoteJid,
                         name: sender,
-                        last_message: messageText,
+                        last_message: messageText || '[Media]',
                         last_timestamp: timestamp,
                         unread_count: isFromMe ? 0 : 1
                     },
@@ -203,8 +202,8 @@ export default function App() {
                     ? (contact?.name || remoteJid.split('@')[0])
                     : `${session?.name || 'WA'} — ${sender || remoteJid.split('@')[0]}`;
 
-                let body = messageText;
-                if (isGroup) body = `${sender}: ${messageText}`;
+                let body = messageText || '[Media]';
+                if (isGroup) body = `${sender}: ${body}`;
                 if (body.length > 100) body = body.substring(0, 100) + '...';
 
                 const notification = new Notification(title, {
@@ -236,6 +235,10 @@ export default function App() {
                 timestamp,
                 is_from_me: isFromMe ? 1 : 0,
                 message_id: messageId,
+                media_url: mediaUrl,
+                media_type: mediaType,
+                media_filename: mediaFilename,
+                media_size: mediaSize
             },
         ]);
     }, [selectedSession, selectedContact, markAsRead, notificationsEnabled, sessions, isAgent]);

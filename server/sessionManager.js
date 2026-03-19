@@ -3,7 +3,7 @@ const path = require('path');
 const fs = require('fs');
 const qrcode = require('qrcode');
 const { dbRun, dbAll, dbGet, saveDB, saveDBNow, dbTransaction } = require('./db');
-const { autoAssignContact } = require('./utils/autoAssign');
+
 
 // Store active sockets
 const activeSessions = new Map();
@@ -149,13 +149,30 @@ async function createSession(sessionId, sessionName, io) {
         return `User-${raw.slice(-4)}`;
     }
 
-    function processMessage(msg, emitToFrontend = false) {
+    async function processMessage(msg, emitToFrontend = false) {
         if (!msg.message) return;
         const remoteJid = msg.key?.remoteJid;
         if (!remoteJid || remoteJid === 'status@broadcast') return;
 
-        const messageText = extractMessageText(msg);
-        if (!messageText) return; // skip protocol/reaction messages
+        let messageText = extractMessageText(msg);
+
+        // -- Media Extraction logic --
+        let media_url = null;
+        let media_type = null;
+        let media_filename = null;
+        let media_size = null;
+
+        const m = msg.message;
+        let mediaMessage = m?.imageMessage || m?.documentMessage || m?.audioMessage || m?.videoMessage || m?.stickerMessage;
+
+        if (!mediaMessage && m?.ephemeralMessage?.message) {
+            const em = m.ephemeralMessage.message;
+            mediaMessage = em.imageMessage || em.documentMessage || em.audioMessage || em.videoMessage || em.stickerMessage;
+        }
+        if (!mediaMessage && m?.viewOnceMessage?.message) {
+            const vm = m.viewOnceMessage.message;
+            mediaMessage = vm.imageMessage || vm.documentMessage || vm.audioMessage || vm.videoMessage || vm.stickerMessage;
+        }
 
         const isFromMe = msg.key.fromMe ? 1 : 0;
         const timestamp = msg.messageTimestamp
@@ -176,6 +193,49 @@ async function createSession(sessionId, sessionName, io) {
         }
 
         const messageId = msg.key.id || `msg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+
+        if (mediaMessage) {
+            try {
+                const { downloadMediaMessage } = require('@whiskeysockets/baileys');
+                const buffer = await downloadMediaMessage(msg, 'buffer', {}, {
+                    logger: console,
+                    reuploadRequest: sock.updateMediaMessage
+                });
+
+                let ext = 'bin';
+                let folder = 'documents';
+
+                if (mediaMessage.mimetype) {
+                    media_type = mediaMessage.mimetype;
+                    if (media_type.includes('image')) { ext = 'jpg'; folder = 'images'; }
+                    else if (media_type.includes('video')) { ext = 'mp4'; folder = 'video'; }
+                    else if (media_type.includes('audio')) { ext = 'mp4'; folder = 'audio'; }
+                    if (msg.message.stickerMessage || m?.ephemeralMessage?.message?.stickerMessage) { ext = 'webp'; folder = 'images'; }
+                }
+
+                if (mediaMessage.fileName) {
+                    media_filename = mediaMessage.fileName;
+                    const parts = media_filename.split('.');
+                    if (parts.length > 1) ext = parts[parts.length - 1];
+                } else {
+                    media_filename = `media_${timestamp}.${ext}`;
+                }
+
+                media_size = buffer.length;
+
+                const uniqueFilename = `${sessionId}_${messageId}_${timestamp}.${ext}`;
+                const filePath = path.join(__dirname, 'media', folder, uniqueFilename);
+
+                fs.writeFileSync(filePath, buffer);
+                media_url = `/media/${folder}/${uniqueFilename}`;
+
+                if (!messageText) messageText = `[Media: ${media_filename}]`;
+            } catch (err) {
+                console.error('Failed to download media:', err.message);
+            }
+        }
+
+        if (!messageText && !media_url) return;
 
         // Save/update contact — for groups, don't overwrite group name with participant name
         const existingContact = dbGet('SELECT name FROM contacts WHERE session_id = ? AND jid = ?', [sessionId, remoteJid]);
@@ -201,8 +261,8 @@ async function createSession(sessionId, sessionName, io) {
 
         // Save message — include sender for group messages
         dbRun(
-            `INSERT OR IGNORE INTO messages (session_id, remote_jid, sender, message_text, timestamp, is_from_me, message_id) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-            [sessionId, remoteJid, sender, messageText, timestamp, isFromMe, messageId]
+            `INSERT OR IGNORE INTO messages (session_id, remote_jid, sender, message_text, timestamp, is_from_me, message_id, media_url, media_type, media_filename, media_size) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [sessionId, remoteJid, sender, messageText, timestamp, isFromMe, messageId, media_url, media_type, media_filename, media_size]
         );
 
         // Emit real-time messages to frontend
@@ -210,6 +270,7 @@ async function createSession(sessionId, sessionName, io) {
             io.emit('new-message', {
                 sessionId, remoteJid, sender, messageText, timestamp,
                 isFromMe: Boolean(isFromMe), messageId, isGroup,
+                mediaUrl: media_url, mediaType: media_type, mediaFilename: media_filename, mediaSize: media_size
             });
 
             if (!isFromMe) {
@@ -221,7 +282,14 @@ async function createSession(sessionId, sessionName, io) {
 
                 // Auto-assign: only for incoming 1:1 (non-group) messages
                 if (!isGroup) {
-                    autoAssignContact(sessionId, remoteJid, io);
+                    const contact = dbGet(
+                        'SELECT assigned_to FROM contacts WHERE session_id=? AND jid=?',
+                        [sessionId, remoteJid]
+                    );
+                    if (!contact?.assigned_to) {
+                        const { autoAssignContact } = require('./utils/autoAssign');
+                        autoAssignContact(sessionId, remoteJid, io);
+                    }
                 }
             }
         }
@@ -287,12 +355,12 @@ async function createSession(sessionId, sessionName, io) {
     sock.ev.on('creds.update', saveCreds);
 
     // ─── Messages ───
-    sock.ev.on('messages.upsert', ({ messages: msgs, type }) => {
+    sock.ev.on('messages.upsert', async ({ messages: msgs, type }) => {
         console.log(`[${sessionId}] messages.upsert: type=${type}, count=${msgs.length}`);
         const isRealTime = type === 'notify';
         for (const msg of msgs) {
             try {
-                processMessage(msg, isRealTime);
+                await processMessage(msg, isRealTime);
             } catch (err) {
                 // silently skip bad messages
             }
@@ -379,7 +447,7 @@ async function createSession(sessionId, sessionName, io) {
     });
 
     // ─── History sync (Baileys 6.x) ───
-    sock.ev.on('messaging-history.set', ({ chats, contacts: syncedContacts, messages: syncedMsgs, isLatest }) => {
+    sock.ev.on('messaging-history.set', async ({ chats, contacts: syncedContacts, messages: syncedMsgs, isLatest }) => {
         console.log(`[${sessionId}] 📋 messaging-history.set: ${chats?.length || 0} chats, ${syncedContacts?.length || 0} contacts, ${syncedMsgs?.length || 0} msgs, isLatest=${isLatest}`);
 
         if (syncedContacts) {
@@ -415,7 +483,7 @@ async function createSession(sessionId, sessionName, io) {
 
         if (syncedMsgs) {
             for (const msg of syncedMsgs) {
-                try { processMessage(msg, false); } catch (e) { }
+                try { await processMessage(msg, false); } catch (e) { }
             }
         }
 

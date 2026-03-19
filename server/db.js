@@ -80,6 +80,12 @@ async function initDB() {
   // Migration: add tag column to contacts
   try { db.run(`ALTER TABLE contacts ADD COLUMN tag TEXT DEFAULT NULL`); } catch (_) { }
 
+  // Migration: add media columns to messages
+  try { db.run(`ALTER TABLE messages ADD COLUMN media_url TEXT DEFAULT NULL`); } catch (_) { }
+  try { db.run(`ALTER TABLE messages ADD COLUMN media_type TEXT DEFAULT NULL`); } catch (_) { }
+  try { db.run(`ALTER TABLE messages ADD COLUMN media_filename TEXT DEFAULT NULL`); } catch (_) { }
+  try { db.run(`ALTER TABLE messages ADD COLUMN media_size INTEGER DEFAULT NULL`); } catch (_) { }
+
   // Internal notes table
   db.run(`
     CREATE TABLE IF NOT EXISTS internal_notes (
