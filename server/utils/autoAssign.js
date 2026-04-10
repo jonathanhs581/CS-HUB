@@ -1,13 +1,18 @@
 const { dbRun, dbAll, dbGet, saveDB } = require('../db');
 
 /**
- * Get the online agent with the fewest active tickets below the configured max.
+ * Get the online agent with the fewest active tickets.
+ * Uses a "Soft Limit" strategy with fallback:
+ *   Step 1: Prefer agents UNDER the max_tickets_per_agent limit.
+ *   Step 2 (Fallback): If all are at/over limit, pick the least-loaded online agent anyway.
+ *   Step 3: If no agents are online at all, return null.
  */
 function getAvailableAgent() {
     const maxSetting = dbGet("SELECT value FROM system_settings WHERE key='max_tickets_per_agent'");
     const maxTickets = parseInt(maxSetting?.value || '20');
 
-    const agents = dbAll(`
+    // Step 1: agents under the configured limit
+    const underLimit = dbAll(`
         SELECT u.id, u.name, u.status,
         COUNT(c.id) as ticket_count
         FROM users u
@@ -19,7 +24,29 @@ function getAvailableAgent() {
         ORDER BY ticket_count ASC
     `, [maxTickets]);
 
-    return agents[0] || null;
+    if (underLimit.length > 0) {
+        return underLimit[0];
+    }
+
+    // Step 2 (Fallback): all agents are at/over limit — pick least-loaded online agent
+    const fallback = dbAll(`
+        SELECT u.id, u.name, u.status,
+        COUNT(c.id) as ticket_count
+        FROM users u
+        LEFT JOIN contacts c ON c.assigned_to = u.id
+        WHERE u.role = 'agent'
+        AND u.status = 'online'
+        GROUP BY u.id
+        ORDER BY ticket_count ASC
+    `);
+
+    if (fallback.length > 0) {
+        console.log(`[AutoAssign] ⚠️  All agents over limit (${maxTickets}). Fallback → "${fallback[0].name}" (${fallback[0].ticket_count} tickets)`);
+        return fallback[0];
+    }
+
+    // Step 3: no online agents at all
+    return null;
 }
 
 /**
@@ -53,9 +80,13 @@ function autoAssignContact(sessionId, jid, io) {
         // Check 3: any available online agent?
         const agent = getAvailableAgent();
         if (!agent) {
-            // Log all agents to help debug
             const allAgents = dbAll(`SELECT id, name, status, (SELECT COUNT(*) FROM contacts WHERE assigned_to = u.id) as cnt FROM users u WHERE role = 'agent'`);
-            console.log(`[AutoAssign] ⚠️  No available agent. All agents:`, JSON.stringify(allAgents));
+            console.log(`[AutoAssign] ⚠️  No online agent available. All agents:`, JSON.stringify(allAgents));
+
+            // Notify supervisors so the ticket doesn't become a ghost
+            if (io) {
+                io.emit('unassigned-ticket', { sessionId, jid });
+            }
             return;
         }
 

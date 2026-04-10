@@ -11,7 +11,7 @@ router.get('/', authMiddleware, requireRole('super_admin'), (req, res) => {
     res.json(users);
 });
 
-router.get('/agents', authMiddleware, requireRole('super_admin', 'supervisor'), (req, res) => {
+router.get('/agents', authMiddleware, requireRole('super_admin', 'supervisor', 'agent'), (req, res) => {
     const agents = dbAll("SELECT id, name, status FROM users WHERE role = 'agent' ORDER BY name ASC");
     res.json(agents);
 });

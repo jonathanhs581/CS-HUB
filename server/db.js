@@ -165,8 +165,9 @@ async function initDB() {
     )
   `);
   // Seed default settings (use INSERT OR IGNORE so they're never overwritten on restart)
-  db.run(`INSERT OR IGNORE INTO system_settings (key, value, updated_by, updated_at) VALUES ('max_tickets_per_agent', '20', 'system', ${Math.floor(Date.now() / 1000)})`);
-  db.run(`INSERT OR IGNORE INTO system_settings (key, value, updated_by, updated_at) VALUES ('auto_assign_enabled', 'true', 'system', ${Math.floor(Date.now() / 1000)})`);
+  const seedTimestamp = Math.floor(Date.now() / 1000);
+  dbRun('INSERT OR IGNORE INTO system_settings (key, value, updated_by, updated_at) VALUES (?, ?, ?, ?)', ['max_tickets_per_agent', '20', 'system', seedTimestamp]);
+  dbRun('INSERT OR IGNORE INTO system_settings (key, value, updated_by, updated_at) VALUES (?, ?, ?, ?)', ['auto_assign_enabled', 'true', 'system', seedTimestamp]);
 
   // Seed default super admin on first run
   await seedDefaultAdmin();

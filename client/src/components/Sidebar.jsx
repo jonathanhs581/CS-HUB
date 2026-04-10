@@ -431,7 +431,7 @@ export default function Sidebar({
                     const statusCfg = STATUS_CONFIG[session.status] || STATUS_CONFIG.disconnected;
                     const isActive = selectedSession?.id === session.id;
 
-                    const sessionUnread = contacts
+                    const sessionUnread = (contacts || [])
                         .filter(c => {
                             if (c.session_id !== session.id) return false;
                             // For agents: only count unread on THEIR assigned contacts

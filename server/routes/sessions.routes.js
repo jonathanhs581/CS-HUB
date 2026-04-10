@@ -14,44 +14,57 @@ router.get('/', authMiddleware, (req, res) => {
 router.get('/assigned', authMiddleware, (req, res) => {
     const { userId, role } = req.user;
     const { sessionId } = req.query;
+    const page = Math.max(1, parseInt(req.query.page) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 50));
+    const offset = (page - 1) * limit;
 
-    let contacts;
+    let whereClause = '';
+    let params = [];
+
     if (role === 'agent') {
         if (sessionId) {
-            contacts = dbAll(
-                `SELECT c.*, s.name as session_name FROM contacts c
-                 JOIN sessions s ON s.id = c.session_id
-                 WHERE c.assigned_to = ? AND c.session_id = ?
-                 ORDER BY c.last_timestamp DESC`,
-                [userId, sessionId]
-            );
+            whereClause = 'WHERE c.assigned_to = ? AND c.session_id = ?';
+            params = [userId, sessionId];
         } else {
-            contacts = dbAll(
-                `SELECT c.*, s.name as session_name FROM contacts c
-                 JOIN sessions s ON s.id = c.session_id
-                 WHERE c.assigned_to = ?
-                 ORDER BY c.last_timestamp DESC`,
-                [userId]
-            );
+            whereClause = 'WHERE c.assigned_to = ?';
+            params = [userId];
         }
     } else {
         if (sessionId) {
-            contacts = dbAll(
-                `SELECT c.*, s.name as session_name FROM contacts c
-                 JOIN sessions s ON s.id = c.session_id
-                 WHERE c.session_id = ?
-                 ORDER BY c.last_timestamp DESC`,
-                [sessionId]
-            );
+            whereClause = 'WHERE c.session_id = ?';
+            params = [sessionId];
         } else {
-            contacts = dbAll(
-                `SELECT c.*, s.name as session_name FROM contacts c
-                 JOIN sessions s ON s.id = c.session_id
-                 ORDER BY c.last_timestamp DESC`
-            );
+            whereClause = '';
+            params = [];
         }
     }
-    res.json(contacts);
+
+    const countRow = dbGet(
+        `SELECT COUNT(*) as total FROM contacts c
+         JOIN sessions s ON s.id = c.session_id
+         ${whereClause}`,
+        params
+    );
+    const total = countRow ? countRow.total : 0;
+
+    const contacts = dbAll(
+        `SELECT c.*, s.name as session_name FROM contacts c
+         JOIN sessions s ON s.id = c.session_id
+         ${whereClause}
+         ORDER BY c.last_timestamp DESC
+         LIMIT ? OFFSET ?`,
+        [...params, limit, offset]
+    );
+
+    res.json({
+        data: contacts,
+        meta: {
+            total,
+            page,
+            limit,
+            totalPages: Math.ceil(total / limit) || 1
+        }
+    });
 });
 
 router.post('/', authMiddleware, requireRole('super_admin'), (req, res) => {
@@ -212,11 +225,30 @@ router.patch('/:id/rename', authMiddleware, requireRole('super_admin'), (req, re
 });
 
 router.get('/:id/contacts', authMiddleware, requireRole('super_admin', 'supervisor'), (req, res) => {
-    const contacts = dbAll(
-        'SELECT * FROM contacts WHERE session_id = ? ORDER BY last_timestamp DESC',
+    const page = Math.max(1, parseInt(req.query.page) || 1);
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 50));
+    const offset = (page - 1) * limit;
+
+    const countRow = dbGet(
+        'SELECT COUNT(*) as total FROM contacts WHERE session_id = ?',
         [req.params.id]
     );
-    res.json(contacts);
+    const total = countRow ? countRow.total : 0;
+
+    const contacts = dbAll(
+        'SELECT * FROM contacts WHERE session_id = ? ORDER BY last_timestamp DESC LIMIT ? OFFSET ?',
+        [req.params.id, limit, offset]
+    );
+
+    res.json({
+        data: contacts,
+        meta: {
+            total,
+            page,
+            limit,
+            totalPages: Math.ceil(total / limit) || 1
+        }
+    });
 });
 
 router.get('/:id/contacts/:jid', authMiddleware, (req, res) => {
@@ -263,39 +295,44 @@ router.patch('/:sessionId/contacts/:jid/assign', authMiddleware, requireRole('su
 });
 
 router.post('/:sessionId/contacts/:jid/transfer', authMiddleware, (req, res) => {
-    const { sessionId, jid } = req.params;
-    const { userId: newUserId } = req.body;
+    try {
+        const { sessionId, jid } = req.params;
+        const { userId: newUserId } = req.body;
 
-    const contact = dbGet('SELECT * FROM contacts WHERE session_id = ? AND jid = ?', [sessionId, jid]);
-    if (!contact) return res.status(404).json({ error: 'Contact not found' });
+        const assignedUser = dbGet('SELECT id, name FROM users WHERE id = ?', [newUserId]);
+        if (!assignedUser) return res.status(404).json({ error: 'Agen tujuan tidak ditemukan' });
 
-    // agents can only transfer contacts they currently own
-    if (req.user.role === 'agent' && contact.assigned_to !== req.user.userId) {
-        return res.status(403).json({ error: 'Not assigned to you' });
+        // Update contacts (No last_message overwrite)
+        dbRun('UPDATE contacts SET assigned_to = ?, unread_count = unread_count + 1 WHERE session_id = ? AND jid = ?', [newUserId, sessionId, jid]);
+
+        // Insert System Message
+        const timestamp = Math.floor(Date.now() / 1000);
+        const msgId = `sys_${Date.now()}`;
+        const systemText = `🔄 Chat ditransfer dari ${req.user.name} kepada ${assignedUser.name}`;
+        
+        dbRun(
+            'INSERT INTO messages (session_id, remote_jid, sender, message_text, timestamp, is_from_me, message_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
+            [sessionId, jid, 'SYSTEM', systemText, timestamp, 1, msgId]
+        );
+
+        saveDBNow();
+
+        const updatedContact = dbGet('SELECT * FROM contacts WHERE session_id = ? AND jid = ?', [sessionId, jid]);
+
+        const io = req.app.get('io');
+        if (io) {
+            // Force instantly update sidebar for both sender and receiver
+            io.emit('contact-assigned', { sessionId, jid, assignedTo: { id: assignedUser.id, name: assignedUser.name }, fullContact: updatedContact });
+            // Force instantly push system message to receiver's chat window
+            io.emit('new-message', {
+                sessionId, remoteJid: jid, sender: 'SYSTEM', messageText: systemText, timestamp, isFromMe: true
+            });
+        }
+        res.json({ success: true });
+    } catch (err) {
+        console.error(err);
+        res.status(500).json({ error: 'Transfer failed' });
     }
-
-    if (!newUserId) return res.status(400).json({ error: 'New user ID is required' });
-
-    const assignedUser = dbGet('SELECT id, name, role FROM users WHERE id = ?', [newUserId]);
-    if (!assignedUser) return res.status(404).json({ error: 'Target user not found' });
-
-    dbRun('UPDATE contacts SET assigned_to = ? WHERE session_id = ? AND jid = ?', [newUserId, sessionId, jid]);
-    saveDB();
-
-    const updated = dbGet('SELECT * FROM contacts WHERE session_id = ? AND jid = ?', [sessionId, jid]);
-    const io = req.app.get('io');
-    if (io) {
-        io.emit('contact-assigned', {
-            sessionId,
-            jid,
-            assignedTo: { id: assignedUser.id, name: assignedUser.name },
-            transferredBy: req.user.userId
-        });
-    }
-
-    logAudit({ userId: req.user.userId, userName: req.user.name, userRole: req.user.role, action: 'chat_transferred', targetType: 'contact', targetId: jid, targetLabel: contact.name, detail: `Transferred to: ${assignedUser.name}`, ipAddress: req.ip || req.headers['x-forwarded-for'] });
-
-    res.json(updated);
 });
 
 router.get('/:id/messages/:jid', authMiddleware, (req, res) => {

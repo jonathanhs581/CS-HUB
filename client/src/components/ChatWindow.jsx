@@ -49,7 +49,7 @@ function getSenderColor(name) {
     return SENDER_COLORS[Math.abs(hash) % SENDER_COLORS.length];
 }
 
-export default function ChatWindow({ messages, contact, onSendMessage, onBack, usersMap, cannedResponses = [], selectedSessionId }) {
+export default function ChatWindow({ messages, contact, onSendMessage, onBack, usersMap, cannedResponses = [], selectedSessionId, onTransferred, setSelectedContact }) {
     const { token, user } = useAuth();
     const { canDo, isSuperAdmin } = useRole();
     const [text, setText] = useState('');
@@ -434,10 +434,10 @@ export default function ChatWindow({ messages, contact, onSendMessage, onBack, u
                     sessionId={selectedSessionId}
                     agents={transferAgentList}
                     onClose={() => setShowTransferModal(false)}
-                    onAssigned={(updatedContact) => {
-                        // The socket will update everyone, but we update locally first
-                        // And since it's transferred, it will disappear from this agent's sidebar
+                    onAssigned={() => {
                         setShowTransferModal(false);
+                        if (setSelectedContact) setSelectedContact(null);
+                        else if (onTransferred) onTransferred(contact);
                     }}
                     token={token}
                 />
@@ -578,6 +578,16 @@ export default function ChatWindow({ messages, contact, onSendMessage, onBack, u
                     }
                     const isMe = msg.is_from_me;
                     const showSenderName = isGroup && !isMe && msg.sender;
+
+                    if (msg.sender === 'SYSTEM') {
+                        return (
+                            <div key={msg.id || i} style={{ display: 'flex', justifyContent: 'center', margin: '20px 0', width: '100%' }}>
+                                <span style={{ background: '#202c33', color: '#ffd279', padding: '6px 16px', borderRadius: '12px', fontSize: '12px', fontWeight: 'bold' }}>
+                                    {msg.message_text || msg.messageText}
+                                </span>
+                            </div>
+                        );
+                    }
 
                     return (
                         <div key={msg.id || msg.message_id || i}>

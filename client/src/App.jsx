@@ -34,7 +34,16 @@ export default function App() {
     const [isCreating, setIsCreating] = useState(false);
     const [modalStatus, setModalStatus] = useState('');
     const [users, setUsers] = useState([]);
+    const [agentList, setAgentList] = useState([]);
     const [cannedResponses, setCannedResponses] = useState([]);
+    const [toast, setToast] = useState(null);
+    const toastTimerRef = useRef(null);
+
+    const showToast = useCallback((message, duration = 4000) => {
+        setToast(message);
+        if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = setTimeout(() => setToast(null), duration);
+    }, []);
     const [notificationsEnabled, setNotificationsEnabled] = useState(() => {
         const saved = localStorage.getItem('notif_enabled');
         return saved === null ? true : saved === 'true';
@@ -160,19 +169,22 @@ export default function App() {
         setContacts((prev) => {
             const existing = prev.find((c) => c.session_id === sessionId && c.jid === remoteJid);
             if (existing) {
-                // Update existing contact's last message and sort
+                // Update existing contact
                 return prev.map((c) =>
                     c.session_id === sessionId && c.jid === remoteJid
                         ? {
                             ...c,
-                            last_message: messageText || '[Media]',
+                            // If SYSTEM, leave last_message alone. Else, update it.
+                            last_message: sender === 'SYSTEM' ? c.last_message : (messageText || '[Media]'),
+                            // Do not modify unread_count purely from a SYSTEM message; it was mapped by contact-assigned
+                            unread_count: sender === 'SYSTEM' ? c.unread_count : (isFromMe ? 0 : (c.unread_count || 0) + 1),
                             last_timestamp: timestamp,
-                            name: sender || c.name,
+                            name: sender === 'SYSTEM' ? c.name : (sender || c.name),
                         }
                         : c
                 ).sort((a, b) => (b.last_timestamp || 0) - (a.last_timestamp || 0));
-            } else if (!isAgent) {
-                // Only super_admin/supervisor add new contacts from socket
+            } else if (!isAgent && sender !== 'SYSTEM') {
+                // Only super_admin/supervisor add new contacts from socket (exclude system messages from creating phantom contacts)
                 return [
                     {
                         session_id: sessionId,
@@ -272,39 +284,22 @@ export default function App() {
         setSessions((prev) => prev.filter((s) => s.id !== sessionId));
     }, []);
 
-    const handleContactAssigned = useCallback(({ sessionId, jid, assignedTo }) => {
-        setContacts(prev => {
-            const exists = prev.find(c => c.session_id === sessionId && c.jid === jid);
-            if (exists) {
-                // Update assigned_to on existing contact
-                return prev.map(c =>
-                    c.session_id === sessionId && c.jid === jid
-                        ? { ...c, assigned_to: assignedTo?.id || null }
-                        : c
-                );
+
+    // Called by ChatWindow after a successful transfer POST
+    const handleTransferred = useCallback((transferredContact) => {
+        // Remove the contact from current agent's list
+        setContacts(prev => prev.filter(c =>
+            !(c.session_id === transferredContact.session_id && c.jid === transferredContact.jid)
+        ));
+        // Deselect if it was active
+        setSelectedContact(prev => {
+            if (prev && prev.jid === transferredContact.jid && prev.session_id === transferredContact.session_id) {
+                return null;
             }
-            // Contact not in local state → schedule a fresh fetch to get it with all fields
-            return prev; // return unchanged; fetch below will update
+            return prev;
         });
-        // Always do a fresh fetch so agents see newly assigned contacts immediately
-        // Use setTimeout to let the DB settle before fetching
-        setTimeout(async () => {
-            try {
-                const r = await authFetch(`${API}/sessions/${sessionId}/contacts/${encodeURIComponent(jid)}`);
-                if (r && r.ok) {
-                    const freshContact = await r.json();
-                    setContacts(prev => {
-                        const exists = prev.find(c => c.session_id === sessionId && c.jid === jid);
-                        if (exists) {
-                            return prev.map(c => c.session_id === sessionId && c.jid === jid ? { ...c, ...freshContact } : c);
-                        }
-                        // Add to front
-                        return [freshContact, ...prev];
-                    });
-                }
-            } catch (_) { }
-        }, 200);
-    }, [authFetch]);
+        showToast(`✅ Chat berhasil ditransfer`);
+    }, [showToast]);
 
     const handleContactTagged = useCallback(({ sessionId, jid, tag }) => {
         setContacts(prev => prev.map(c =>
@@ -325,12 +320,44 @@ export default function App() {
                 r = await authFetch(`${API}/sessions/${sessionId}/contacts`);
             }
             if (!r) return;
-            const data = await r.json();
-            setContacts(data);
+            const json = await r.json();
+            // Backend now returns { data: [...], meta: {...} } — extract the array
+            const contactsArray = Array.isArray(json) ? json : (json.data || []);
+            setContacts(contactsArray);
         } catch (error) {
             console.error('Failed to fetch contacts:', error);
         }
     }, [authFetch, isAgent]);
+
+    const handleContactAssigned = useCallback((data) => {
+        const { sessionId, jid, assignedTo, fullContact } = data;
+        setContacts(prev => {
+            // If transferred AWAY from me: Remove instantly
+            if (assignedTo.id !== user?.id) {
+                if (selectedContact?.jid === jid && selectedSession?.id === sessionId) {
+                    setSelectedContact(null);
+                }
+                return prev.filter(c => !(c.session_id === sessionId && c.jid === jid));
+            }
+            // If transferred TO me: Instantly unshift to the top of the list
+            if (assignedTo.id === user?.id && fullContact) {
+                // Check if the receiver currently has this exact chat open
+                const isCurrentlyOpen = selectedContact?.jid === jid && selectedSession?.id === sessionId;
+                
+                // Force the unread count to be an integer, minimum 1, unless they are currently looking at it
+                const forcedUnreadCount = isCurrentlyOpen ? 0 : Math.max(1, parseInt(fullContact.unread_count) || 1);
+                
+                const contactToPush = { 
+                    ...fullContact, 
+                    unread_count: forcedUnreadCount 
+                };
+                
+                const filtered = prev.filter(c => !(c.session_id === sessionId && c.jid === jid));
+                return [contactToPush, ...filtered];
+            }
+            return prev;
+        });
+    }, [user?.id, selectedContact, selectedSession?.id]);
 
     const { sendMessage } = useSocket({
         token,
@@ -349,7 +376,7 @@ export default function App() {
 
     // ──────────── Title Management ────────────
     useEffect(() => {
-        const totalUnread = contacts.reduce((sum, c) => sum + (c.unread_count || 0), 0);
+        const totalUnread = (contacts || []).reduce((sum, c) => sum + (c.unread_count || 0), 0);
         if (totalUnread > 0) {
             document.title = `(${totalUnread}) WA Dashboard`;
         } else {
@@ -376,6 +403,15 @@ export default function App() {
             .then(data => { if (data) setUsers(data.filter(u => u.role === 'agent')); })
             .catch(console.error);
     }, [token, canDo, authFetch]);
+
+    // Fetch agents list for transfer dropdown (all roles)
+    useEffect(() => {
+        if (!token) return;
+        authFetch(`${API}/users/agents`)
+            .then(r => r?.json())
+            .then(data => { if (Array.isArray(data)) setAgentList(data); })
+            .catch(console.error);
+    }, [token, authFetch]);
 
     useEffect(() => {
         if (!selectedSession) {
@@ -561,6 +597,9 @@ export default function App() {
                     onSelectContact={setSelectedContact}
                     sessionName={selectedSession?.name}
                     usersMap={usersMap}
+                    agentList={agentList}
+                    token={token}
+                    onTransferred={handleTransferred}
                 />
             </div>
             <div className="panel-chat flex flex-col">
@@ -572,6 +611,8 @@ export default function App() {
                     usersMap={usersMap}
                     cannedResponses={cannedResponses}
                     selectedSessionId={selectedSession?.id}
+                    onTransferred={handleTransferred}
+                    setSelectedContact={setSelectedContact}
                 />
             </div>
 
@@ -592,6 +633,25 @@ export default function App() {
                     modalStatus={modalStatus}
                 />
             )}
+            {/* Transfer Toast Notification */}
+            {toast && (
+                <div style={{
+                    position: 'fixed', bottom: 24, left: '50%', transform: 'translateX(-50%)',
+                    zIndex: 9999, padding: '12px 24px', borderRadius: 12,
+                    background: '#1a2e22', border: '1px solid rgba(0,168,132,0.3)',
+                    color: '#e9edef', fontSize: 14, fontWeight: 500,
+                    boxShadow: '0 8px 32px rgba(0,0,0,0.5)',
+                    animation: 'toastIn 0.3s ease-out',
+                    display: 'flex', alignItems: 'center', gap: 8,
+                }}>
+                    {toast}
+                    <button
+                        onClick={() => setToast(null)}
+                        style={{ background: 'none', border: 'none', color: '#8696a0', cursor: 'pointer', fontSize: 16, marginLeft: 8 }}
+                    >✕</button>
+                </div>
+            )}
+            <style>{`@keyframes toastIn { from { opacity: 0; transform: translateX(-50%) translateY(20px); } to { opacity: 1; transform: translateX(-50%) translateY(0); } }`}</style>
         </div>
     );
 }

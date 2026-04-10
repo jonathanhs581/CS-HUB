@@ -21,34 +21,40 @@ if (!fs.existsSync(AUTH_DIR)) {
  * Extract text content from a Baileys message object
  */
 function extractMessageText(msg) {
-    if (!msg.message) return null;
+    try {
+        if (!msg || !msg.message) return null;
 
-    const m = msg.message;
+        const m = msg.message;
+        if (!m || typeof m !== 'object') return null;
 
-    // Direct text messages
-    if (m.conversation) return m.conversation;
-    if (m.extendedTextMessage?.text) return m.extendedTextMessage.text;
+        // Direct text messages
+        if (m.conversation) return m.conversation;
+        if (m.extendedTextMessage && m.extendedTextMessage.text) return m.extendedTextMessage.text;
 
-    // Media with captions
-    if (m.imageMessage?.caption) return m.imageMessage.caption;
-    if (m.videoMessage?.caption) return m.videoMessage.caption;
-    if (m.documentMessage?.caption) return m.documentMessage.caption;
+        // Media with captions
+        if (m.imageMessage && m.imageMessage.caption) return m.imageMessage.caption;
+        if (m.videoMessage && m.videoMessage.caption) return m.videoMessage.caption;
+        if (m.documentMessage && m.documentMessage.caption) return m.documentMessage.caption;
 
-    // Named media
-    if (m.imageMessage) return '[Image]';
-    if (m.videoMessage) return '[Video]';
-    if (m.audioMessage) return '[Audio]';
-    if (m.stickerMessage) return '[Sticker]';
-    if (m.documentMessage) return `[Document: ${m.documentMessage.title || 'file'}]`;
-    if (m.contactMessage) return `[Contact: ${m.contactMessage.displayName || 'unknown'}]`;
-    if (m.locationMessage) return '[Location]';
+        // Named media
+        if (m.imageMessage) return '[Image]';
+        if (m.videoMessage) return '[Video]';
+        if (m.audioMessage) return '[Audio]';
+        if (m.stickerMessage) return '[Sticker]';
+        if (m.documentMessage) return `[Document: ${(m.documentMessage && m.documentMessage.title) || 'file'}]`;
+        if (m.contactMessage) return `[Contact: ${(m.contactMessage && m.contactMessage.displayName) || 'unknown'}]`;
+        if (m.locationMessage) return '[Location]';
 
-    // Protocol messages (reactions, polls, etc.)
-    if (m.reactionMessage) return null; // skip reactions
-    if (m.protocolMessage) return null; // skip protocol messages
-    if (m.senderKeyDistributionMessage) return null; // skip key distribution
+        // Protocol messages (reactions, polls, etc.)
+        if (m.reactionMessage) return null;
+        if (m.protocolMessage) return null;
+        if (m.senderKeyDistributionMessage) return null;
 
-    return '[Media]';
+        return '[Media]';
+    } catch (err) {
+        console.error('[extractMessageText] TypeError caught:', err.message);
+        return null;
+    }
 }
 
 /**
@@ -94,7 +100,7 @@ async function createSession(sessionId, sessionName, io) {
             printQRInTerminal: false,
             defaultQueryTimeoutMs: 60000,
             connectTimeoutMs: 30000,
-            syncFullHistory: true,
+            syncFullHistory: false,
             logger,
         });
     } catch (err) {
@@ -356,20 +362,23 @@ async function createSession(sessionId, sessionName, io) {
 
     // ─── Messages ───
     sock.ev.on('messages.upsert', async ({ messages: msgs, type }) => {
-        console.log(`[${sessionId}] messages.upsert: type=${type}, count=${msgs.length}`);
         const isRealTime = type === 'notify';
+
+        // DROP history sync messages entirely — only process real-time (post-connect)
+        if (!isRealTime) {
+            console.log(`[${sessionId}] messages.upsert: type=${type}, count=${msgs.length} — SKIPPED (history)`);
+            return;
+        }
+
+        console.log(`[${sessionId}] messages.upsert: type=notify, count=${msgs.length}`);
         for (const msg of msgs) {
             try {
-                await processMessage(msg, isRealTime);
+                await processMessage(msg, true);
             } catch (err) {
-                // silently skip bad messages
+                console.error(`[${sessionId}] processMessage error (skipped):`, err.message);
             }
         }
         saveDB();
-        // For non-notify (history sync), tell frontend to refresh
-        if (!isRealTime && msgs.length > 0) {
-            io.emit('history-sync', { sessionId });
-        }
     });
 
     // ─── Chats (conversation list) ───
@@ -447,48 +456,38 @@ async function createSession(sessionId, sessionName, io) {
     });
 
     // ─── History sync (Baileys 6.x) ───
-    sock.ev.on('messaging-history.set', async ({ chats, contacts: syncedContacts, messages: syncedMsgs, isLatest }) => {
-        console.log(`[${sessionId}] 📋 messaging-history.set: ${chats?.length || 0} chats, ${syncedContacts?.length || 0} contacts, ${syncedMsgs?.length || 0} msgs, isLatest=${isLatest}`);
+    // ARCHITECTURE DECISION: We DROP past history entirely.
+    // Only contact names are synced (lightweight). Chats and messages are skipped
+    // to prevent event loop blocking on first connect.
+    sock.ev.on('messaging-history.set', ({ chats, contacts: syncedContacts, messages: syncedMsgs, isLatest }) => {
+        const chatCount = chats?.length || 0;
+        const contactCount = syncedContacts?.length || 0;
+        const msgCount = syncedMsgs?.length || 0;
+        console.log(`[${sessionId}] 📋 messaging-history.set: ${chatCount} chats (SKIPPED), ${contactCount} contacts (names only), ${msgCount} msgs (SKIPPED), isLatest=${isLatest}`);
 
-        if (syncedContacts) {
+        // Only sync contact names — this is lightweight and useful for display
+        if (syncedContacts && syncedContacts.length > 0) {
             for (const contact of syncedContacts) {
-                if (!contact.id || contact.id === 'status@broadcast') continue;
-                const name = contact.name || contact.notify || contact.id.split('@')[0];
-                const existing = dbGet('SELECT * FROM contacts WHERE session_id = ? AND jid = ?', [sessionId, contact.id]);
-                if (!existing) {
-                    dbRun('INSERT INTO contacts (session_id, jid, name, last_message, last_timestamp) VALUES (?, ?, ?, ?, ?)',
-                        [sessionId, contact.id, name, '', 0]);
-                } else if (name !== contact.id.split('@')[0]) {
-                    dbRun('UPDATE contacts SET name = ? WHERE session_id = ? AND jid = ?',
-                        [name, sessionId, contact.id]);
+                try {
+                    if (!contact.id || contact.id === 'status@broadcast') continue;
+                    const name = contact.name || contact.notify || contact.id.split('@')[0];
+                    const existing = dbGet('SELECT id FROM contacts WHERE session_id = ? AND jid = ?', [sessionId, contact.id]);
+                    if (!existing) {
+                        dbRun('INSERT INTO contacts (session_id, jid, name, last_message, last_timestamp) VALUES (?, ?, ?, ?, ?)',
+                            [sessionId, contact.id, name, '', 0]);
+                    } else if (name !== contact.id.split('@')[0]) {
+                        dbRun('UPDATE contacts SET name = ? WHERE session_id = ? AND jid = ?',
+                            [name, sessionId, contact.id]);
+                    }
+                } catch (err) {
+                    console.error(`[${sessionId}] Contact sync error (skipped):`, err.message);
                 }
             }
+            saveDB();
         }
 
-        if (chats) {
-            for (const chat of chats) {
-                if (!chat.id || chat.id === 'status@broadcast') continue;
-                const name = chat.name || chat.id.split('@')[0];
-                const lastTs = chat.conversationTimestamp
-                    ? (typeof chat.conversationTimestamp === 'object'
-                        ? (chat.conversationTimestamp.low || Number(chat.conversationTimestamp))
-                        : Number(chat.conversationTimestamp))
-                    : 0;
-                dbRun(
-                    `INSERT OR REPLACE INTO contacts (session_id, jid, name, last_message, last_timestamp) VALUES (?, ?, ?, COALESCE((SELECT last_message FROM contacts WHERE session_id = ? AND jid = ?), ''), ?)`,
-                    [sessionId, chat.id, name, sessionId, chat.id, lastTs]
-                );
-            }
-        }
-
-        if (syncedMsgs) {
-            for (const msg of syncedMsgs) {
-                try { await processMessage(msg, false); } catch (e) { }
-            }
-        }
-
-        saveDB();
-        io.emit('history-sync', { sessionId });
+        // Chats and messages are intentionally NOT processed.
+        // New tickets will only appear from real-time messages.upsert (type=notify).
     });
 
     return sock;

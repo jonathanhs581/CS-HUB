@@ -62,7 +62,7 @@ export default function ContactList({ contacts, selectedContact, onSelectContact
 
     // For agents: only show contacts assigned to them (contacts already fetched per-session from backend)
     const visibleContacts = useMemo(() => {
-        const valid = contacts.filter(c => isValidChatJid(c.jid));
+        const valid = (contacts || []).filter(c => isValidChatJid(c.jid));
         if (isAgent) return valid.filter(c => c.assigned_to === user?.id);
         return valid;
     }, [contacts, isAgent, user]);
@@ -263,12 +263,7 @@ export default function ContactList({ contacts, selectedContact, onSelectContact
                                     </div>
                                 )}
 
-                                {/* Assigned-to label (supervisor/admin only) */}
-                                {canViewAll && assignedUser && (
-                                    <p style={{ fontSize: 10, color: '#60a5fa', marginBottom: 2, fontWeight: 500 }}>
-                                        👤 {assignedUser.name}
-                                    </p>
-                                )}
+                                {/* Clean Sidebar, No assigned_to UI inside card */}
 
                                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 2 }}>
                                     <p style={{
