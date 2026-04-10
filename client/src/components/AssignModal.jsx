@@ -13,7 +13,7 @@ const STATUS_CONFIG = {
 };
 
 export default function AssignModal({ contact, sessionId, agents, onClose, onAssigned, token }) {
-    const { logout } = useAuth();
+    const { logout, user } = useAuth();
     const [loading, setLoading] = useState(null); // userId being assigned
 
     const authFetch = useCallback(async (url, opts = {}) => {
@@ -29,9 +29,12 @@ export default function AssignModal({ contact, sessionId, agents, onClose, onAss
         setLoading(userId);
         try {
             const encodedJid = encodeURIComponent(contact.jid);
+            const isAgent = user?.role === 'agent';
+            const endpoint = isAgent ? 'transfer' : 'assign';
+            
             const r = await authFetch(
-                `${API}/sessions/${sessionId}/contacts/${encodedJid}/assign`,
-                { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId }) }
+                `${API}/sessions/${sessionId}/contacts/${encodedJid}/${endpoint}`,
+                { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId }) }
             );
             if (r && r.ok) {
                 const updated = await r.json();
@@ -81,8 +84,8 @@ export default function AssignModal({ contact, sessionId, agents, onClose, onAss
                     </button>
                 </div>
 
-                {/* Unassign option */}
-                {contact.assigned_to && (
+                {/* Unassign option (only for Supervisor/Admin) */}
+                {contact.assigned_to && user?.role !== 'agent' && (
                     <div style={{ padding: '10px 16px', borderBottom: '1px solid #2a3942' }}>
                         <button
                             onClick={handleUnassign}

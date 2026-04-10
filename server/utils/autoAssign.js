@@ -59,7 +59,19 @@ function autoAssignContact(sessionId, jid, io) {
             return;
         }
 
-        dbRun('UPDATE contacts SET assigned_to = ? WHERE session_id = ? AND jid = ?', [agent.id, sessionId, jid]);
+        // Use atomic UPDATE with row check to prevent race conditions
+        dbRun(
+            'UPDATE contacts SET assigned_to = ? WHERE session_id = ? AND jid = ? AND assigned_to IS NULL',
+            [agent.id, sessionId, jid]
+        );
+
+        // Verify if we actually assigned it (if another process beat us, this update will do nothing)
+        const check = dbGet('SELECT assigned_to FROM contacts WHERE session_id = ? AND jid = ?', [sessionId, jid]);
+        if (check?.assigned_to !== agent.id) {
+            console.log(`[AutoAssign] ℹ️  Race condition prevented: ${jid} was assigned to someone else while processing.`);
+            return;
+        }
+
         saveDB();
 
         io.emit('contact-assigned', {
@@ -107,19 +119,21 @@ function assignPendingContactsToAgent(agentId, io) {
             return;
         }
 
+        // Fetch agent name once for all emits
+        const agent = dbGet('SELECT name FROM users WHERE id = ?', [agentId]);
+        const agentName = agent?.name || 'Agent';
+
         for (const c of unassigned) {
             dbRun('UPDATE contacts SET assigned_to = ? WHERE session_id = ? AND jid = ?', [agentId, c.session_id, c.jid]);
             io.emit('contact-assigned', {
                 sessionId: c.session_id,
                 jid: c.jid,
-                assignedTo: { id: agentId, name: '' }
+                assignedTo: { id: agentId, name: agentName }
             });
         }
 
-        if (unassigned.length > 0) {
-            saveDB();
-            console.log(`[AutoAssign] ✅ Assigned ${unassigned.length} pending contacts to agent ${agentId}`);
-        }
+        saveDB();
+        console.log(`[AutoAssign] ✅ Assigned ${unassigned.length} pending contacts to agent ${agentName}`);
     } catch (err) {
         console.error('[AutoAssign] assignPendingContactsToAgent error:', err.message);
     }

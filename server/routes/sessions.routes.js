@@ -262,6 +262,42 @@ router.patch('/:sessionId/contacts/:jid/assign', authMiddleware, requireRole('su
     res.json(updated);
 });
 
+router.post('/:sessionId/contacts/:jid/transfer', authMiddleware, (req, res) => {
+    const { sessionId, jid } = req.params;
+    const { userId: newUserId } = req.body;
+
+    const contact = dbGet('SELECT * FROM contacts WHERE session_id = ? AND jid = ?', [sessionId, jid]);
+    if (!contact) return res.status(404).json({ error: 'Contact not found' });
+
+    // agents can only transfer contacts they currently own
+    if (req.user.role === 'agent' && contact.assigned_to !== req.user.userId) {
+        return res.status(403).json({ error: 'Not assigned to you' });
+    }
+
+    if (!newUserId) return res.status(400).json({ error: 'New user ID is required' });
+
+    const assignedUser = dbGet('SELECT id, name, role FROM users WHERE id = ?', [newUserId]);
+    if (!assignedUser) return res.status(404).json({ error: 'Target user not found' });
+
+    dbRun('UPDATE contacts SET assigned_to = ? WHERE session_id = ? AND jid = ?', [newUserId, sessionId, jid]);
+    saveDB();
+
+    const updated = dbGet('SELECT * FROM contacts WHERE session_id = ? AND jid = ?', [sessionId, jid]);
+    const io = req.app.get('io');
+    if (io) {
+        io.emit('contact-assigned', {
+            sessionId,
+            jid,
+            assignedTo: { id: assignedUser.id, name: assignedUser.name },
+            transferredBy: req.user.userId
+        });
+    }
+
+    logAudit({ userId: req.user.userId, userName: req.user.name, userRole: req.user.role, action: 'chat_transferred', targetType: 'contact', targetId: jid, targetLabel: contact.name, detail: `Transferred to: ${assignedUser.name}`, ipAddress: req.ip || req.headers['x-forwarded-for'] });
+
+    res.json(updated);
+});
+
 router.get('/:id/messages/:jid', authMiddleware, (req, res) => {
     if (req.user.role === 'agent') {
         const contact = dbGet('SELECT assigned_to FROM contacts WHERE session_id = ? AND jid = ?', [req.params.id, req.params.jid]);

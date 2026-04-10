@@ -3,6 +3,7 @@ import { HiOutlinePaperAirplane, HiOutlineArrowLeft, HiOutlineUserGroup, HiOutli
 import { BsChatDots } from 'react-icons/bs';
 import { useRole } from '../hooks/useRole';
 import { useAuth } from '../context/AuthContext';
+import AssignModal from './AssignModal';
 
 const API = 'http://localhost:3001/api';
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:3001';
@@ -97,6 +98,26 @@ export default function ChatWindow({ messages, contact, onSendMessage, onBack, u
     const [notes, setNotes] = useState([]);
     const [newNote, setNewNote] = useState('');
     const [isSavingNote, setIsSavingNote] = useState(false);
+
+    // Transfer state
+    const [showTransferModal, setShowTransferModal] = useState(false);
+    const [transferAgentList, setTransferAgentList] = useState([]);
+
+    const handleOpenTransfer = async () => {
+        try {
+            const res = await fetch(`${API}/users/agents`, {
+                headers: { Authorization: `Bearer ${token}` }
+            });
+            if (res.ok) {
+                let list = await res.json();
+                list = list.filter(a => a.id !== user?.id); // exclude self
+                setTransferAgentList(list);
+                setShowTransferModal(true);
+            }
+        } catch (error) {
+            console.error('Failed to load agents', error);
+        }
+    };
 
     const fetchNotes = useCallback(async () => {
         if (!contact || !token) return;
@@ -380,6 +401,19 @@ export default function ChatWindow({ messages, contact, onSendMessage, onBack, u
                         </p>
                     )}
                 </div>
+                {user?.role === 'agent' && (
+                    <button
+                        onClick={handleOpenTransfer}
+                        style={{
+                            padding: '6px 12px', borderRadius: 8, fontSize: 12, fontWeight: 600,
+                            border: '1px solid var(--border-color)', background: 'transparent',
+                            color: 'var(--text-secondary)', cursor: 'pointer',
+                            transition: 'all 0.2s', marginRight: 8,
+                        }}
+                    >
+                        🔄 Transfer
+                    </button>
+                )}
                 <button
                     onClick={() => setShowPanel(p => !p)}
                     style={{
@@ -392,6 +426,22 @@ export default function ChatWindow({ messages, contact, onSendMessage, onBack, u
                     📋 Notes & Tag
                 </button>
             </div>
+
+            {/* Transfer Modal */}
+            {showTransferModal && (
+                <AssignModal
+                    contact={contact}
+                    sessionId={selectedSessionId}
+                    agents={transferAgentList}
+                    onClose={() => setShowTransferModal(false)}
+                    onAssigned={(updatedContact) => {
+                        // The socket will update everyone, but we update locally first
+                        // And since it's transferred, it will disappear from this agent's sidebar
+                        setShowTransferModal(false);
+                    }}
+                    token={token}
+                />
+            )}
 
             {/* Notes & Tag Panel */}
             {showPanel && (

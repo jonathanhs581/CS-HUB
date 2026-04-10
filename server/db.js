@@ -1,6 +1,8 @@
 const initSqlJs = require('sql.js');
 const path = require('path');
 const fs = require('fs');
+const crypto = require('crypto');
+const { hashPassword } = require('./auth');
 
 const DB_PATH = path.join(__dirname, 'wa_dashboard.db');
 
@@ -119,7 +121,9 @@ async function initDB() {
       created_at INTEGER NOT NULL
     )
   `);
-  // Audit logs table (indexes above)
+  try { db.run(`CREATE INDEX IF NOT EXISTS idx_audit_user_id ON audit_logs(user_id)`); } catch (_) { }
+  try { db.run(`CREATE INDEX IF NOT EXISTS idx_audit_action ON audit_logs(action)`); } catch (_) { }
+  try { db.run(`CREATE INDEX IF NOT EXISTS idx_audit_created_at ON audit_logs(created_at)`); } catch (_) { }
 
   // Canned responses table
   db.run(`
@@ -137,6 +141,16 @@ async function initDB() {
   `);
   try { db.run(`CREATE UNIQUE INDEX IF NOT EXISTS idx_canned_shortcut ON canned_responses(shortcut)`); } catch (_) { }
   try { db.run(`CREATE INDEX IF NOT EXISTS idx_canned_category ON canned_responses(category)`); } catch (_) { }
+
+  // Login attempts table for persistent rate limiting
+  db.run(`
+    CREATE TABLE IF NOT EXISTS login_attempts (
+      email TEXT PRIMARY KEY,
+      attempts INTEGER DEFAULT 0,
+      locked_until INTEGER DEFAULT 0,
+      last_attempt INTEGER DEFAULT 0
+    )
+  `);
 
   // Seed default canned responses
   await seedDefaultCannedResponses();
@@ -165,7 +179,6 @@ async function seedDefaultCannedResponses() {
   const existing = dbAll('SELECT id FROM canned_responses LIMIT 1');
   if (existing.length > 0) return; // already seeded
 
-  const crypto = require('crypto');
   const now = Date.now();
   const defaults = [
     {
@@ -204,8 +217,6 @@ async function seedDefaultAdmin() {
   const existing = dbAll('SELECT id FROM users LIMIT 1');
   if (existing.length > 0) return; // already seeded
 
-  const { hashPassword } = require('./auth');
-  const crypto = require('crypto');
   const id = 'user_' + crypto.randomBytes(6).toString('hex');
   const hash = await hashPassword('Admin1234!');
   const now = Math.floor(Date.now() / 1000);
@@ -216,7 +227,7 @@ async function seedDefaultAdmin() {
   );
   saveToDisk();
 
-  console.log('\n[SETUP] ✅ Default admin created: admin@wadashboard.com / Admin1234!');
+  console.log('\n[SETUP] ✅ Default admin created: admin@wadashboard.com / [HIDDEN]');
   console.log('[SETUP] ⚠️  Please change this password after first login!\n');
 }
 
@@ -239,7 +250,9 @@ function saveToDisk() {
  * Schedule a debounced save — batches multiple writes into one disk write
  */
 function saveDB() {
-  if (saveTimer) return; // already scheduled
+  if (saveTimer) {
+    clearTimeout(saveTimer);
+  }
   saveTimer = setTimeout(() => {
     saveToDisk();
     saveTimer = null;
@@ -266,6 +279,7 @@ function getDB() {
  * Does NOT write to disk immediately — call saveDB() when ready.
  */
 function dbRun(sql, params = []) {
+  if (!db) throw new Error('Database not initialized. Call initDB() first.');
   db.run(sql, params);
 }
 
@@ -273,6 +287,7 @@ function dbRun(sql, params = []) {
  * Run multiple statements in a transaction (much faster for bulk inserts)
  */
 function dbTransaction(fn) {
+  if (!db) throw new Error('Database not initialized. Call initDB() first.');
   db.run('BEGIN TRANSACTION');
   try {
     fn();
@@ -285,6 +300,7 @@ function dbTransaction(fn) {
 
 // Helper: get all rows
 function dbAll(sql, params = []) {
+  if (!db) throw new Error('Database not initialized. Call initDB() first.');
   const stmt = db.prepare(sql);
   if (params.length > 0) stmt.bind(params);
   const results = [];

@@ -65,7 +65,8 @@ io.use((socket, next) => {
             name: userRow?.name || 'Unknown',
         };
         next();
-    } catch {
+    } catch (err) {
+        console.error('[SocketAuth] ❌ Validation failed:', err.message);
         next(new Error('Unauthorized'));
     }
 });

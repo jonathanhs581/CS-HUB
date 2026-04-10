@@ -11,10 +11,18 @@ router.get('/', authMiddleware, requireRole('super_admin'), (req, res) => {
     res.json(users);
 });
 
+router.get('/agents', authMiddleware, requireRole('super_admin', 'supervisor'), (req, res) => {
+    const agents = dbAll("SELECT id, name, status FROM users WHERE role = 'agent' ORDER BY name ASC");
+    res.json(agents);
+});
+
 router.post('/', authMiddleware, requireRole('super_admin'), async (req, res) => {
     const { name, email, password, role } = req.body;
     if (!name || !email || !password || !role) {
         return res.status(400).json({ error: 'All fields are required' });
+    }
+    if (password.length < 8) {
+        return res.status(400).json({ error: 'Password must be at least 8 characters' });
     }
     const validRoles = ['super_admin', 'supervisor', 'agent'];
     if (!validRoles.includes(role)) {
@@ -32,7 +40,7 @@ router.post('/', authMiddleware, requireRole('super_admin'), async (req, res) =>
         [id, name.trim(), email.toLowerCase().trim(), hash, role, 'offline', now]
     );
     saveDB();
-    logAudit({ userId: req.user.userId, userName: req.user.name, userRole: req.user.role, action: 'user_created', targetType: 'user', targetId: id, targetLabel: name.trim(), ipAddress: req.ip || req.headers['x-forwarded-for'] });
+    logAudit({ userId: req.user.userId, userName: req.user.name, userRole: req.user.role, action: 'user_created', targetType: 'user', targetId: id, targetLabel: name.trim(), ipAddress: req.headers['x-forwarded-for'] || req.ip });
     const user = dbGet('SELECT id, name, email, role, status, created_at FROM users WHERE id = ?', [id]);
     res.json(user);
 });
@@ -64,6 +72,9 @@ router.patch('/:id', authMiddleware, requireRole('super_admin'), async (req, res
     if (email) { updates.push('email = ?'); params.push(email.toLowerCase().trim()); }
     if (role) { updates.push('role = ?'); params.push(role); }
     if (password) {
+        if (password.length < 8) {
+            return res.status(400).json({ error: 'Password must be at least 8 characters' });
+        }
         const hash = await hashPassword(password);
         updates.push('password_hash = ?');
         params.push(hash);
@@ -81,7 +92,7 @@ router.patch('/:id', authMiddleware, requireRole('super_admin'), async (req, res
     if (role) changedKeys.push('role');
     if (password) changedKeys.push('password');
 
-    logAudit({ userId: req.user.userId, userName: req.user.name, userRole: req.user.role, action: 'user_updated', targetType: 'user', targetId: id, targetLabel: target.name, detail: changedKeys.join(', '), ipAddress: req.ip || req.headers['x-forwarded-for'] });
+    logAudit({ userId: req.user.userId, userName: req.user.name, userRole: req.user.role, action: 'user_updated', targetType: 'user', targetId: id, targetLabel: target.name, detail: changedKeys.join(', '), ipAddress: req.headers['x-forwarded-for'] || req.ip });
 
     const user = dbGet('SELECT id, name, email, role, status, created_at FROM users WHERE id = ?', [id]);
     res.json(user);
@@ -104,7 +115,7 @@ router.delete('/:id', authMiddleware, requireRole('super_admin'), (req, res) => 
 
     dbRun('DELETE FROM users WHERE id = ?', [id]);
     saveDB();
-    logAudit({ userId: req.user.userId, userName: req.user.name, userRole: req.user.role, action: 'user_deleted', targetType: 'user', targetId: id, targetLabel: target.name, ipAddress: req.ip || req.headers['x-forwarded-for'] });
+    logAudit({ userId: req.user.userId, userName: req.user.name, userRole: req.user.role, action: 'user_deleted', targetType: 'user', targetId: id, targetLabel: target.name, ipAddress: req.headers['x-forwarded-for'] || req.ip });
     res.json({ success: true });
 });
 

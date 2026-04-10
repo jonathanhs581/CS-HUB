@@ -8,7 +8,10 @@ router.get('/', authMiddleware, requireRole('super_admin'), (req, res) => {
         const rows = dbAll('SELECT key, value FROM system_settings');
         const result = {};
         for (const row of rows) {
-            result[row.key] = row.key === 'auto_assign_enabled' ? row.value === 'true' : Number(row.value);
+            const numVal = Number(row.value);
+            result[row.key] = row.key === 'auto_assign_enabled'
+                ? row.value === 'true'
+                : isNaN(numVal) ? row.value : numVal;
         }
         res.json(result);
     } catch (err) { res.status(500).json({ error: err.message }); }
@@ -30,7 +33,10 @@ router.patch('/', authMiddleware, requireRole('super_admin'), (req, res) => {
         const rows = dbAll('SELECT key, value FROM system_settings');
         const result = {};
         for (const row of rows) {
-            result[row.key] = row.key === 'auto_assign_enabled' ? row.value === 'true' : Number(row.value);
+            const numVal = Number(row.value);
+            result[row.key] = row.key === 'auto_assign_enabled'
+                ? row.value === 'true'
+                : isNaN(numVal) ? row.value : numVal;
         }
         res.json(result);
     } catch (err) { res.status(500).json({ error: err.message }); }

@@ -2,57 +2,72 @@ const router = require('express').Router();
 const { dbGet, dbAll } = require('../db');
 const authMiddleware = require('../middleware/authMiddleware');
 const { requireRole } = require('../middleware/roleMiddleware');
+const asyncHandler = require('../utils/asyncHandler');
+const { toSafeInt } = require('../utils/requestHelpers');
+const { LIMITS, ROLES } = require('../utils/constants');
 
-router.get('/', authMiddleware, requireRole('super_admin'), (req, res) => {
-    try {
-        const page = Math.max(1, parseInt(req.query.page) || 1);
-        const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 50));
-        const offset = (page - 1) * limit;
+/**
+ * Get audit logs with pagination and filtering
+ */
+router.get('/', authMiddleware, requireRole(ROLES.SUPER_ADMIN), asyncHandler(async (req, res) => {
+    const page = Math.max(1, toSafeInt(req.query.page, 1));
+    const limit = Math.min(
+        LIMITS.AUDIT_LOGS_MAX_PAGE_SIZE,
+        Math.max(1, toSafeInt(req.query.limit, LIMITS.AUDIT_LOGS_DEFAULT_PAGE_SIZE))
+    );
+    const offset = (page - 1) * limit;
 
-        const clauses = [];
-        const params = [];
+    const clauses = [];
+    const params = [];
 
-        if (req.query.action && req.query.action !== 'Semua Aksi') {
-            clauses.push('action = ?');
-            params.push(req.query.action);
-        }
-        if (req.query.userId && req.query.userId !== 'Semua User') {
-            clauses.push('user_id = ?');
-            params.push(req.query.userId);
-        }
-        if (req.query.from) {
-            clauses.push('created_at >= ?');
-            params.push(parseInt(req.query.from));
-        }
-        if (req.query.to) {
-            clauses.push('created_at <= ?');
-            params.push(parseInt(req.query.to));
-        }
-
-        const whereSql = clauses.length > 0 ? 'WHERE ' + clauses.join(' AND ') : '';
-        const countRes = dbGet(`SELECT COUNT(*) as total FROM audit_logs ${whereSql}`, params);
-        const total = countRes ? countRes.total : 0;
-
-        const logs = dbAll(`SELECT * FROM audit_logs ${whereSql} ORDER BY created_at DESC LIMIT ? OFFSET ?`, [...params, limit, offset]);
-
-        res.json({
-            logs,
-            total,
-            page,
-            totalPages: Math.ceil(total / limit)
-        });
-    } catch (err) {
-        res.status(500).json({ error: err.message });
+    // Filter by action
+    if (req.query.action && req.query.action !== 'Semua Aksi') {
+        clauses.push('action = ?');
+        params.push(req.query.action);
     }
-});
 
-router.get('/actions', authMiddleware, requireRole('super_admin'), (req, res) => {
-    try {
-        const actions = dbAll('SELECT DISTINCT action FROM audit_logs ORDER BY action ASC');
-        res.json(actions.map(a => a.action));
-    } catch (err) {
-        res.status(500).json({ error: err.message });
+    // Filter by user
+    if (req.query.userId && req.query.userId !== 'Semua User') {
+        clauses.push('user_id = ?');
+        params.push(req.query.userId);
     }
-});
+
+    // Filter by date range (UNIX timestamp)
+    if (req.query.from) {
+        clauses.push('created_at >= ?');
+        params.push(toSafeInt(req.query.from));
+    }
+    if (req.query.to) {
+        clauses.push('created_at <= ?');
+        params.push(toSafeInt(req.query.to));
+    }
+
+    const whereSql = clauses.length > 0 ? 'WHERE ' + clauses.join(' AND ') : '';
+
+    // Get total count for pagination
+    const countRes = dbGet(`SELECT COUNT(*) as total FROM audit_logs ${whereSql}`, params);
+    const total = countRes ? countRes.total : 0;
+
+    // Get paginated logs
+    const logs = dbAll(
+        `SELECT * FROM audit_logs ${whereSql} ORDER BY created_at DESC LIMIT ? OFFSET ?`,
+        [...params, limit, offset]
+    );
+
+    res.json({
+        logs,
+        total,
+        page,
+        totalPages: Math.ceil(total / limit)
+    });
+}));
+
+/**
+ * Get list of unique actions for filter dropdown
+ */
+router.get('/actions', authMiddleware, requireRole(ROLES.SUPER_ADMIN), asyncHandler(async (req, res) => {
+    const actions = dbAll('SELECT DISTINCT action FROM audit_logs ORDER BY action ASC');
+    res.json(actions.map(a => a.action));
+}));
 
 module.exports = router;

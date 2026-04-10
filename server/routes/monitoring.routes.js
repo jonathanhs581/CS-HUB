@@ -1,5 +1,5 @@
 const router = require('express').Router();
-const { dbGet, dbAll } = require('../db');
+const { dbGet, dbAll, dbRun } = require('../db');
 const authMiddleware = require('../middleware/authMiddleware');
 const { requireRole } = require('../middleware/roleMiddleware');
 
@@ -9,17 +9,23 @@ router.use(requireRole('super_admin', 'supervisor'));
 
 function getRecentClause(daysStr, prefix = '') {
     const days = typeof daysStr !== 'undefined' && daysStr !== '' ? parseInt(daysStr) : 30;
-    if (days <= 0) return ""; // 0 means all time
+    if (days <= 0) return { clause: "", params: [] }; // 0 means all time
     const cutoffMs = Date.now() - (days * 24 * 3600 * 1000);
     const cutoffSec = Math.floor(cutoffMs / 1000);
     const col = prefix ? `${prefix}.last_timestamp` : 'last_timestamp';
-    return ` AND ((${col} < 10000000000 AND ${col} > ${cutoffSec}) OR (${col} >= 10000000000 AND ${col} > ${cutoffMs})) `;
+
+    // We still interpolate 'col' because it's an identifier (prefix is system-controlled), 
+    // but the actual values (cutoffSec, cutoffMs) are parameterized.
+    return {
+        clause: ` AND ((${col} < 10000000000 AND ${col} > ?) OR (${col} >= 10000000000 AND ${col} > ?)) `,
+        params: [cutoffSec, cutoffMs]
+    };
 }
 
 // 1. GET /overview
 router.get('/overview', (req, res) => {
     try {
-        const rc = getRecentClause(req.query.days);
+        const { clause: rc, params: rcParams } = getRecentClause(req.query.days);
 
         // total agents
         const agents = dbAll("SELECT id, status FROM users WHERE role = 'agent'");
@@ -36,15 +42,15 @@ router.get('/overview', (req, res) => {
         const total_chats_today = chatsTodayRow ? chatsTodayRow.count : 0;
 
         // total unread
-        const unreadRow = dbGet(`SELECT SUM(unread_count) as sum FROM contacts WHERE unread_count > 0 ${rc}`);
+        const unreadRow = dbGet(`SELECT SUM(unread_count) as sum FROM contacts WHERE unread_count > 0 ${rc}`, rcParams);
         const total_unread = unreadRow && unreadRow.sum ? unreadRow.sum : 0;
 
         // unassigned
-        const unassignedRow = dbGet(`SELECT COUNT(*) as count FROM contacts WHERE (assigned_to IS NULL OR assigned_to = '') ${rc}`);
+        const unassignedRow = dbGet(`SELECT COUNT(*) as count FROM contacts WHERE (assigned_to IS NULL OR assigned_to = '') ${rc}`, rcParams);
         const unassigned_chats = unassignedRow ? unassignedRow.count : 0;
 
         // urgent
-        const urgentRow = dbGet(`SELECT COUNT(*) as count FROM contacts WHERE priority = 'urgent' ${rc}`);
+        const urgentRow = dbGet(`SELECT COUNT(*) as count FROM contacts WHERE priority = 'urgent' ${rc}`, rcParams);
         const urgent_chats = urgentRow ? urgentRow.count : 0;
 
         // sessions
@@ -71,24 +77,43 @@ router.get('/agents', (req, res) => {
     try {
         const agents = dbAll("SELECT id, name, status FROM users WHERE role = 'agent'");
 
+        // Get ticket counts for all agents in one query
+        const ticketCounts = dbAll(`
+            SELECT assigned_to as agent_id, COUNT(*) as count, SUM(unread_count) as unread
+            FROM contacts
+            WHERE assigned_to IS NOT NULL
+            GROUP BY assigned_to
+        `);
+
+        // Get last activity for all agents in one query
+        const lastActivities = dbAll(`
+            SELECT user_id, MAX(created_at) as last_active
+            FROM audit_logs
+            WHERE action = 'message_sent'
+            GROUP BY user_id
+        `);
+
         for (let a of agents) {
-            // active contacts
-            const tickets = dbAll(`
+            const countRow = ticketCounts.find(tc => tc.agent_id === a.id);
+            a.ticket_count = countRow ? countRow.count : 0;
+            a.unread_count = countRow ? countRow.unread : 0;
+
+            const activityRow = lastActivities.find(la => la.user_id === a.id);
+            a.last_active_at = activityRow ? activityRow.last_active : null;
+            a.avg_response_time = null;
+
+            // Optional: top 5 tickets still needs a query if we want precise details, 
+            // but we can optimize this further if many agents have thousands of tickets.
+            a.tickets = dbAll(`
                 SELECT c.jid, c.name, s.name as session_name, c.unread_count, c.last_message, c.tag 
                 FROM contacts c 
                 JOIN sessions s ON c.session_id = s.id 
                 WHERE c.assigned_to = ?
+                LIMIT 5
             `, [a.id]);
-
-            a.ticket_count = tickets.length;
-            a.unread_count = tickets.reduce((sum, t) => sum + (t.unread_count || 0), 0);
-            a.tickets = tickets.slice(0, 5); // top 5 for preview
-
-            // get last message sent by this agent
-            const lastMsgLog = dbGet("SELECT created_at FROM audit_logs WHERE user_id = ? AND action = 'message_sent' ORDER BY created_at DESC LIMIT 1", [a.id]);
-            a.last_active_at = lastMsgLog ? lastMsgLog.created_at : null;
-            a.avg_response_time = null; // Simplification for now
         }
+        // Note: We still do a query per agent for the "preview tickets", 
+        // but the main stats are now bulk-loaded.
 
         res.json(agents);
     } catch (error) {
@@ -100,7 +125,7 @@ router.get('/agents', (req, res) => {
 // 3. GET /queue
 router.get('/queue', (req, res) => {
     try {
-        const rc = getRecentClause(req.query.days, 'c');
+        const { clause: rc, params: rcParams } = getRecentClause(req.query.days, 'c');
         const queue = dbAll(`
             SELECT c.jid, c.name, c.session_id, s.name as session_name, 
                    c.last_message, c.last_timestamp, c.unread_count, c.tag
@@ -108,7 +133,7 @@ router.get('/queue', (req, res) => {
             JOIN sessions s ON c.session_id = s.id
             WHERE (c.assigned_to IS NULL OR c.assigned_to = '') ${rc}
             ORDER BY c.last_timestamp ASC
-        `);
+        `, rcParams);
 
         const now = Math.floor(Date.now() / 1000);
         for (let q of queue) {
@@ -194,7 +219,6 @@ router.get('/activity', (req, res) => {
 // 5. POST /reset-unread
 router.post('/reset-unread', (req, res) => {
     try {
-        const { dbRun } = require('../db');
         dbRun("UPDATE contacts SET unread_count = 0");
         const io = req.app.get('io');
         if (io) {
