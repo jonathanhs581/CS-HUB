@@ -119,7 +119,24 @@ process.on('unhandledRejection', (reason) => {
 });
 
 process.on('uncaughtException', (err) => {
-    console.error('[UncaughtException]', err.message);
+    console.error('\n[UncaughtException] 💥 FATAL CRASH:');
+    console.error(err.stack || err);
+    
+    // Save DB to prevent data loss — use a try/catch to avoid secondary crash
+    try {
+        const { saveDBNow } = require('./db');
+        if (typeof saveDBNow === 'function') {
+            console.log('[UncaughtException] 💾 Attempting emergency DB save...');
+            saveDBNow();
+            console.log('[UncaughtException] ✅ Emergency save completed.');
+        }
+    } catch (saveErr) {
+        console.error('[UncaughtException] ❌ Emergency save failed:', saveErr.message);
+    }
+    
+    // Always exit on uncaughtException — the process state is now undefined
+    console.error('[UncaughtException] 👋 Exiting process with code 1\n');
+    process.exit(1);
 });
 
 // ──────────── START ────────────

@@ -118,7 +118,7 @@ router.delete('/:id', authMiddleware, requireRole('super_admin'), (req, res) => 
     }
 });
 
-router.post('/:id/reconnect', authMiddleware, async (req, res) => {
+router.post('/:id/reconnect', authMiddleware, requireRole('super_admin'), async (req, res) => {
     try {
         const io = req.app.get('io');
         const result = await restoreSession(req.params.id, io);
@@ -131,7 +131,7 @@ router.post('/:id/reconnect', authMiddleware, async (req, res) => {
     }
 });
 
-router.post('/:id/new-qr', authMiddleware, async (req, res) => {
+router.post('/:id/new-qr', authMiddleware, requireRole('super_admin'), async (req, res) => {
     try {
         const io = req.app.get('io');
         const result = await newQRSession(req.params.id, io);
@@ -315,6 +315,13 @@ router.post('/:sessionId/contacts/:jid/transfer', authMiddleware, (req, res) => 
         const { sessionId, jid } = req.params;
         const { userId: newUserId } = req.body;
 
+        // BAC: Agent can only transfer their own tickets
+        const contact = dbGet('SELECT * FROM contacts WHERE session_id = ? AND jid = ?', [sessionId, jid]);
+        if (!contact) return res.status(404).json({ error: 'Contact not found' });
+        if (req.user.role === 'agent' && contact.assigned_to !== req.user.userId) {
+            return res.status(403).json({ error: 'You can only transfer tickets assigned to you' });
+        }
+
         const assignedUser = dbGet('SELECT id, name, status FROM users WHERE id = ?', [newUserId]);
         if (!assignedUser) return res.status(404).json({ error: 'Agen tujuan tidak ditemukan' });
 
@@ -395,6 +402,14 @@ router.get('/:id/messages/:jid', authMiddleware, (req, res) => {
 
 router.post('/:id/contacts/:jid/read', authMiddleware, (req, res) => {
     try {
+        // BAC: Agent can only mark-as-read their own assigned contacts
+        if (req.user.role === 'agent') {
+            const contact = dbGet('SELECT assigned_to FROM contacts WHERE session_id = ? AND jid = ?', [req.params.id, req.params.jid]);
+            if (!contact || contact.assigned_to !== req.user.userId) {
+                return res.status(403).json({ error: 'Not assigned to you' });
+            }
+        }
+
         dbRun(
             'UPDATE contacts SET unread_count = 0 WHERE session_id = ? AND jid = ?',
             [req.params.id, req.params.jid]
@@ -418,6 +433,14 @@ router.post('/:id/contacts/:jid/read', authMiddleware, (req, res) => {
 
 router.get('/:sessionId/contacts/:jid/notes', authMiddleware, (req, res) => {
     try {
+        // BAC: Agent can only read notes for their own assigned contacts
+        if (req.user.role === 'agent') {
+            const contact = dbGet('SELECT assigned_to FROM contacts WHERE session_id = ? AND jid = ?', [req.params.sessionId, req.params.jid]);
+            if (!contact || contact.assigned_to !== req.user.userId) {
+                return res.status(403).json({ error: 'Not assigned to you' });
+            }
+        }
+
         const notes = dbAll(
             'SELECT * FROM internal_notes WHERE session_id = ? AND contact_jid = ? ORDER BY created_at DESC',
             [req.params.sessionId, req.params.jid]
@@ -430,6 +453,14 @@ router.get('/:sessionId/contacts/:jid/notes', authMiddleware, (req, res) => {
 
 router.post('/:sessionId/contacts/:jid/notes', authMiddleware, (req, res) => {
     try {
+        // BAC: Agent can only add notes to their own assigned contacts
+        if (req.user.role === 'agent') {
+            const contact = dbGet('SELECT assigned_to FROM contacts WHERE session_id = ? AND jid = ?', [req.params.sessionId, req.params.jid]);
+            if (!contact || contact.assigned_to !== req.user.userId) {
+                return res.status(403).json({ error: 'Not assigned to you' });
+            }
+        }
+
         const { note } = req.body;
         if (!note || note.trim().length === 0) {
             return res.status(400).json({ error: 'Note cannot be empty' });

@@ -1,4 +1,4 @@
-const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, makeCacheableSignalKeyStore } = require('@whiskeysockets/baileys');
+const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, makeCacheableSignalKeyStore, fetchLatestBaileysVersion } = require('@whiskeysockets/baileys');
 const path = require('path');
 const fs = require('fs');
 const qrcode = require('qrcode');
@@ -92,7 +92,11 @@ async function createSession(sessionId, sessionName, io) {
 
     let sock;
     try {
+        const { version, isLatest } = await fetchLatestBaileysVersion();
+        console.log(`[${sessionId}] using WA v${version.join('.')}, isLatest: ${isLatest}`);
+
         sock = makeWASocket({
+            version,
             auth: {
                 creds: state.creds,
                 keys: makeCacheableSignalKeyStore(state.keys, logger),
@@ -281,7 +285,9 @@ async function createSession(sessionId, sessionName, io) {
 
             if (!isFromMe) {
                 // Feature: Auto Reopen Logic
+                let ticketJustReopened = false;
                 if (existingContact?.ticket_status === 'closed') {
+                    ticketJustReopened = true;
                     const { logAudit } = require('./utils/auditLogger');
                     const reopenTs = Math.floor(Date.now() / 1000);
                     let keepAssigned = false;
@@ -330,7 +336,8 @@ async function createSession(sessionId, sessionName, io) {
                 });
 
                 // Auto-assign: only for incoming 1:1 (non-group) messages
-                if (!isGroup) {
+                // Skip if ticket was just reopened — reopen logic already handled assignment
+                if (!isGroup && !ticketJustReopened) {
                     const contact = dbGet(
                         'SELECT assigned_to FROM contacts WHERE session_id=? AND jid=?',
                         [sessionId, remoteJid]
@@ -438,8 +445,14 @@ async function createSession(sessionId, sessionName, io) {
             const lastMsg = chat.lastMessage?.message
                 ? (extractMessageText(chat.lastMessage) || '')
                 : '';
+            // Bug Konyol Fix: Use ON CONFLICT DO UPDATE to preserve assigned_to, ticket_status, tag, etc.
             dbRun(
-                `INSERT OR REPLACE INTO contacts (session_id, jid, name, last_message, last_timestamp) VALUES (?, ?, ?, ?, ?)`,
+                `INSERT INTO contacts (session_id, jid, name, last_message, last_timestamp)
+                 VALUES (?, ?, ?, ?, ?)
+                 ON CONFLICT(session_id, jid) DO UPDATE SET
+                    name = CASE WHEN contacts.name = '' OR contacts.name IS NULL THEN excluded.name ELSE contacts.name END,
+                    last_message = CASE WHEN excluded.last_message != '' THEN excluded.last_message ELSE contacts.last_message END,
+                    last_timestamp = MAX(excluded.last_timestamp, contacts.last_timestamp)`,
                 [sessionId, chat.id, name, lastMsg, lastTs]
             );
         }

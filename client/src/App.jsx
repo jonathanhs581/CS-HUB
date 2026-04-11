@@ -164,7 +164,8 @@ export default function App() {
 
         try {
             await fetch(`http://localhost:3001/api/sessions/${sessionId}/contacts/${encodeURIComponent(jid)}/read`, {
-                method: 'POST'
+                method: 'POST',
+                headers: { Authorization: `Bearer ${token}` }
             });
         } catch (err) {
             console.error('Error marking as read:', err);

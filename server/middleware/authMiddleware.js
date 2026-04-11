@@ -10,12 +10,18 @@ function authMiddleware(req, res, next) {
     const token = authHeader.slice(7);
     try {
         const payload = verifyToken(token);
-        // Enrich req.user with name from DB (JWT only stores userId + role)
-        const userRow = dbGet('SELECT name FROM users WHERE id = ?', [payload.userId]);
+        // Verify user still exists in DB and role hasn't changed since token was issued
+        const userRow = dbGet('SELECT name, role, status FROM users WHERE id = ?', [payload.userId]);
+        if (!userRow) {
+            return res.status(401).json({ error: 'User no longer exists' });
+        }
+        if (userRow.role !== payload.role) {
+            return res.status(401).json({ error: 'Role changed — please re-login' });
+        }
         req.user = {
             userId: payload.userId,
-            role: payload.role,
-            name: userRow?.name || 'Unknown',
+            role: userRow.role,     // Use DB role, not JWT role
+            name: userRow.name || 'Unknown',
         };
         next();
     } catch (err) {
