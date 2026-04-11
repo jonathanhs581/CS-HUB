@@ -1,8 +1,9 @@
 const express = require('express');
-// trigger restart
 const http = require('http');
 const { Server } = require('socket.io');
 const cors = require('cors');
+const fs = require('fs');
+const path = require('path');
 
 require('dotenv').config();
 const helmet = require('helmet');
@@ -12,6 +13,10 @@ const { initDB, dbGet } = require('./db');
 const { sendMessage, restoreAllSessions } = require('./sessionManager');
 const { verifyToken } = require('./auth');
 const { logAudit } = require('./utils/auditLogger');
+
+// ──────────── STARTUP READINESS FLAG ────────────
+// Prevents Socket.IO auth and routes from hitting uninitialized DB
+let isReady = false;
 
 const app = express();
 const server = http.createServer(app);
@@ -34,7 +39,6 @@ app.use(compression());
 app.use(cors({ origin: allowedOrigins }));
 app.use(express.json());
 
-const path = require('path');
 const authMiddleware = require('./middleware/authMiddleware');
 
 // Provide io instance to routers
@@ -54,6 +58,11 @@ app.use('/api/monitoring', require('./routes/monitoring.routes'));
 
 // JWT authentication middleware for Socket.IO
 io.use((socket, next) => {
+    // Guard: reject connections if DB is not yet initialized
+    if (!isReady) {
+        console.warn('[SocketAuth] ⚠️  Rejected connection — server not ready yet');
+        return next(new Error('Server starting up, please retry'));
+    }
     const token = socket.handshake.auth?.token;
     if (!token) return next(new Error('Unauthorized'));
     try {
@@ -107,22 +116,47 @@ app.use((req, res) => {
     res.status(404).json({ error: 'Route not found' });
 });
 
-// Global error handler
+// Global Express error handler (4 args required for Express to recognize it)
 app.use((err, req, res, next) => {
-    console.error('[GlobalError]', err.message);
-    res.status(500).json({ error: 'Internal server error' });
+    console.error('[GlobalError]', err.stack || err.message);
+    if (!res.headersSent) {
+        res.status(500).json({ error: 'Internal server error' });
+    }
 });
 
-// Handle unhandled promise rejections (prevent crash)
-process.on('unhandledRejection', (reason) => {
-    console.error('[UnhandledRejection]', reason);
+// ──────────── CRASH LOG UTILITY ────────────
+const CRASH_LOG_PATH = path.join(__dirname, 'crash.log');
+
+function writeCrashLog(type, err) {
+    try {
+        const timestamp = new Date().toISOString();
+        const entry = `\n[${timestamp}] ${type}\n${err?.stack || err}\n${'─'.repeat(60)}\n`;
+        fs.appendFileSync(CRASH_LOG_PATH, entry);
+    } catch (_) { /* best-effort — don't crash while logging a crash */ }
+}
+
+// ──────────── PROCESS-LEVEL ERROR HANDLERS (P1-8 Audit Fix) ────────────
+
+// Handle unhandled promise rejections — log but DON'T crash
+process.on('unhandledRejection', (reason, promise) => {
+    console.error('\n[UnhandledRejection] ⚠️  Promise rejection not caught:');
+    console.error(reason?.stack || reason);
+    writeCrashLog('UnhandledRejection', reason);
+    // Do NOT exit — the server can usually recover from rejected promises
 });
 
-process.on('uncaughtException', (err) => {
-    console.error('\n[UncaughtException] 💥 FATAL CRASH:');
+// Track sequential crashes to prevent infinite restart loops
+let uncaughtCount = 0;
+let lastUncaughtTime = 0;
+
+process.on('uncaughtException', (err, origin) => {
+    const now = Date.now();
+    console.error('\n[UncaughtException] 💥 FATAL ERROR:');
+    console.error('  Origin:', origin);
     console.error(err.stack || err);
-    
-    // Save DB to prevent data loss — use a try/catch to avoid secondary crash
+    writeCrashLog(`UncaughtException (origin: ${origin})`, err);
+
+    // Emergency DB save — use try/catch to avoid secondary crash
     try {
         const { saveDBNow } = require('./db');
         if (typeof saveDBNow === 'function') {
@@ -133,11 +167,70 @@ process.on('uncaughtException', (err) => {
     } catch (saveErr) {
         console.error('[UncaughtException] ❌ Emergency save failed:', saveErr.message);
     }
-    
-    // Always exit on uncaughtException — the process state is now undefined
-    console.error('[UncaughtException] 👋 Exiting process with code 1\n');
-    process.exit(1);
+
+    // Track rapid sequential crashes (3 within 30s = bail out)
+    if (now - lastUncaughtTime < 30000) {
+        uncaughtCount++;
+    } else {
+        uncaughtCount = 1;
+    }
+    lastUncaughtTime = now;
+
+    if (uncaughtCount >= 3) {
+        console.error('[UncaughtException] 🛑 3 crashes in 30s — process state is unrecoverable. Shutting down.');
+        gracefulShutdown('UNCAUGHT_EXCEPTION_FLOOD');
+        return;
+    }
+
+    // For a single uncaught exception, log it but try to keep running.
+    // If it's a known-fatal type (e.g., out-of-memory, cannot allocate), exit.
+    const fatalPatterns = ['ENOMEM', 'ERR_IPC_CHANNEL_CLOSED', 'ERR_WORKER_OUT_OF_MEMORY'];
+    const isTrulyFatal = fatalPatterns.some(p => (err.code || err.message || '').includes(p));
+
+    if (isTrulyFatal) {
+        console.error('[UncaughtException] 🛑 Fatal system error — shutting down gracefully.');
+        gracefulShutdown('FATAL_UNCAUGHT_EXCEPTION');
+    } else {
+        console.error('[UncaughtException] ⚠️  Non-fatal — server will attempt to continue running.\n');
+    }
 });
+
+// ──────────── GRACEFUL SHUTDOWN ────────────
+let isShuttingDown = false;
+
+function gracefulShutdown(reason = 'UNKNOWN') {
+    if (isShuttingDown) return;
+    isShuttingDown = true;
+    console.log(`\n[Shutdown] 🔄 Graceful shutdown initiated (reason: ${reason})`);
+
+    // 1. Stop accepting new connections
+    server.close(() => {
+        console.log('[Shutdown] ✅ HTTP server closed — no more connections.');
+    });
+
+    // 2. Close all Socket.IO connections
+    try {
+        io.disconnectSockets(true);
+        console.log('[Shutdown] ✅ Socket.IO sockets disconnected.');
+    } catch (_) {}
+
+    // 3. Emergency DB save
+    try {
+        const { saveDBNow } = require('./db');
+        if (typeof saveDBNow === 'function') {
+            saveDBNow();
+            console.log('[Shutdown] 💾 Final DB save completed.');
+        }
+    } catch (saveErr) {
+        console.error('[Shutdown] ❌ DB save failed:', saveErr.message);
+    }
+
+    // 4. Allow 5 seconds for drain, then force exit
+    setTimeout(() => {
+        console.error('[Shutdown] ⏰ Drain timeout reached — forcing exit.');
+        process.exit(1);
+    }, 5000).unref();
+}
 
 // ──────────── START ────────────
 
@@ -145,10 +238,22 @@ const PORT = process.env.PORT || 3001;
 
 async function start() {
     await initDB();
-    server.listen(PORT, async () => {
+    isReady = true; // DB initialized — allow Socket.IO auth
+    console.log('[Startup] ✅ Database initialized. Server is ready.');
+
+    server.listen(PORT, () => {
         console.log(`\n🚀 WA Dashboard server running on http://localhost:${PORT}\n`);
-        await restoreAllSessions(io);
+        
+        // Restore WhatsApp sessions in background — errors should NOT crash the server
+        restoreAllSessions(io).catch((err) => {
+            console.error('[Startup] ❌ restoreAllSessions failed (non-fatal):', err.message);
+            writeCrashLog('restoreAllSessions', err);
+        });
     });
 }
 
-start().catch(console.error);
+start().catch((err) => {
+    console.error('[Startup] 💥 FATAL: Server failed to start:', err.stack || err);
+    writeCrashLog('StartupFailure', err);
+    process.exit(1);
+});

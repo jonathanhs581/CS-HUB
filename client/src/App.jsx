@@ -396,32 +396,42 @@ export default function App() {
     const handleContactAssigned = useCallback((data) => {
         const { sessionId, jid, assignedTo, fullContact } = data;
         setContacts(prev => {
-            // If transferred AWAY from me: Remove instantly
-            if (assignedTo.id !== user?.id) {
-                if (selectedContact?.jid === jid && selectedSession?.id === sessionId) {
-                    setSelectedContact(null);
+            // ─── Agent-specific logic ───
+            if (isAgent) {
+                // Transferred AWAY from this agent: Remove from their list
+                if (assignedTo.id !== user?.id) {
+                    if (selectedContact?.jid === jid && selectedSession?.id === sessionId) {
+                        setSelectedContact(null);
+                    }
+                    return prev.filter(c => !(c.session_id === sessionId && c.jid === jid));
                 }
-                return prev.filter(c => !(c.session_id === sessionId && c.jid === jid));
+                // Transferred TO this agent: Add/update at top of list
+                if (assignedTo.id === user?.id && fullContact) {
+                    const isCurrentlyOpen = selectedContact?.jid === jid && selectedSession?.id === sessionId;
+                    const forcedUnreadCount = isCurrentlyOpen ? 0 : Math.max(1, parseInt(fullContact.unread_count) || 1);
+                    const contactToPush = { ...fullContact, unread_count: forcedUnreadCount };
+                    const filtered = prev.filter(c => !(c.session_id === sessionId && c.jid === jid));
+                    return [contactToPush, ...filtered];
+                }
+                return prev;
             }
-            // If transferred TO me: Instantly unshift to the top of the list
-            if (assignedTo.id === user?.id && fullContact) {
-                // Check if the receiver currently has this exact chat open
-                const isCurrentlyOpen = selectedContact?.jid === jid && selectedSession?.id === sessionId;
-                
-                // Force the unread count to be an integer, minimum 1, unless they are currently looking at it
-                const forcedUnreadCount = isCurrentlyOpen ? 0 : Math.max(1, parseInt(fullContact.unread_count) || 1);
-                
-                const contactToPush = { 
-                    ...fullContact, 
-                    unread_count: forcedUnreadCount 
-                };
-                
-                const filtered = prev.filter(c => !(c.session_id === sessionId && c.jid === jid));
-                return [contactToPush, ...filtered];
+
+            // ─── Super Admin / Supervisor: Update in-place, NEVER remove ───
+            const existing = prev.find(c => c.session_id === sessionId && c.jid === jid);
+            if (existing) {
+                // Update the assigned_to field in-place
+                return prev.map(c =>
+                    c.session_id === sessionId && c.jid === jid
+                        ? { ...c, assigned_to: assignedTo?.id || null, ...(fullContact || {}) }
+                        : c
+                );
+            } else if (fullContact) {
+                // Contact not in list yet (rare) — add it
+                return [{ ...fullContact, assigned_to: assignedTo?.id || null }, ...prev];
             }
             return prev;
         });
-    }, [user?.id, selectedContact, selectedSession?.id]);
+    }, [user?.id, isAgent, selectedContact, selectedSession?.id]);
 
     const { sendMessage } = useSocket({
         token,

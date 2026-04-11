@@ -19,7 +19,8 @@ function formatTimestamp(ts) {
 function isValidChatJid(jid) {
     if (!jid) return false;
     if (jid === 'status@broadcast') return false;
-    if (jid.endsWith('@lid')) return false;
+    // @lid = Linked ID (Baileys 6.x) — valid 1:1 chat format
+    if (jid.endsWith('@lid')) return true;
     if (jid.endsWith('@broadcast') && jid !== 'status@broadcast') return false;
     if (jid.endsWith('@s.whatsapp.net')) {
         const localPart = jid.split('@')[0];
