@@ -41,6 +41,10 @@ router.get('/overview', (req, res) => {
         const chatsTodayRow = dbGet("SELECT COUNT(id) as count FROM messages WHERE timestamp >= ?", [tsToday]);
         const total_chats_today = chatsTodayRow ? chatsTodayRow.count : 0;
 
+        // closed tickets today
+        const closedTodayRow = dbGet("SELECT COUNT(id) as count FROM audit_logs WHERE action = 'ticket_closed' AND created_at >= ?", [tsToday]);
+        const closed_tickets_today = closedTodayRow ? closedTodayRow.count : 0;
+
         // total unread
         const unreadRow = dbGet(`SELECT SUM(unread_count) as sum FROM contacts WHERE unread_count > 0 ${rc}`, rcParams);
         const total_unread = unreadRow && unreadRow.sum ? unreadRow.sum : 0;
@@ -63,7 +67,7 @@ router.get('/overview', (req, res) => {
 
         res.json({
             total_agents, online_agents, busy_agents, offline_agents,
-            total_chats_today, total_unread, unassigned_chats, urgent_chats,
+            total_chats_today, closed_tickets_today, total_unread, unassigned_chats, urgent_chats,
             sessions
         });
     } catch (error) {
@@ -77,12 +81,20 @@ router.get('/agents', (req, res) => {
     try {
         const agents = dbAll("SELECT id, name, status FROM users WHERE role = 'agent'");
 
-        // Get ticket counts for all agents in one query
+        // Get ticket counts for all agents in one query (Current active load)
         const ticketCounts = dbAll(`
             SELECT assigned_to as agent_id, COUNT(*) as count, SUM(unread_count) as unread
             FROM contacts
-            WHERE assigned_to IS NOT NULL
+            WHERE assigned_to IS NOT NULL AND ticket_status = 'open'
             GROUP BY assigned_to
+        `);
+
+        // Get total closed tickets per agent from audit logs
+        const closedCounts = dbAll(`
+            SELECT user_id as agent_id, COUNT(*) as closed_count
+            FROM audit_logs
+            WHERE action = 'ticket_closed'
+            GROUP BY user_id
         `);
 
         // Get last activity for all agents in one query
@@ -97,6 +109,9 @@ router.get('/agents', (req, res) => {
             const countRow = ticketCounts.find(tc => tc.agent_id === a.id);
             a.ticket_count = countRow ? countRow.count : 0;
             a.unread_count = countRow ? countRow.unread : 0;
+
+            const closedRow = closedCounts.find(cc => cc.agent_id === a.id);
+            a.closed_count = closedRow ? closedRow.closed_count : 0;
 
             const activityRow = lastActivities.find(la => la.user_id === a.id);
             a.last_active_at = activityRow ? activityRow.last_active : null;

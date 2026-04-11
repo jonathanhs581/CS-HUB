@@ -5,6 +5,7 @@ const authMiddleware = require('../middleware/authMiddleware');
 const { requireRole } = require('../middleware/roleMiddleware');
 const { logAudit } = require('../utils/auditLogger');
 const { createSession, deleteSession, restoreSession, newQRSession } = require('../sessionManager');
+const { assignPendingContactsToAgent } = require('../utils/autoAssign');
 
 router.get('/', authMiddleware, (req, res) => {
     const sessions = dbAll('SELECT * FROM sessions ORDER BY created_at ASC');
@@ -18,26 +19,40 @@ router.get('/assigned', authMiddleware, (req, res) => {
     const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 50));
     const offset = (page - 1) * limit;
 
-    let whereClause = '';
+    // Status filter: 'open' (default), 'closed', or 'all' — enables Reopen feature
+    const statusParam = (req.query.status || 'open').toLowerCase();
+
+    // Ghost Ticket Fix: only exclude empty messages for 'open' status
+    const nonEmptyFilter = "c.last_message IS NOT NULL AND c.last_message != ''";
+    let statusFilter = '';
+    let conditions = [];
+
+    if (statusParam === 'open') {
+        conditions.push("c.ticket_status = 'open'");
+        conditions.push(nonEmptyFilter);
+    } else if (statusParam === 'closed') {
+        conditions.push("c.ticket_status = 'closed'"); // Do not apply nonEmptyFilter to closed tickets
+    } else {
+        conditions.push("1=1");
+    }
+
     let params = [];
 
     if (role === 'agent') {
-        if (sessionId) {
-            whereClause = 'WHERE c.assigned_to = ? AND c.session_id = ?';
-            params = [userId, sessionId];
-        } else {
-            whereClause = 'WHERE c.assigned_to = ?';
-            params = [userId];
+        conditions.push('c.assigned_to = ?');
+        params.push(userId);
+        if (sessionId && sessionId !== 'all') {
+            conditions.push('c.session_id = ?');
+            params.push(sessionId);
         }
     } else {
-        if (sessionId) {
-            whereClause = 'WHERE c.session_id = ?';
-            params = [sessionId];
-        } else {
-            whereClause = '';
-            params = [];
+        if (sessionId && sessionId !== 'all') {
+            conditions.push('c.session_id = ?');
+            params.push(sessionId);
         }
     }
+
+    const whereClause = 'WHERE ' + conditions.join(' AND ');
 
     const countRow = dbGet(
         `SELECT COUNT(*) as total FROM contacts c
@@ -276,7 +291,8 @@ router.patch('/:sessionId/contacts/:jid/assign', authMiddleware, requireRole('su
         if (!assignedUser) return res.status(404).json({ error: 'User not found' });
     }
 
-    dbRun('UPDATE contacts SET assigned_to = ? WHERE session_id = ? AND jid = ?', [userId || null, sessionId, jid]);
+    const nowTs = userId ? Math.floor(Date.now() / 1000) : null;
+    dbRun('UPDATE contacts SET assigned_to = ?, assigned_at = ?, ticket_status = ? WHERE session_id = ? AND jid = ?', [userId || null, nowTs, 'open', sessionId, jid]);
     saveDB();
 
     const updated = dbGet('SELECT * FROM contacts WHERE session_id = ? AND jid = ?', [sessionId, jid]);
@@ -299,11 +315,16 @@ router.post('/:sessionId/contacts/:jid/transfer', authMiddleware, (req, res) => 
         const { sessionId, jid } = req.params;
         const { userId: newUserId } = req.body;
 
-        const assignedUser = dbGet('SELECT id, name FROM users WHERE id = ?', [newUserId]);
+        const assignedUser = dbGet('SELECT id, name, status FROM users WHERE id = ?', [newUserId]);
         if (!assignedUser) return res.status(404).json({ error: 'Agen tujuan tidak ditemukan' });
 
-        // Update contacts (No last_message overwrite)
-        dbRun('UPDATE contacts SET assigned_to = ?, unread_count = unread_count + 1 WHERE session_id = ? AND jid = ?', [newUserId, sessionId, jid]);
+        if (assignedUser.status !== 'online') {
+            return res.status(400).json({ error: 'AGENT_OFFLINE', message: 'Target agent is currently inactive.' });
+        }
+
+        // Update contacts (No last_message overwrite) — Reset assigned_at for SLA restart
+        const transferTs = Math.floor(Date.now() / 1000);
+        dbRun('UPDATE contacts SET assigned_to = ?, assigned_at = ?, unread_count = unread_count + 1 WHERE session_id = ? AND jid = ?', [newUserId, transferTs, sessionId, jid]);
 
         // Insert System Message
         const timestamp = Math.floor(Date.now() / 1000);
@@ -483,6 +504,110 @@ router.patch('/:sessionId/contacts/:jid/tag', authMiddleware, requireRole('super
 
         res.json({ success: true });
     } catch (err) {
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// ──────────── CLOSE TICKET ────────────
+router.post('/:sessionId/contacts/:jid/close', authMiddleware, (req, res) => {
+    try {
+        const { sessionId, jid } = req.params;
+        const decodedJid = decodeURIComponent(jid);
+        const contact = dbGet('SELECT * FROM contacts WHERE session_id = ? AND jid = ?', [sessionId, decodedJid]);
+        if (!contact) return res.status(404).json({ error: 'Contact not found' });
+
+        // BAC: Agent can only close their own ticket, Super Admin can close any
+        if (req.user.role === 'agent' && contact.assigned_to !== req.user.userId) {
+            return res.status(403).json({ error: 'You can only close tickets assigned to you' });
+        }
+
+        if (contact.ticket_status === 'closed') {
+            return res.status(400).json({ error: 'Ticket is already closed' });
+        }
+
+        dbRun('UPDATE contacts SET ticket_status = ? WHERE session_id = ? AND jid = ?', ['closed', sessionId, decodedJid]);
+        
+        // System Message for History
+        const sysMsgId = `sys_${Date.now()}_${Math.random().toString(36).substring(2,6)}`;
+        const sysText = `🚫 Tiket ditutup oleh ${req.user.name}`;
+        const closeTs = Math.floor(Date.now() / 1000);
+        dbRun(
+            "INSERT INTO messages (session_id, remote_jid, sender, message_text, timestamp, is_from_me, message_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            [sessionId, decodedJid, 'system', sysText, closeTs, 0, sysMsgId]
+        );
+        
+        saveDBNow();
+
+        const io = req.app.get('io');
+        if (io) {
+            io.emit('ticket-closed', { sessionId, jid: decodedJid, closedBy: req.user.userId });
+            io.emit('new-message', {
+                sessionId, remoteJid: decodedJid, sender: 'system', messageText: sysText, timestamp: closeTs,
+                isFromMe: false, messageId: sysMsgId, isGroup: false
+            });
+        }
+
+        logAudit({ userId: req.user.userId, userName: req.user.name, userRole: req.user.role, action: 'ticket_closed', targetType: 'contact', targetId: decodedJid, targetLabel: contact.name, ipAddress: req.ip || req.headers['x-forwarded-for'] });
+
+        // Auto-Assign Loop: fill the freed slot with a pending ticket
+        if (contact.assigned_to) {
+            assignPendingContactsToAgent(contact.assigned_to, io);
+        }
+
+        res.json({ success: true, message: 'Ticket closed' });
+    } catch (err) {
+        console.error('Close ticket error:', err);
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// ──────────── REOPEN TICKET ────────────
+router.post('/:sessionId/contacts/:jid/reopen', authMiddleware, (req, res) => {
+    try {
+        const { sessionId, jid } = req.params;
+        const decodedJid = decodeURIComponent(jid);
+        const contact = dbGet('SELECT * FROM contacts WHERE session_id = ? AND jid = ?', [sessionId, decodedJid]);
+        if (!contact) return res.status(404).json({ error: 'Contact not found' });
+
+        // BAC: Agent can only reopen their own ticket, Super Admin can reopen any
+        if (req.user.role === 'agent' && contact.assigned_to !== req.user.userId) {
+            return res.status(403).json({ error: 'You can only reopen tickets assigned to you' });
+        }
+
+        if (contact.ticket_status === 'open') {
+            return res.status(400).json({ error: 'Ticket is already open' });
+        }
+
+        const reopenTs = Math.floor(Date.now() / 1000);
+        dbRun('UPDATE contacts SET ticket_status = ?, assigned_at = ? WHERE session_id = ? AND jid = ?', ['open', reopenTs, sessionId, decodedJid]);
+
+        // System Message for History
+        const sysMsgId = `sys_${Date.now()}_${Math.random().toString(36).substring(2,6)}`;
+        const sysText = `🔄 Tiket dibuka kembali secara manual oleh ${req.user.name}`;
+        dbRun(
+            "INSERT INTO messages (session_id, remote_jid, sender, message_text, timestamp, is_from_me, message_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            [sessionId, decodedJid, 'system', sysText, reopenTs, 0, sysMsgId]
+        );
+
+        saveDBNow();
+
+        // Fetch updated contact for frontend
+        const updated = dbGet('SELECT * FROM contacts WHERE session_id = ? AND jid = ?', [sessionId, decodedJid]);
+
+        const io = req.app.get('io');
+        if (io) {
+            io.emit('ticket-reopened', { sessionId, jid: decodedJid, reopenedBy: req.user.userId, contact: updated });
+            io.emit('new-message', {
+                sessionId, remoteJid: decodedJid, sender: 'system', messageText: sysText, timestamp: reopenTs,
+                isFromMe: false, messageId: sysMsgId, isGroup: false
+            });
+        }
+
+        logAudit({ userId: req.user.userId, userName: req.user.name, userRole: req.user.role, action: 'ticket_reopened', targetType: 'contact', targetId: decodedJid, targetLabel: contact.name, ipAddress: req.ip || req.headers['x-forwarded-for'] });
+
+        res.json({ success: true, message: 'Ticket reopened', contact: updated });
+    } catch (err) {
+        console.error('Reopen ticket error:', err);
         res.status(500).json({ error: err.message });
     }
 });

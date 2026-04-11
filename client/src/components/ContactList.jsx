@@ -53,7 +53,7 @@ const TAG_CONFIG = {
 };
 const TAG_FILTERS = ['all', 'urgent', 'billing', 'teknis', 'komplain', 'refund', 'umum'];
 
-export default function ContactList({ contacts, selectedContact, onSelectContact, sessionName, usersMap }) {
+export default function ContactList({ contacts, selectedContact, onSelectContact, sessionName, usersMap, ticketStatusFilter, onTicketStatusFilterChange }) {
     const [search, setSearch] = useState('');
     const [tagFilter, setTagFilter] = useState('all');
     const { isAgent } = useRole();
@@ -162,6 +162,28 @@ export default function ContactList({ contacts, selectedContact, onSelectContact
                     })}
                 </div>
                 <style>{`.hide-scroll::-webkit-scrollbar { display: none; }`}</style>
+
+                {/* Ticket Status Filter: Open / Closed */}
+                <div style={{ display: 'flex', gap: 0, marginTop: 10, borderRadius: 8, overflow: 'hidden', border: '1px solid var(--border-color)' }}>
+                    {['open', 'closed'].map(st => (
+                        <button
+                            key={st}
+                            onClick={() => onTicketStatusFilterChange?.(st)}
+                            style={{
+                                flex: 1, padding: '5px 0', fontSize: 11, fontWeight: 600,
+                                border: 'none', cursor: 'pointer', transition: 'all 0.2s',
+                                background: ticketStatusFilter === st
+                                    ? (st === 'open' ? 'rgba(0,168,132,0.2)' : 'rgba(239,68,68,0.15)')
+                                    : 'transparent',
+                                color: ticketStatusFilter === st
+                                    ? (st === 'open' ? 'var(--accent-green)' : '#ef4444')
+                                    : 'var(--text-secondary)',
+                            }}
+                        >
+                            {st === 'open' ? '🟢 Open' : '🔴 Closed'}
+                        </button>
+                    ))}
+                </div>
             </div>
 
             {/* Contact list */}
@@ -293,6 +315,15 @@ export default function ContactList({ contacts, selectedContact, onSelectContact
                                                 color: '#fbbf24', letterSpacing: 0.3,
                                             }} title="Menunggu auto-assign">
                                                 UNASSIGNED
+                                            </span>
+                                        )}
+                                        {contact.ticket_status === 'closed' && (
+                                            <span style={{
+                                                fontSize: 9, fontWeight: 700, padding: '2px 5px',
+                                                borderRadius: 4, background: 'rgba(239,68,68,0.15)',
+                                                color: '#ef4444', letterSpacing: 0.3,
+                                            }}>
+                                                CLOSED
                                             </span>
                                         )}
                                     </div>

@@ -85,6 +85,10 @@ async function initDB() {
   // Migration: add priority column to contacts
   try { db.run(`ALTER TABLE contacts ADD COLUMN priority TEXT DEFAULT 'normal'`); } catch (_) { }
 
+  // Migration: add SLA & ticket management columns
+  try { db.run(`ALTER TABLE contacts ADD COLUMN assigned_at INTEGER DEFAULT NULL`); } catch (_) { }
+  try { db.run(`ALTER TABLE contacts ADD COLUMN ticket_status TEXT DEFAULT 'open'`); } catch (_) { }
+
   // Migration: add media columns to messages
   try { db.run(`ALTER TABLE messages ADD COLUMN media_url TEXT DEFAULT NULL`); } catch (_) { }
   try { db.run(`ALTER TABLE messages ADD COLUMN media_type TEXT DEFAULT NULL`); } catch (_) { }
@@ -168,6 +172,8 @@ async function initDB() {
   const seedTimestamp = Math.floor(Date.now() / 1000);
   dbRun('INSERT OR IGNORE INTO system_settings (key, value, updated_by, updated_at) VALUES (?, ?, ?, ?)', ['max_tickets_per_agent', '20', 'system', seedTimestamp]);
   dbRun('INSERT OR IGNORE INTO system_settings (key, value, updated_by, updated_at) VALUES (?, ?, ?, ?)', ['auto_assign_enabled', 'true', 'system', seedTimestamp]);
+  dbRun('INSERT OR IGNORE INTO system_settings (key, value, updated_by, updated_at) VALUES (?, ?, ?, ?)', ['sla_yellow_mins', '15', 'system', seedTimestamp]);
+  dbRun('INSERT OR IGNORE INTO system_settings (key, value, updated_by, updated_at) VALUES (?, ?, ?, ?)', ['sla_red_mins', '60', 'system', seedTimestamp]);
 
   // Seed default super admin on first run
   await seedDefaultAdmin();

@@ -17,6 +17,18 @@ router.get('/', authMiddleware, requireRole('super_admin'), (req, res) => {
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
+// Public SLA settings — accessible to ALL authenticated users (agents need this for the timer)
+router.get('/sla', authMiddleware, (req, res) => {
+    try {
+        const yellow = dbGet("SELECT value FROM system_settings WHERE key = 'sla_yellow_mins'");
+        const red = dbGet("SELECT value FROM system_settings WHERE key = 'sla_red_mins'");
+        res.json({
+            sla_yellow_mins: parseInt(yellow?.value || '15'),
+            sla_red_mins: parseInt(red?.value || '60'),
+        });
+    } catch (err) { res.status(500).json({ error: err.message }); }
+});
+
 router.patch('/', authMiddleware, requireRole('super_admin'), (req, res) => {
     try {
         const { max_tickets_per_agent, auto_assign_enabled } = req.body;
@@ -28,6 +40,18 @@ router.patch('/', authMiddleware, requireRole('super_admin'), (req, res) => {
         }
         if (auto_assign_enabled !== undefined) {
             dbRun('UPDATE system_settings SET value=?, updated_by=?, updated_at=? WHERE key=?', [auto_assign_enabled ? 'true' : 'false', req.user.userId, now, 'auto_assign_enabled']);
+        }
+        // SLA configuration
+        const { sla_yellow_mins, sla_red_mins } = req.body;
+        if (sla_yellow_mins !== undefined) {
+            const v = parseInt(sla_yellow_mins);
+            if (isNaN(v) || v < 1 || v > 1440) return res.status(400).json({ error: 'sla_yellow_mins must be 1-1440' });
+            dbRun('UPDATE system_settings SET value=?, updated_by=?, updated_at=? WHERE key=?', [String(v), req.user.userId, now, 'sla_yellow_mins']);
+        }
+        if (sla_red_mins !== undefined) {
+            const v = parseInt(sla_red_mins);
+            if (isNaN(v) || v < 1 || v > 1440) return res.status(400).json({ error: 'sla_red_mins must be 1-1440' });
+            dbRun('UPDATE system_settings SET value=?, updated_by=?, updated_at=? WHERE key=?', [String(v), req.user.userId, now, 'sla_red_mins']);
         }
         saveDB();
         const rows = dbAll('SELECT key, value FROM system_settings');

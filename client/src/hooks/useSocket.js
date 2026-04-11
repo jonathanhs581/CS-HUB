@@ -17,6 +17,8 @@ export default function useSocket({
     onContactAssigned,
     onContactTagged,
     onUserStatusUpdate,
+    onTicketClosed,
+    onTicketReopened,
 }) {
     const socketRef = useRef(null);
 
@@ -35,6 +37,8 @@ export default function useSocket({
         onContactAssigned,
         onContactTagged,
         onUserStatusUpdate,
+        onTicketClosed,
+        onTicketReopened,
     };
 
     useEffect(() => {
@@ -69,6 +73,8 @@ export default function useSocket({
         socket.on('contact-assigned', (data) => callbackRefs.current.onContactAssigned?.(data));
         socket.on('contact-tagged', (data) => callbackRefs.current.onContactTagged?.(data));
         socket.on('user-status-update', (data) => callbackRefs.current.onUserStatusUpdate?.(data));
+        socket.on('ticket-closed', (data) => callbackRefs.current.onTicketClosed?.(data));
+        socket.on('ticket-reopened', (data) => callbackRefs.current.onTicketReopened?.(data));
 
         return () => {
             socket.disconnect();

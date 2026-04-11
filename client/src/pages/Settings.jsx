@@ -37,6 +37,12 @@ export default function Settings() {
     const [isSaving, setIsSaving] = useState(false);
     const [savedMsg, setSavedMsg] = useState('');
 
+    // SLA settings
+    const [slaYellow, setSlaYellow] = useState('15');
+    const [slaRed, setSlaRed] = useState('60');
+    const [isSavingSla, setIsSavingSla] = useState(false);
+    const [slaSavedMsg, setSlaSavedMsg] = useState('');
+
     const [workload, setWorkload] = useState({ agents: [], unassigned_count: 0 });
     const [lastUpdated, setLastUpdated] = useState(Date.now());
     const [secondsAgo, setSecondsAgo] = useState(0);
@@ -50,6 +56,8 @@ export default function Settings() {
                 const data = await res.json();
                 setSettings(data);
                 setMaxInput(String(data.max_tickets_per_agent ?? 20));
+                if (data.sla_yellow_mins !== undefined) setSlaYellow(String(data.sla_yellow_mins));
+                if (data.sla_red_mins !== undefined) setSlaRed(String(data.sla_red_mins));
             }
         } catch (_) { }
     }, [token]);
@@ -183,6 +191,120 @@ export default function Settings() {
                                 {isSaving ? 'Menyimpan...' : 'Simpan'}
                             </button>
                             {savedMsg && <span style={{ color: '#00A884', fontWeight: 600, fontSize: 14 }}>{savedMsg}</span>}
+                        </div>
+                    </div>
+                </div>
+
+                {/* SLA Configuration Card */}
+                <div style={{ background: 'var(--bg-secondary)', borderRadius: 14, border: '1px solid var(--border-color)', padding: '24px 28px' }}>
+                    <h2 style={{ fontSize: 16, fontWeight: 700, color: 'var(--text-primary)', marginBottom: 6 }}>⏱️ SLA Timer Settings</h2>
+                    <p style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 20 }}>
+                        Konfigurasi batas waktu SLA. Timer akan berubah warna di header chat agent.
+                    </p>
+
+                    <div style={{ display: 'flex', gap: 24, flexWrap: 'wrap', marginBottom: 20 }}>
+                        {/* Yellow threshold */}
+                        <div style={{ flex: '1 1 200px' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+                                <span style={{ width: 10, height: 10, borderRadius: '50%', background: '#eab308' }} />
+                                <label style={{ fontWeight: 600, color: 'var(--text-primary)', fontSize: 14 }}>Warning (Kuning)</label>
+                            </div>
+                            <p style={{ fontSize: 11, color: 'var(--text-secondary)', marginBottom: 8 }}>
+                                Timer berubah kuning setelah menit ini
+                            </p>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                <input
+                                    type="number" min={1} max={1440}
+                                    value={slaYellow}
+                                    onChange={e => setSlaYellow(e.target.value)}
+                                    style={{
+                                        width: 80, padding: '8px 12px', borderRadius: 8, fontSize: 15, fontWeight: 600,
+                                        background: 'var(--bg-chat)', border: '1px solid var(--border-color)',
+                                        color: '#eab308', outline: 'none', textAlign: 'center',
+                                    }}
+                                />
+                                <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>menit</span>
+                            </div>
+                        </div>
+
+                        {/* Red threshold */}
+                        <div style={{ flex: '1 1 200px' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+                                <span style={{ width: 10, height: 10, borderRadius: '50%', background: '#ef4444' }} />
+                                <label style={{ fontWeight: 600, color: 'var(--text-primary)', fontSize: 14 }}>Breached (Merah)</label>
+                            </div>
+                            <p style={{ fontSize: 11, color: 'var(--text-secondary)', marginBottom: 8 }}>
+                                Timer berubah merah setelah menit ini
+                            </p>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                <input
+                                    type="number" min={1} max={1440}
+                                    value={slaRed}
+                                    onChange={e => setSlaRed(e.target.value)}
+                                    style={{
+                                        width: 80, padding: '8px 12px', borderRadius: 8, fontSize: 15, fontWeight: 600,
+                                        background: 'var(--bg-chat)', border: '1px solid var(--border-color)',
+                                        color: '#ef4444', outline: 'none', textAlign: 'center',
+                                    }}
+                                />
+                                <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>menit</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                        <button
+                            onClick={async () => {
+                                const y = parseInt(slaYellow);
+                                const r = parseInt(slaRed);
+                                if (isNaN(y) || y < 1 || isNaN(r) || r < 1) return;
+                                if (y >= r) { alert('Warning harus lebih kecil dari Breached'); return; }
+                                setIsSavingSla(true);
+                                try {
+                                    const res = await fetch(`${API}/settings`, {
+                                        method: 'PATCH',
+                                        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                                        body: JSON.stringify({ sla_yellow_mins: y, sla_red_mins: r }),
+                                    });
+                                    if (res.ok) {
+                                        const data = await res.json();
+                                        setSettings(data);
+                                        setSlaSavedMsg('✅ SLA Disimpan!');
+                                        setTimeout(() => setSlaSavedMsg(''), 2500);
+                                    }
+                                } finally { setIsSavingSla(false); }
+                            }}
+                            disabled={isSavingSla}
+                            style={{
+                                padding: '9px 20px', borderRadius: 8, background: 'var(--accent-green)', border: 'none',
+                                color: '#fff', fontWeight: 600, fontSize: 14, cursor: isSavingSla ? 'wait' : 'pointer',
+                                opacity: isSavingSla ? 0.7 : 1, transition: 'opacity 0.2s',
+                            }}
+                        >
+                            {isSavingSla ? 'Menyimpan...' : 'Simpan SLA'}
+                        </button>
+                        {slaSavedMsg && <span style={{ color: '#00A884', fontWeight: 600, fontSize: 14 }}>{slaSavedMsg}</span>}
+                    </div>
+
+                    {/* SLA Preview */}
+                    <div style={{ marginTop: 16, padding: '12px 16px', background: 'var(--bg-contact-hover)', borderRadius: 10, border: '1px solid var(--border-color)' }}>
+                        <p style={{ fontSize: 12, color: 'var(--text-secondary)', marginBottom: 8, fontWeight: 600 }}>Preview Timer:</p>
+                        <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#22c55e' }} />
+                                <span style={{ fontSize: 12, color: '#22c55e', fontWeight: 600 }}>ON TIME</span>
+                                <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>0 – {slaYellow} menit</span>
+                            </div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#eab308' }} />
+                                <span style={{ fontSize: 12, color: '#eab308', fontWeight: 600 }}>WARNING</span>
+                                <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{slaYellow} – {slaRed} menit</span>
+                            </div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#ef4444' }} />
+                                <span style={{ fontSize: 12, color: '#ef4444', fontWeight: 600 }}>BREACHED</span>
+                                <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{slaRed}+ menit</span>
+                            </div>
                         </div>
                     </div>
                 </div>

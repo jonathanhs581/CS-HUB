@@ -49,7 +49,7 @@ function getSenderColor(name) {
     return SENDER_COLORS[Math.abs(hash) % SENDER_COLORS.length];
 }
 
-export default function ChatWindow({ messages, contact, onSendMessage, onBack, usersMap, cannedResponses = [], selectedSessionId, onTransferred, setSelectedContact }) {
+export default function ChatWindow({ messages, contact, onSendMessage, onBack, usersMap, cannedResponses = [], selectedSessionId, onTransferred, setSelectedContact, slaSettings, onTicketClosed, onTicketReopened, showToast }) {
     const { token, user } = useAuth();
     const { canDo, isSuperAdmin } = useRole();
     const [text, setText] = useState('');
@@ -102,8 +102,42 @@ export default function ChatWindow({ messages, contact, onSendMessage, onBack, u
     // Transfer state
     const [showTransferModal, setShowTransferModal] = useState(false);
     const [transferAgentList, setTransferAgentList] = useState([]);
+    const [isClosing, setIsClosing] = useState(false);
+    const [isReopening, setIsReopening] = useState(false);
+
+    // SLA Timer state
+    const [slaElapsed, setSlaElapsed] = useState(0);
+    const isClosed = contact?.ticket_status === 'closed';
+
+    // SLA Timer effect — ticks every second
+    useEffect(() => {
+        if (!contact?.assigned_at || isClosed) {
+            setSlaElapsed(0);
+            return;
+        }
+        const calc = () => Math.max(0, Math.floor(Date.now() / 1000) - contact.assigned_at);
+        setSlaElapsed(calc());
+        const interval = setInterval(() => setSlaElapsed(calc()), 1000);
+        return () => clearInterval(interval);
+    }, [contact?.assigned_at, contact?.jid, isClosed]);
+
+    // SLA color logic
+    const yellowSecs = (slaSettings?.sla_yellow_mins || 15) * 60;
+    const redSecs = (slaSettings?.sla_red_mins || 60) * 60;
+    let slaColor = '#22c55e'; // green
+    let slaBg = 'rgba(34,197,94,0.15)';
+    let slaLabel = 'ON TIME';
+    if (slaElapsed >= redSecs) {
+        slaColor = '#ef4444'; slaBg = 'rgba(239,68,68,0.15)'; slaLabel = 'BREACHED';
+    } else if (slaElapsed >= yellowSecs) {
+        slaColor = '#eab308'; slaBg = 'rgba(234,179,8,0.15)'; slaLabel = 'WARNING';
+    }
+    const slaMinutes = Math.floor(slaElapsed / 60);
+    const slaSeconds = slaElapsed % 60;
+    const slaDisplay = `${String(slaMinutes).padStart(2, '0')}:${String(slaSeconds).padStart(2, '0')}`;
 
     const handleOpenTransfer = async () => {
+        if (isClosed) return; // Cannot transfer closed tickets
         try {
             const res = await fetch(`${API}/users/agents`, {
                 headers: { Authorization: `Bearer ${token}` }
@@ -401,7 +435,103 @@ export default function ChatWindow({ messages, contact, onSendMessage, onBack, u
                         </p>
                     )}
                 </div>
-                {user?.role === 'agent' && (
+
+                {/* SLA Timer — only show for open assigned tickets */}
+                {contact.assigned_at && !isClosed && (
+                    <div style={{
+                        display: 'flex', alignItems: 'center', gap: 6,
+                        padding: '4px 10px', borderRadius: 8,
+                        background: slaBg, border: `1px solid ${slaColor}30`,
+                        flexShrink: 0, marginRight: 4,
+                    }}>
+                        <span style={{
+                            width: 7, height: 7, borderRadius: '50%',
+                            background: slaColor,
+                            animation: slaElapsed >= yellowSecs ? 'slaPulse 1.5s infinite' : 'none',
+                        }} />
+                        <span style={{ fontSize: 11, fontWeight: 700, color: slaColor, fontFamily: 'monospace', letterSpacing: 1 }}>
+                            {slaDisplay}
+                        </span>
+                        <span style={{ fontSize: 9, fontWeight: 600, color: slaColor, opacity: 0.8 }}>
+                            {slaLabel}
+                        </span>
+                    </div>
+                )}
+
+                {/* Closed badge */}
+                {isClosed && (
+                    <span style={{
+                        padding: '4px 10px', borderRadius: 8, fontSize: 11, fontWeight: 700,
+                        background: 'rgba(239,68,68,0.15)', color: '#ef4444',
+                        border: '1px solid rgba(239,68,68,0.3)', flexShrink: 0, marginRight: 4,
+                    }}>🔴 CLOSED</span>
+                )}
+
+                {/* Close / Reopen ticket button */}
+                {!isClosed ? (
+                    <button
+                        onClick={async () => {
+                            if (isClosing) return;
+                            setIsClosing(true);
+                            try {
+                                const res = await fetch(`${API}/sessions/${contact.session_id}/contacts/${encodeURIComponent(contact.jid)}/close`, {
+                                    method: 'POST',
+                                    headers: { Authorization: `Bearer ${token}` }
+                                });
+                                if (res.ok) {
+                                    onTicketClosed?.(contact);
+                                } else {
+                                    const err = await res.json();
+                                    alert(err.error || 'Gagal menutup tiket');
+                                }
+                            } catch (e) { console.error(e); alert('Gagal menutup tiket'); }
+                            finally { setIsClosing(false); }
+                        }}
+                        disabled={isClosing}
+                        style={{
+                            padding: '6px 12px', borderRadius: 8, fontSize: 12, fontWeight: 600,
+                            border: '1px solid rgba(0,168,132,0.4)', background: 'rgba(0,168,132,0.1)',
+                            color: 'var(--accent-green)', cursor: isClosing ? 'wait' : 'pointer',
+                            transition: 'all 0.2s', marginRight: 4, flexShrink: 0,
+                        }}
+                    >
+                        {isClosing ? '⏳' : '✅'} Selesai
+                    </button>
+                ) : (
+                    <button
+                        onClick={async () => {
+                            if (isReopening) return;
+                            setIsReopening(true);
+                            try {
+                                const res = await fetch(`${API}/sessions/${contact.session_id}/contacts/${encodeURIComponent(contact.jid)}/reopen`, {
+                                    method: 'POST',
+                                    headers: { Authorization: `Bearer ${token}` }
+                                });
+                                if (res.ok) {
+                                    const data = await res.json();
+                                    onTicketReopened?.(data.contact || contact);
+                                } else {
+                                    const err = await res.json();
+                                    alert(err.error || 'Gagal membuka tiket');
+                                }
+                            } catch (e) { console.error(e); alert('Gagal membuka tiket'); }
+                            finally { setIsReopening(false); }
+                        }}
+                        disabled={isReopening}
+                        style={{
+                            padding: '6px 12px', borderRadius: 8, fontSize: 12, fontWeight: 600,
+                            border: '1px solid rgba(59,130,246,0.4)', background: 'rgba(59,130,246,0.1)',
+                            color: '#60a5fa', cursor: isReopening ? 'wait' : 'pointer',
+                            transition: 'all 0.2s', marginRight: 4, flexShrink: 0,
+                        }}
+                    >
+                        {isReopening ? '⏳' : '🔄'} Buka Lagi
+                    </button>
+                )}
+
+                {/* SLA pulse animation */}
+                <style>{`@keyframes slaPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }`}</style>
+                {user?.role === 'agent' && !isClosed && (
                     <button
                         onClick={handleOpenTransfer}
                         style={{
@@ -825,27 +955,30 @@ export default function ChatWindow({ messages, contact, onSendMessage, onBack, u
                         value={text}
                         onChange={handleTextChange}
                         onKeyDown={handleKeyDown}
-                        placeholder="Type a message or '/' for templates..."
+                        placeholder={isClosed ? 'Tiket sudah ditutup' : "Type a message or '/' for templates..."}
                         rows={1}
+                        disabled={isClosed}
                         style={{
                             flex: 1, resize: 'none',
                             padding: '10px 16px',
                             borderRadius: 24,
-                            background: 'var(--bg-contact-hover)',
-                            border: '1px solid var(--border-color)',
-                            fontSize: 14, color: 'var(--text-primary)',
+                            background: isClosed ? 'rgba(239,68,68,0.05)' : 'var(--bg-contact-hover)',
+                            border: `1px solid ${isClosed ? 'rgba(239,68,68,0.2)' : 'var(--border-color)'}`,
+                            fontSize: 14, color: isClosed ? 'var(--text-secondary)' : 'var(--text-primary)',
                             outline: 'none',
                             minHeight: 42, maxHeight: 112,
+                            cursor: isClosed ? 'not-allowed' : 'text',
+                            opacity: isClosed ? 0.6 : 1,
                         }}
                     />
                     <button
                         onClick={handleSend}
-                        disabled={!text.trim()}
+                        disabled={!text.trim() || isClosed}
                         style={{
                             width: 40, height: 40, borderRadius: '50%',
-                            background: text.trim() ? 'var(--accent-green)' : 'var(--border-color)',
+                            background: (text.trim() && !isClosed) ? 'var(--accent-green)' : 'var(--border-color)',
                             border: 'none',
-                            cursor: text.trim() ? 'pointer' : 'not-allowed',
+                            cursor: (text.trim() && !isClosed) ? 'pointer' : 'not-allowed',
                             display: 'flex', alignItems: 'center', justifyContent: 'center',
                             flexShrink: 0,
                             transition: 'background 0.15s',

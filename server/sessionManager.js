@@ -244,7 +244,7 @@ async function createSession(sessionId, sessionName, io) {
         if (!messageText && !media_url) return;
 
         // Save/update contact — for groups, don't overwrite group name with participant name
-        const existingContact = dbGet('SELECT name FROM contacts WHERE session_id = ? AND jid = ?', [sessionId, remoteJid]);
+        const existingContact = dbGet('SELECT name, ticket_status, assigned_to FROM contacts WHERE session_id = ? AND jid = ?', [sessionId, remoteJid]);
         const contactName = existingContact?.name || (isGroup ? (remoteJid.split('@')[0]) : sender);
 
         dbRun(
@@ -280,6 +280,49 @@ async function createSession(sessionId, sessionName, io) {
             });
 
             if (!isFromMe) {
+                // Feature: Auto Reopen Logic
+                if (existingContact?.ticket_status === 'closed') {
+                    const { logAudit } = require('./utils/auditLogger');
+                    const reopenTs = Math.floor(Date.now() / 1000);
+                    let keepAssigned = false;
+
+                    if (existingContact.assigned_to) {
+                        const maxSetting = dbGet("SELECT value FROM system_settings WHERE key='max_tickets_per_agent'");
+                        const maxTickets = parseInt(maxSetting?.value || '20');
+                        const agentRow = dbGet("SELECT status FROM users WHERE id = ?", [existingContact.assigned_to]);
+                        
+                        if (agentRow && agentRow.status === 'online') {
+                            const tcRow = dbGet("SELECT COUNT(*) as count FROM contacts WHERE assigned_to = ? AND ticket_status = 'open'", [existingContact.assigned_to]);
+                            if ((tcRow?.count || 0) < maxTickets) {
+                                keepAssigned = true;
+                            }
+                        }
+                    }
+
+                    if (keepAssigned) {
+                        dbRun("UPDATE contacts SET ticket_status = 'open', assigned_at = ? WHERE session_id = ? AND jid = ?", [reopenTs, sessionId, remoteJid]);
+                    } else {
+                        dbRun("UPDATE contacts SET ticket_status = 'open', assigned_to = NULL, assigned_at = NULL WHERE session_id = ? AND jid = ?", [sessionId, remoteJid]);
+                    }
+
+                    const sysMsgId = `sys_${Date.now()}_${Math.random().toString(36).substring(2,6)}`;
+                    const sysText = "⚠️ Tiket otomatis dibuka kembali karena pesan baru dari pelanggan";
+                    dbRun(
+                        "INSERT INTO messages (session_id, remote_jid, sender, message_text, timestamp, is_from_me, message_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        [sessionId, remoteJid, 'system', sysText, reopenTs, 0, sysMsgId]
+                    );
+
+                    logAudit({ userId: 'system', userName: 'System', userRole: 'system', action: 'ticket_auto_reopened', targetType: 'contact', targetId: remoteJid, targetLabel: contactName, detail: keepAssigned ? "Reassigned to " + existingContact.assigned_to : 'Unassigned/Pool' });
+
+                    const updatedContact = dbGet('SELECT * FROM contacts WHERE session_id = ? AND jid = ?', [sessionId, remoteJid]);
+                    io.emit('ticket-reopened', { sessionId, jid: remoteJid, reopenedBy: 'system', contact: updatedContact });
+                    
+                    io.emit('new-message', {
+                        sessionId, remoteJid, sender: 'system', messageText: sysText, timestamp: reopenTs,
+                        isFromMe: false, messageId: sysMsgId, isGroup: false
+                    });
+                }
+
                 io.emit('unread-update', {
                     sessionId,
                     remoteJid,

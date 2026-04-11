@@ -16,7 +16,7 @@ function getAvailableAgent() {
         SELECT u.id, u.name, u.status,
         COUNT(c.id) as ticket_count
         FROM users u
-        LEFT JOIN contacts c ON c.assigned_to = u.id
+        LEFT JOIN contacts c ON c.assigned_to = u.id AND c.ticket_status = 'open'
         WHERE u.role = 'agent'
         AND u.status = 'online'
         GROUP BY u.id
@@ -33,7 +33,7 @@ function getAvailableAgent() {
         SELECT u.id, u.name, u.status,
         COUNT(c.id) as ticket_count
         FROM users u
-        LEFT JOIN contacts c ON c.assigned_to = u.id
+        LEFT JOIN contacts c ON c.assigned_to = u.id AND c.ticket_status = 'open'
         WHERE u.role = 'agent'
         AND u.status = 'online'
         GROUP BY u.id
@@ -91,9 +91,10 @@ function autoAssignContact(sessionId, jid, io) {
         }
 
         // Use atomic UPDATE with row check to prevent race conditions
+        const assignTs = Math.floor(Date.now() / 1000);
         dbRun(
-            'UPDATE contacts SET assigned_to = ? WHERE session_id = ? AND jid = ? AND assigned_to IS NULL',
-            [agent.id, sessionId, jid]
+            'UPDATE contacts SET assigned_to = ?, assigned_at = ? WHERE session_id = ? AND jid = ? AND assigned_to IS NULL',
+            [agent.id, assignTs, sessionId, jid]
         );
 
         // Verify if we actually assigned it (if another process beat us, this update will do nothing)
@@ -105,10 +106,13 @@ function autoAssignContact(sessionId, jid, io) {
 
         saveDB();
 
+        const fullContact = dbGet('SELECT * FROM contacts WHERE session_id = ? AND jid = ?', [sessionId, jid]);
+
         io.emit('contact-assigned', {
             sessionId,
             jid,
-            assignedTo: { id: agent.id, name: agent.name }
+            assignedTo: { id: agent.id, name: agent.name },
+            fullContact
         });
 
         console.log(`[AutoAssign] ✅ Contact ${jid} → agent "${agent.name}" (now ${agent.ticket_count + 1} tickets)`);
@@ -132,7 +136,7 @@ function assignPendingContactsToAgent(agentId, io) {
         const maxTickets = parseInt(maxSetting?.value || '20');
 
         // How many tickets does this agent already have?
-        const currentCount = dbGet('SELECT COUNT(*) as cnt FROM contacts WHERE assigned_to = ?', [agentId]);
+        const currentCount = dbGet('SELECT COUNT(*) as cnt FROM contacts WHERE assigned_to = ? AND ticket_status = ?', [agentId, 'open']);
         const available = maxTickets - (currentCount?.cnt || 0);
         if (available <= 0) {
             console.log(`[AutoAssign:Online] ℹ️  Skipped: agent ${agentId} already has ${currentCount?.cnt} tickets (max ${maxTickets})`);
@@ -141,7 +145,7 @@ function assignPendingContactsToAgent(agentId, io) {
 
         // Get unassigned contacts ordered by oldest first
         const unassigned = dbAll(
-            'SELECT session_id, jid FROM contacts WHERE assigned_to IS NULL ORDER BY last_timestamp ASC LIMIT ?',
+            `SELECT session_id, jid FROM contacts WHERE assigned_to IS NULL AND ticket_status = 'open' ORDER BY last_timestamp ASC LIMIT ?`,
             [available]
         );
 
@@ -154,12 +158,17 @@ function assignPendingContactsToAgent(agentId, io) {
         const agent = dbGet('SELECT name FROM users WHERE id = ?', [agentId]);
         const agentName = agent?.name || 'Agent';
 
+        const batchTs = Math.floor(Date.now() / 1000);
         for (const c of unassigned) {
-            dbRun('UPDATE contacts SET assigned_to = ? WHERE session_id = ? AND jid = ?', [agentId, c.session_id, c.jid]);
+            dbRun('UPDATE contacts SET assigned_to = ?, assigned_at = ? WHERE session_id = ? AND jid = ?', [agentId, batchTs, c.session_id, c.jid]);
+            
+            const fullContact = dbGet('SELECT * FROM contacts WHERE session_id = ? AND jid = ?', [c.session_id, c.jid]);
+
             io.emit('contact-assigned', {
                 sessionId: c.session_id,
                 jid: c.jid,
-                assignedTo: { id: agentId, name: agentName }
+                assignedTo: { id: agentId, name: agentName },
+                fullContact
             });
         }
 

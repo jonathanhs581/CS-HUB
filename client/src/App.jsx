@@ -36,6 +36,8 @@ export default function App() {
     const [users, setUsers] = useState([]);
     const [agentList, setAgentList] = useState([]);
     const [cannedResponses, setCannedResponses] = useState([]);
+    const [slaSettings, setSlaSettings] = useState({ sla_yellow_mins: 15, sla_red_mins: 60 });
+    const [ticketStatusFilter, setTicketStatusFilter] = useState('open');
     const [toast, setToast] = useState(null);
     const toastTimerRef = useRef(null);
 
@@ -79,6 +81,15 @@ export default function App() {
         fetch('http://localhost:3001/api/canned-responses', { headers: { Authorization: `Bearer ${token}` } })
             .then(res => res.json())
             .then(data => { if (Array.isArray(data)) setCannedResponses(data); })
+            .catch(console.error);
+    }, [token]);
+
+    // Load SLA settings once on mount
+    useEffect(() => {
+        if (!token) return;
+        fetch('http://localhost:3001/api/settings/sla', { headers: { Authorization: `Bearer ${token}` } })
+            .then(res => res.json())
+            .then(data => { if (data && data.sla_yellow_mins) setSlaSettings(data); })
             .catch(console.error);
     }, [token]);
 
@@ -309,16 +320,68 @@ export default function App() {
         ));
     }, []);
 
-    const fetchContacts = useCallback(async (sessionId) => {
+    // ──────────── Ticket Closed/Reopened Socket Handlers ────────────
+    const handleTicketClosed = useCallback(({ sessionId, jid }) => {
+        // Remove the closed ticket from the active contacts list
+        setContacts(prev => prev.filter(c => !(c.session_id === sessionId && c.jid === jid)));
+        // Deselect if it was the active chat
+        setSelectedContact(prev => {
+            if (prev && prev.jid === jid && prev.session_id === sessionId) return null;
+            return prev;
+        });
+        showToast('✅ Tiket berhasil ditutup');
+    }, [showToast]);
+
+    const handleTicketReopened = useCallback(({ sessionId, jid, contact: reopenedContact }) => {
+        if (!reopenedContact) return;
+        // If the user is an agent and the ticket is not theirs, ignore
+        if (isAgent && reopenedContact.assigned_to !== user?.id) return;
+        // Add the reopened ticket back to the contacts list (or update if already there)
+        setContacts(prev => {
+            const existing = prev.find(c => c.session_id === sessionId && c.jid === jid);
+            if (existing) {
+                return prev.map(c => c.session_id === sessionId && c.jid === jid
+                    ? { ...c, ...reopenedContact, ticket_status: 'open' }
+                    : c
+                );
+            }
+            return [{ ...reopenedContact, ticket_status: 'open' }, ...prev];
+        });
+        showToast('🔄 Tiket dibuka kembali');
+    }, [showToast, isAgent, user?.id]);
+
+    // Callback for ChatWindow close/reopen button
+    const handleTicketClosedLocal = useCallback((closedContact) => {
+        setContacts(prev => prev.filter(c =>
+            !(c.session_id === closedContact.session_id && c.jid === closedContact.jid)
+        ));
+        setSelectedContact(null);
+        showToast('✅ Tiket berhasil ditutup');
+    }, [showToast]);
+
+    const handleTicketReopenedLocal = useCallback((reopenedContact) => {
+        setContacts(prev => prev.map(c =>
+            c.session_id === reopenedContact.session_id && c.jid === reopenedContact.jid
+                ? { ...c, ...reopenedContact, ticket_status: 'open' }
+                : c
+        ));
+        // Update selected contact too
+        setSelectedContact(prev => {
+            if (prev && prev.jid === reopenedContact.jid && prev.session_id === reopenedContact.session_id) {
+                return { ...prev, ...reopenedContact, ticket_status: 'open' };
+            }
+            return prev;
+        });
+        showToast('🔄 Tiket dibuka kembali');
+    }, [showToast]);
+
+    const fetchContacts = useCallback(async (sessionId, statusOverride) => {
         if (!sessionId) { setContacts([]); return; }
+        const status = statusOverride || ticketStatusFilter;
         try {
             let r;
-            if (isAgent) {
-                // Agents: fetch only their assigned contacts FOR THIS SPECIFIC SESSION
-                r = await authFetch(`${API}/sessions/assigned?sessionId=${encodeURIComponent(sessionId)}`);
-            } else {
-                r = await authFetch(`${API}/sessions/${sessionId}/contacts`);
-            }
+            // ALL roles use /assigned endpoint for consistent ticket_status filtering
+            r = await authFetch(`${API}/sessions/assigned?sessionId=${encodeURIComponent(sessionId)}&status=${status}`);
             if (!r) return;
             const json = await r.json();
             // Backend now returns { data: [...], meta: {...} } — extract the array
@@ -327,7 +390,7 @@ export default function App() {
         } catch (error) {
             console.error('Failed to fetch contacts:', error);
         }
-    }, [authFetch, isAgent]);
+    }, [authFetch, isAgent, ticketStatusFilter]);
 
     const handleContactAssigned = useCallback((data) => {
         const { sessionId, jid, assignedTo, fullContact } = data;
@@ -372,6 +435,8 @@ export default function App() {
         onUnauthorized: logout,
         onContactAssigned: handleContactAssigned,
         onContactTagged: handleContactTagged,
+        onTicketClosed: handleTicketClosed,
+        onTicketReopened: handleTicketReopened,
     });
 
     // ──────────── Title Management ────────────
@@ -413,6 +478,7 @@ export default function App() {
             .catch(console.error);
     }, [token, authFetch]);
 
+    // Re-fetch contacts when session or ticket status filter changes
     useEffect(() => {
         if (!selectedSession) {
             setContacts([]);
@@ -431,7 +497,7 @@ export default function App() {
         });
         setSelectedContact(null);
         setMessages([]);
-    }, [selectedSession?.id, fetchContacts]);
+    }, [selectedSession?.id, fetchContacts, ticketStatusFilter]);
 
     useEffect(() => {
         if (!selectedSession || !selectedContact) {
@@ -600,6 +666,8 @@ export default function App() {
                     agentList={agentList}
                     token={token}
                     onTransferred={handleTransferred}
+                    ticketStatusFilter={ticketStatusFilter}
+                    onTicketStatusFilterChange={setTicketStatusFilter}
                 />
             </div>
             <div className="panel-chat flex flex-col">
@@ -613,6 +681,10 @@ export default function App() {
                     selectedSessionId={selectedSession?.id}
                     onTransferred={handleTransferred}
                     setSelectedContact={setSelectedContact}
+                    slaSettings={slaSettings}
+                    onTicketClosed={handleTicketClosedLocal}
+                    onTicketReopened={handleTicketReopenedLocal}
+                    showToast={showToast}
                 />
             </div>
 

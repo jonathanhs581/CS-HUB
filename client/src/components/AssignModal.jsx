@@ -36,10 +36,19 @@ export default function AssignModal({ contact, sessionId, agents, onClose, onAss
                 `${API}/sessions/${sessionId}/contacts/${encodedJid}/${endpoint}`,
                 { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId }) }
             );
-            if (r && r.ok) {
-                const updated = await r.json();
-                onAssigned(updated);
-                onClose();
+            if (r) {
+                if (r.ok) {
+                    const updated = await r.json();
+                    onAssigned(updated);
+                    onClose();
+                } else {
+                    const data = await r.json();
+                    if (data.error === 'AGENT_OFFLINE') {
+                        alert("Gagal Mentransfer: Agen yang dituju sedang tidak aktif. Silahkan pilih agen lain yang berstatus Online agar pelanggan segera terlayani.");
+                    } else {
+                        alert(data.error || 'Assign/Transfer failed');
+                    }
+                }
             }
         } finally {
             setLoading(null);
@@ -115,21 +124,22 @@ export default function AssignModal({ contact, sessionId, agents, onClose, onAss
                         const statusCfg = STATUS_CONFIG[agent.status] || STATUS_CONFIG.offline;
                         const isAssigned = contact.assigned_to === agent.id;
                         const isLoading = loading === agent.id;
-                        const isOffline = agent.status === 'offline';
+                        const isOffline = agent.status !== 'online';
+                        const isDisabled = loading !== null || (isOffline && !isAssigned);
                         return (
                             <button
                                 key={agent.id}
                                 onClick={() => handleAssign(agent.id)}
-                                disabled={loading !== null}
+                                disabled={isDisabled}
                                 style={{
                                     width: '100%', padding: '10px 16px',
                                     background: isAssigned ? 'rgba(0,168,132,0.1)' : 'transparent',
-                                    border: 'none', cursor: loading !== null ? 'not-allowed' : 'pointer',
+                                    border: 'none', cursor: isDisabled ? 'not-allowed' : 'pointer',
                                     display: 'flex', alignItems: 'center', gap: 12,
-                                    opacity: isOffline && !isAssigned ? 0.5 : 1,
+                                    opacity: (isOffline && !isAssigned) ? 0.5 : 1,
                                     transition: 'background 0.15s',
                                 }}
-                                onMouseEnter={e => { if (!isAssigned) e.currentTarget.style.background = '#1f2c33'; }}
+                                onMouseEnter={e => { if (!isDisabled && !isAssigned) e.currentTarget.style.background = '#1f2c33'; }}
                                 onMouseLeave={e => { e.currentTarget.style.background = isAssigned ? 'rgba(0,168,132,0.1)' : 'transparent'; }}
                             >
                                 {/* Avatar + status dot */}
