@@ -2,6 +2,7 @@ const router = require('express').Router();
 const { dbGet, dbAll, dbRun } = require('../db');
 const authMiddleware = require('../middleware/authMiddleware');
 const { requireRole } = require('../middleware/roleMiddleware');
+const { emitGlobal } = require('../utils/socketRoomManager');
 
 // Protect all monitoring routes
 router.use(authMiddleware);
@@ -237,7 +238,7 @@ router.post('/reset-unread', (req, res) => {
         dbRun("UPDATE contacts SET unread_count = 0");
         const io = req.app.get('io');
         if (io) {
-            io.emit('unread-update', null);
+            emitGlobal(io, 'unread-update', null);
         }
         res.json({ success: true, message: 'All unread counts reset to 0' });
     } catch (error) {

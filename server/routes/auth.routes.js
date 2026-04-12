@@ -8,6 +8,7 @@ const asyncHandler = require('../utils/asyncHandler');
 const { loginRateLimiter, recordFailedAttempt, clearAttempts } = require('../middleware/rateLimiter');
 const { getClientIp, maskEmail } = require('../utils/requestHelpers');
 const { ROLES, USER_STATUS } = require('../utils/constants');
+const { emitToSuperAdmins } = require('../utils/socketRoomManager');
 
 /**
  * Login handler with persistent rate limiting
@@ -101,10 +102,11 @@ router.patch('/status', authMiddleware, asyncHandler(async (req, res) => {
     const io = req.app.get('io');
     
     if (io) {
-        io.emit('user-status-update', { userId: user.id, name: user.name, status: user.status });
+        // Only super admins need to see agent status changes
+        emitToSuperAdmins(io, 'user-status-update', { userId: user.id, name: user.name, status: user.status });
     }
 
-    // Auto-assign logic for agents coming online
+    // Auto-assign logic for agents coming online (manual status toggle)
     if (status === USER_STATUS.ONLINE && user.role === ROLES.AGENT) {
         setImmediate(() => assignPendingContactsToAgent(req.user.userId, io));
     }

@@ -394,6 +394,7 @@ export default function App() {
     }, [authFetch, isAgent, ticketStatusFilter]);
 
     const handleContactAssigned = useCallback((data) => {
+        console.log('[Socket] contact-assigned received!', data);
         const { sessionId, jid, assignedTo, fullContact } = data;
         setContacts(prev => {
             // ─── Agent-specific logic ───
@@ -407,6 +408,13 @@ export default function App() {
                 }
                 // Transferred TO this agent: Add/update at top of list
                 if (assignedTo.id === user?.id && fullContact) {
+                    showToast(`🎫 New ticket assigned: ${fullContact.name || fullContact.jid.split('@')[0]}`);
+                    
+                    // Ensure we ONLY add it to the state if we are currently viewing the matching session
+                    if (!selectedSession || selectedSession?.id !== sessionId) {
+                        return prev;
+                    }
+
                     const isCurrentlyOpen = selectedContact?.jid === jid && selectedSession?.id === sessionId;
                     const forcedUnreadCount = isCurrentlyOpen ? 0 : Math.max(1, parseInt(fullContact.unread_count) || 1);
                     const contactToPush = { ...fullContact, unread_count: forcedUnreadCount };

@@ -6,6 +6,7 @@ const { requireRole } = require('../middleware/roleMiddleware');
 const { logAudit } = require('../utils/auditLogger');
 const { createSession, deleteSession, restoreSession, newQRSession } = require('../sessionManager');
 const { assignPendingContactsToAgent } = require('../utils/autoAssign');
+const { emitToUserAndAdmins, emitToAssignedAndAdmins, emitGlobal, emitToSuperAdmins } = require('../utils/socketRoomManager');
 
 router.get('/', authMiddleware, (req, res) => {
     const sessions = dbAll('SELECT * FROM sessions ORDER BY created_at ASC');
@@ -110,7 +111,7 @@ router.delete('/:id', authMiddleware, requireRole('super_admin'), (req, res) => 
         const target = dbGet('SELECT name FROM sessions WHERE id = ?', [req.params.id]);
         deleteSession(req.params.id);
         const io = req.app.get('io');
-        if (io) io.emit('session-deleted', { sessionId: req.params.id });
+        if (io) emitGlobal(io, 'session-deleted', { sessionId: req.params.id });
         logAudit({ userId: req.user.userId, userName: req.user.name, userRole: req.user.role, action: 'session_deleted', targetType: 'session', targetLabel: target ? target.name : req.params.id, ipAddress: req.ip || req.headers['x-forwarded-for'] });
         res.json({ success: true });
     } catch (err) {
@@ -292,17 +293,31 @@ router.patch('/:sessionId/contacts/:jid/assign', authMiddleware, requireRole('su
     }
 
     const nowTs = userId ? Math.floor(Date.now() / 1000) : null;
+    // If re-assigning from one agent to another, notify the OLD agent too
+    const previousAssignee = contact.assigned_to;
+
     dbRun('UPDATE contacts SET assigned_to = ?, assigned_at = ?, ticket_status = ? WHERE session_id = ? AND jid = ?', [userId || null, nowTs, 'open', sessionId, jid]);
     saveDB();
 
     const updated = dbGet('SELECT * FROM contacts WHERE session_id = ? AND jid = ?', [sessionId, jid]);
     const io = req.app.get('io');
     if (io) {
-        io.emit('contact-assigned', {
+        const assignPayload = {
             sessionId,
             jid,
             assignedTo: assignedUser ? { id: assignedUser.id, name: assignedUser.name } : null,
-        });
+            fullContact: updated,
+        };
+        // Notify new agent + super admins
+        if (assignedUser) {
+            emitToUserAndAdmins(io, assignedUser.id, 'contact-assigned', assignPayload);
+        } else {
+            emitToSuperAdmins(io, 'contact-assigned', assignPayload);
+        }
+        // Notify old agent if different from new
+        if (previousAssignee && previousAssignee !== userId) {
+            emitToUserAndAdmins(io, previousAssignee, 'contact-assigned', assignPayload);
+        }
     }
 
     logAudit({ userId: req.user.userId, userName: req.user.name, userRole: req.user.role, action: 'chat_assigned', targetType: 'contact', targetId: jid, targetLabel: contact.name, detail: `Assigned to: ${assignedUser ? assignedUser.name : 'Unassigned'}`, ipAddress: req.ip || req.headers['x-forwarded-for'] });
@@ -349,12 +364,18 @@ router.post('/:sessionId/contacts/:jid/transfer', authMiddleware, (req, res) => 
 
         const io = req.app.get('io');
         if (io) {
-            // Force instantly update sidebar for both sender and receiver
-            io.emit('contact-assigned', { sessionId, jid, assignedTo: { id: assignedUser.id, name: assignedUser.name }, fullContact: updatedContact });
-            // Force instantly push system message to receiver's chat window
-            io.emit('new-message', {
-                sessionId, remoteJid: jid, sender: 'SYSTEM', messageText: systemText, timestamp, isFromMe: true
-            });
+            const assignPayload = { sessionId, jid, assignedTo: { id: assignedUser.id, name: assignedUser.name }, fullContact: updatedContact };
+            const msgPayload = { sessionId, remoteJid: jid, sender: 'SYSTEM', messageText: systemText, timestamp, isFromMe: true };
+
+            // Notify NEW agent (receiver) + super admins
+            emitToUserAndAdmins(io, newUserId, 'contact-assigned', assignPayload);
+            emitToUserAndAdmins(io, newUserId, 'new-message', msgPayload);
+
+            // Notify OLD agent (sender) to remove from their list
+            if (contact.assigned_to && contact.assigned_to !== newUserId) {
+                emitToUserAndAdmins(io, contact.assigned_to, 'contact-assigned', assignPayload);
+                emitToUserAndAdmins(io, contact.assigned_to, 'new-message', msgPayload);
+            }
         }
         res.json({ success: true });
     } catch (err) {
@@ -390,7 +411,9 @@ router.get('/:id/messages/:jid', authMiddleware, (req, res) => {
     );
     const io = req.app.get('io');
     if (io) {
-        io.emit('unread-update', {
+        // Scoped: notify the assigned agent + super admins
+        const assignedContact = dbGet('SELECT assigned_to FROM contacts WHERE session_id = ? AND jid = ?', [req.params.id, req.params.jid]);
+        emitToAssignedAndAdmins(io, assignedContact?.assigned_to, 'unread-update', {
             sessionId: req.params.id,
             remoteJid: req.params.jid,
             unreadCount: 0
@@ -418,7 +441,8 @@ router.post('/:id/contacts/:jid/read', authMiddleware, (req, res) => {
 
         const io = req.app.get('io');
         if (io) {
-            io.emit('unread-update', {
+            // Scoped: notify the assigned agent + super admins
+            emitToAssignedAndAdmins(io, contact?.assigned_to, 'unread-update', {
                 sessionId: req.params.id,
                 remoteJid: req.params.jid,
                 unreadCount: 0
@@ -524,7 +548,9 @@ router.patch('/:sessionId/contacts/:jid/tag', authMiddleware, requireRole('super
 
         const io = req.app.get('io');
         if (io) {
-            io.emit('contact-tagged', {
+            // Scoped: notify assigned agent + super admins
+            const tagContact = dbGet('SELECT assigned_to FROM contacts WHERE session_id = ? AND jid = ?', [req.params.sessionId, req.params.jid]);
+            emitToAssignedAndAdmins(io, tagContact?.assigned_to, 'contact-tagged', {
                 sessionId: req.params.sessionId,
                 jid: req.params.jid,
                 tag: tag
@@ -571,8 +597,8 @@ router.post('/:sessionId/contacts/:jid/close', authMiddleware, (req, res) => {
 
         const io = req.app.get('io');
         if (io) {
-            io.emit('ticket-closed', { sessionId, jid: decodedJid, closedBy: req.user.userId });
-            io.emit('new-message', {
+            emitToAssignedAndAdmins(io, contact.assigned_to, 'ticket-closed', { sessionId, jid: decodedJid, closedBy: req.user.userId });
+            emitToAssignedAndAdmins(io, contact.assigned_to, 'new-message', {
                 sessionId, remoteJid: decodedJid, sender: 'system', messageText: sysText, timestamp: closeTs,
                 isFromMe: false, messageId: sysMsgId, isGroup: false
             });
@@ -627,8 +653,8 @@ router.post('/:sessionId/contacts/:jid/reopen', authMiddleware, (req, res) => {
 
         const io = req.app.get('io');
         if (io) {
-            io.emit('ticket-reopened', { sessionId, jid: decodedJid, reopenedBy: req.user.userId, contact: updated });
-            io.emit('new-message', {
+            emitToAssignedAndAdmins(io, contact.assigned_to, 'ticket-reopened', { sessionId, jid: decodedJid, reopenedBy: req.user.userId, contact: updated });
+            emitToAssignedAndAdmins(io, contact.assigned_to, 'new-message', {
                 sessionId, remoteJid: decodedJid, sender: 'system', messageText: sysText, timestamp: reopenTs,
                 isFromMe: false, messageId: sysMsgId, isGroup: false
             });

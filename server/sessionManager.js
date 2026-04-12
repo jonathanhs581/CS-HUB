@@ -3,6 +3,7 @@ const path = require('path');
 const fs = require('fs');
 const qrcode = require('qrcode');
 const { dbRun, dbAll, dbGet, saveDB, saveDBNow, dbTransaction } = require('./db');
+const { emitToAssignedAndAdmins, emitGlobal, emitToSuperAdmins } = require('./utils/socketRoomManager');
 
 
 // Store active sockets
@@ -275,9 +276,13 @@ async function createSession(sessionId, sessionName, io) {
             [sessionId, remoteJid, sender, messageText, timestamp, isFromMe, messageId, media_url, media_type, media_filename, media_size]
         );
 
-        // Emit real-time messages to frontend
+        // Emit real-time messages to frontend (scoped to assigned agent + super admins)
         if (emitToFrontend) {
-            io.emit('new-message', {
+            // Determine who this contact is assigned to for scoped emission
+            const contactAssignment = dbGet('SELECT assigned_to FROM contacts WHERE session_id = ? AND jid = ?', [sessionId, remoteJid]);
+            const assignedTo = contactAssignment?.assigned_to;
+
+            emitToAssignedAndAdmins(io, assignedTo, 'new-message', {
                 sessionId, remoteJid, sender, messageText, timestamp,
                 isFromMe: Boolean(isFromMe), messageId, isGroup,
                 mediaUrl: media_url, mediaType: media_type, mediaFilename: media_filename, mediaSize: media_size
@@ -321,15 +326,16 @@ async function createSession(sessionId, sessionName, io) {
                     logAudit({ userId: 'system', userName: 'System', userRole: 'system', action: 'ticket_auto_reopened', targetType: 'contact', targetId: remoteJid, targetLabel: contactName, detail: keepAssigned ? "Reassigned to " + existingContact.assigned_to : 'Unassigned/Pool' });
 
                     const updatedContact = dbGet('SELECT * FROM contacts WHERE session_id = ? AND jid = ?', [sessionId, remoteJid]);
-                    io.emit('ticket-reopened', { sessionId, jid: remoteJid, reopenedBy: 'system', contact: updatedContact });
+                    emitToAssignedAndAdmins(io, updatedContact?.assigned_to, 'ticket-reopened', { sessionId, jid: remoteJid, reopenedBy: 'system', contact: updatedContact });
                     
-                    io.emit('new-message', {
+                    emitToAssignedAndAdmins(io, updatedContact?.assigned_to, 'new-message', {
                         sessionId, remoteJid, sender: 'system', messageText: sysText, timestamp: reopenTs,
                         isFromMe: false, messageId: sysMsgId, isGroup: false
                     });
                 }
 
-                io.emit('unread-update', {
+                // Scoped unread update: only to assigned agent + super admins
+                emitToAssignedAndAdmins(io, assignedTo, 'unread-update', {
                     sessionId,
                     remoteJid,
                     unreadCount: newUnreadCount
@@ -362,7 +368,7 @@ async function createSession(sessionId, sessionName, io) {
                 console.log(`[${sessionId}] ✅ Emitting QR to clients (${qrDataUrl.length} bytes)`);
                 dbRun('UPDATE sessions SET status = ? WHERE id = ?', ['scanning', sessionId]);
                 io.emit('qr', { sessionId, qr: qrDataUrl });
-                io.emit('connection-status', { sessionId, status: 'scanning' });
+                emitGlobal(io, 'connection-status', { sessionId, status: 'scanning' });
             } catch (err) {
                 console.error(`[${sessionId}] QR conversion error:`, err.message);
             }
@@ -375,7 +381,7 @@ async function createSession(sessionId, sessionName, io) {
 
             const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
             dbRun('UPDATE sessions SET status = ? WHERE id = ?', ['disconnected', sessionId]);
-            io.emit('connection-status', { sessionId, status: 'disconnected' });
+            emitGlobal(io, 'connection-status', { sessionId, status: 'disconnected' });
             activeSessions.delete(sessionId);
 
             if (shouldReconnect) {
@@ -404,7 +410,7 @@ async function createSession(sessionId, sessionName, io) {
             console.log(`[${sessionId}] ✅ Connected to WhatsApp!`);
             reconnectAttempts.delete(sessionId);
             dbRun('UPDATE sessions SET status = ? WHERE id = ?', ['connected', sessionId]);
-            io.emit('connection-status', { sessionId, status: 'connected' });
+            emitGlobal(io, 'connection-status', { sessionId, status: 'connected' });
         }
     });
 
@@ -457,7 +463,7 @@ async function createSession(sessionId, sessionName, io) {
             );
         }
         saveDB();
-        io.emit('history-sync', { sessionId });
+        emitGlobal(io, 'history-sync', { sessionId });
     });
 
     sock.ev.on('chats.update', (updates) => {
@@ -496,7 +502,7 @@ async function createSession(sessionId, sessionName, io) {
             }
         }
         saveDB();
-        io.emit('history-sync', { sessionId });
+        emitGlobal(io, 'history-sync', { sessionId });
     });
 
     sock.ev.on('contacts.update', (updates) => {

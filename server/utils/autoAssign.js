@@ -1,51 +1,56 @@
 const { dbRun, dbAll, dbGet, saveDB } = require('../db');
+const {
+    getOnlineAgentIds,
+    emitToUserAndAdmins,
+    emitToSuperAdmins,
+} = require('./socketRoomManager');
 
 /**
- * Get the online agent with the fewest active tickets.
- * Uses a "Soft Limit" strategy with fallback:
- *   Step 1: Prefer agents UNDER the max_tickets_per_agent limit.
- *   Step 2 (Fallback): If all are at/over limit, pick the least-loaded online agent anyway.
- *   Step 3: If no agents are online at all, return null.
+ * ──────────────────────────────────────────────────────────────
+ * Enterprise Least-Busy Agent Router
+ * ──────────────────────────────────────────────────────────────
+ *
+ * Rules:
+ *   1. Only users with role = 'agent' are eligible (superadmin excluded)
+ *   2. Agent MUST be online (checked via in-memory socket tracker)
+ *   3. Agents are sorted by active ticket load (open tickets ASC)
+ *   4. Hard limit: if ticket_count >= max_tickets_per_agent → skip
+ *   5. If no eligible agent → return null (contact stays unassigned)
  */
 function getAvailableAgent() {
     const maxSetting = dbGet("SELECT value FROM system_settings WHERE key='max_tickets_per_agent'");
     const maxTickets = parseInt(maxSetting?.value || '20');
 
-    // Step 1: agents under the configured limit
-    const underLimit = dbAll(`
+    // Get online agent IDs from in-memory socket tracker
+    const onlineAgentIds = getOnlineAgentIds();
+
+    if (onlineAgentIds.length === 0) {
+        console.log('[AutoAssign] ⚠️  No online agents (in-memory check)');
+        return null;
+    }
+
+    // Build parameterized query for online agents
+    const placeholders = onlineAgentIds.map(() => '?').join(',');
+
+    const agents = dbAll(`
         SELECT u.id, u.name, u.status,
         COUNT(c.id) as ticket_count
         FROM users u
         LEFT JOIN contacts c ON c.assigned_to = u.id AND c.ticket_status = 'open'
         WHERE u.role = 'agent'
         AND u.status = 'online'
+        AND u.id IN (${placeholders})
         GROUP BY u.id
         HAVING ticket_count < ?
         ORDER BY ticket_count ASC
-    `, [maxTickets]);
+    `, [...onlineAgentIds, maxTickets]);
 
-    if (underLimit.length > 0) {
-        return underLimit[0];
+    if (agents.length > 0) {
+        return agents[0];
     }
 
-    // Step 2 (Fallback): all agents are at/over limit — pick least-loaded online agent
-    const fallback = dbAll(`
-        SELECT u.id, u.name, u.status,
-        COUNT(c.id) as ticket_count
-        FROM users u
-        LEFT JOIN contacts c ON c.assigned_to = u.id AND c.ticket_status = 'open'
-        WHERE u.role = 'agent'
-        AND u.status = 'online'
-        GROUP BY u.id
-        ORDER BY ticket_count ASC
-    `);
-
-    if (fallback.length > 0) {
-        console.log(`[AutoAssign] ⚠️  All agents over limit (${maxTickets}). Fallback → "${fallback[0].name}" (${fallback[0].ticket_count} tickets)`);
-        return fallback[0];
-    }
-
-    // Step 3: no online agents at all
+    // Hard limit: all online agents are at/over max → no assignment
+    console.log(`[AutoAssign] ⚠️  All online agents at max capacity (${maxTickets} tickets). Contact stays UNASSIGNED.`);
     return null;
 }
 
@@ -81,11 +86,11 @@ function autoAssignContact(sessionId, jid, io) {
         const agent = getAvailableAgent();
         if (!agent) {
             const allAgents = dbAll(`SELECT id, name, status, (SELECT COUNT(*) FROM contacts WHERE assigned_to = u.id) as cnt FROM users u WHERE role = 'agent'`);
-            console.log(`[AutoAssign] ⚠️  No online agent available. All agents:`, JSON.stringify(allAgents));
+            console.log(`[AutoAssign] ⚠️  No eligible agent available. All agents:`, JSON.stringify(allAgents));
 
-            // Notify supervisors so the ticket doesn't become a ghost
+            // Notify super admins so the ticket doesn't become a ghost
             if (io) {
-                io.emit('unassigned-ticket', { sessionId, jid });
+                emitToSuperAdmins(io, 'unassigned-ticket', { sessionId, jid });
             }
             return;
         }
@@ -108,7 +113,8 @@ function autoAssignContact(sessionId, jid, io) {
 
         const fullContact = dbGet('SELECT * FROM contacts WHERE session_id = ? AND jid = ?', [sessionId, jid]);
 
-        io.emit('contact-assigned', {
+        // Scoped emission: only to assigned agent + super admins
+        emitToUserAndAdmins(io, agent.id, 'contact-assigned', {
             sessionId,
             jid,
             assignedTo: { id: agent.id, name: agent.name },
@@ -154,9 +160,13 @@ function assignPendingContactsToAgent(agentId, io) {
             return;
         }
 
-        // Fetch agent name once for all emits
-        const agent = dbGet('SELECT name FROM users WHERE id = ?', [agentId]);
-        const agentName = agent?.name || 'Agent';
+        // Fetch agent name and status once for all emits
+        const agent = dbGet("SELECT name, status FROM users WHERE id = ?", [agentId]);
+        if (agent?.status !== 'online') {
+            console.log(`[AutoAssign:Online] ℹ️  Agent ${agentId} connected, but status is '${agent?.status}', skipping assignment.`);
+            return;
+        }
+        const agentName = agent.name || 'Agent';
 
         const batchTs = Math.floor(Date.now() / 1000);
         for (const c of unassigned) {
@@ -164,7 +174,8 @@ function assignPendingContactsToAgent(agentId, io) {
             
             const fullContact = dbGet('SELECT * FROM contacts WHERE session_id = ? AND jid = ?', [c.session_id, c.jid]);
 
-            io.emit('contact-assigned', {
+            // Scoped emission: only to assigned agent + super admins
+            emitToUserAndAdmins(io, agentId, 'contact-assigned', {
                 sessionId: c.session_id,
                 jid: c.jid,
                 assignedTo: { id: agentId, name: agentName },

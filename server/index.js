@@ -56,6 +56,10 @@ app.use('/api/monitoring', require('./routes/monitoring.routes'));
 
 // ──────────── SOCKET.IO ────────────
 
+const { addSocket, removeSocket, markUserOnline, markUserOffline } = require('./utils/socketRoomManager');
+const { assignPendingContactsToAgent } = require('./utils/autoAssign');
+const { ROLES } = require('./utils/constants');
+
 // JWT authentication middleware for Socket.IO
 io.use((socket, next) => {
     // Guard: reject connections if DB is not yet initialized
@@ -67,11 +71,11 @@ io.use((socket, next) => {
     if (!token) return next(new Error('Unauthorized'));
     try {
         const payload = verifyToken(token);
-        // Enrich with name from DB (same as authMiddleware)
-        const userRow = dbGet('SELECT name FROM users WHERE id = ?', [payload.userId]);
+        // Enrich with name and role from DB (same as authMiddleware)
+        const userRow = dbGet('SELECT name, role FROM users WHERE id = ?', [payload.userId]);
         socket.user = {
             userId: payload.userId,
-            role: payload.role,
+            role: userRow?.role || payload.role,
             name: userRow?.name || 'Unknown',
         };
         next();
@@ -82,8 +86,28 @@ io.use((socket, next) => {
 });
 
 io.on('connection', (socket) => {
-    console.log(`Client connected: ${socket.id} (user: ${socket.user?.userId})`);
+    const { userId, role, name } = socket.user;
+    console.log(`[Socket] ✅ Connected: ${socket.id} | user=${userId} | role=${role} | name=${name}`);
 
+    // ── 1. Join role-based rooms ──
+    if (role === ROLES.SUPER_ADMIN) {
+        socket.join('superadmin');
+        console.log(`[Socket] 👑 ${name} joined 'superadmin' room`);
+    } else {
+        socket.join(`agent_${userId}`);
+        console.log(`[Socket] 🎧 ${name} joined 'agent_${userId}' room`);
+    }
+
+    // ── 2. Register in online tracking ──
+    addSocket(userId, socket.id);
+    markUserOnline(io, userId);
+
+    // ── 3. Auto-assign pending tickets when an agent comes online ──
+    if (role === ROLES.AGENT) {
+        setImmediate(() => assignPendingContactsToAgent(userId, io));
+    }
+
+    // ── 4. Send-message handler ──
     socket.on('send-message', async ({ sessionId, jid, text }) => {
         console.log(`[socket] send-message from ${socket.id}: sessionId=${sessionId}, jid=${jid}, textLength=${text?.length}`);
         try {
@@ -104,8 +128,16 @@ io.on('connection', (socket) => {
         }
     });
 
+    // ── 5. Disconnect handler — online tracking + DB status sync ──
     socket.on('disconnect', () => {
-        console.log('Client disconnected:', socket.id);
+        console.log(`[Socket] ❌ Disconnected: ${socket.id} | user=${userId}`);
+        const isFullyOffline = removeSocket(userId, socket.id);
+        if (isFullyOffline) {
+            markUserOffline(io, userId);
+            console.log(`[Socket] 📴 ${name} is FULLY OFFLINE (no remaining tabs)`);
+        } else {
+            console.log(`[Socket] ℹ️  ${name} still has other active tabs`);
+        }
     });
 });
 
