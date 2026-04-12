@@ -1,4 +1,5 @@
 import { useAuth } from '../context/AuthContext';
+import { useCallback } from 'react';
 
 const PERMISSIONS = {
     add_session: ['super_admin'],
@@ -15,15 +16,17 @@ export function useRole() {
     const { user } = useAuth();
     const role = user?.role || '';
 
+    const canDo = useCallback((action) => {
+        const allowed = PERMISSIONS[action];
+        if (!allowed) return false;
+        return allowed.includes(role);
+    }, [role]);
+
     return {
         role,
         isSuperAdmin: role === 'super_admin',
         isSupervisor: role === 'supervisor',
         isAgent: role === 'agent',
-        canDo: (action) => {
-            const allowed = PERMISSIONS[action];
-            if (!allowed) return false;
-            return allowed.includes(role);
-        },
+        canDo,
     };
 }
