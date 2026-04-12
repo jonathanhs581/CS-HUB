@@ -453,8 +453,8 @@ async function createSession(sessionId, sessionName, io) {
                 : '';
             // Bug Konyol Fix: Use ON CONFLICT DO UPDATE to preserve assigned_to, ticket_status, tag, etc.
             dbRun(
-                `INSERT INTO contacts (session_id, jid, name, last_message, last_timestamp)
-                 VALUES (?, ?, ?, ?, ?)
+                `INSERT INTO contacts (session_id, jid, name, last_message, last_timestamp, ticket_status)
+                 VALUES (?, ?, ?, ?, ?, 'closed')
                  ON CONFLICT(session_id, jid) DO UPDATE SET
                     name = CASE WHEN contacts.name = '' OR contacts.name IS NULL THEN excluded.name ELSE contacts.name END,
                     last_message = CASE WHEN excluded.last_message != '' THEN excluded.last_message ELSE contacts.last_message END,
@@ -497,8 +497,8 @@ async function createSession(sessionId, sessionName, io) {
                 dbRun('UPDATE contacts SET name = ? WHERE session_id = ? AND jid = ?',
                     [name, sessionId, contact.id]);
             } else {
-                dbRun('INSERT INTO contacts (session_id, jid, name, last_message, last_timestamp) VALUES (?, ?, ?, ?, ?)',
-                    [sessionId, contact.id, name, '', 0]);
+                dbRun('INSERT INTO contacts (session_id, jid, name, last_message, last_timestamp, ticket_status) VALUES (?, ?, ?, ?, ?, ?)',
+                    [sessionId, contact.id, name, '', 0, 'closed']);
             }
         }
         saveDB();
@@ -535,8 +535,8 @@ async function createSession(sessionId, sessionName, io) {
                     const name = contact.name || contact.notify || contact.id.split('@')[0];
                     const existing = dbGet('SELECT id FROM contacts WHERE session_id = ? AND jid = ?', [sessionId, contact.id]);
                     if (!existing) {
-                        dbRun('INSERT INTO contacts (session_id, jid, name, last_message, last_timestamp) VALUES (?, ?, ?, ?, ?)',
-                            [sessionId, contact.id, name, '', 0]);
+                        dbRun('INSERT INTO contacts (session_id, jid, name, last_message, last_timestamp, ticket_status) VALUES (?, ?, ?, ?, ?, ?)',
+                            [sessionId, contact.id, name, '', 0, 'closed']);
                     } else if (name !== contact.id.split('@')[0]) {
                         dbRun('UPDATE contacts SET name = ? WHERE session_id = ? AND jid = ?',
                             [name, sessionId, contact.id]);

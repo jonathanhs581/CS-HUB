@@ -23,16 +23,12 @@ router.get('/assigned', authMiddleware, (req, res) => {
     // Status filter: 'open' (default), 'closed', or 'all' — enables Reopen feature
     const statusParam = (req.query.status || 'open').toLowerCase();
 
-    // Ghost Ticket Fix: only exclude empty messages for 'open' status
-    const nonEmptyFilter = "c.last_message IS NOT NULL AND c.last_message != ''";
-    let statusFilter = '';
     let conditions = [];
 
     if (statusParam === 'open') {
         conditions.push("c.ticket_status = 'open'");
-        conditions.push(nonEmptyFilter);
     } else if (statusParam === 'closed') {
-        conditions.push("c.ticket_status = 'closed'"); // Do not apply nonEmptyFilter to closed tickets
+        conditions.push("c.ticket_status = 'closed'");
     } else {
         conditions.push("1=1");
     }
