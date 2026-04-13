@@ -8,7 +8,7 @@ const DB_PATH = path.join(__dirname, 'wa_dashboard.db');
 
 let db = null;
 let saveTimer = null;
-const SAVE_DEBOUNCE_MS = 2000; // Batch disk writes — save at most every 2s
+const SAVE_DEBOUNCE_MS = 1000; // Batch disk writes — save at most every 1s
 
 async function initDB() {
   const SQL = await initSqlJs();

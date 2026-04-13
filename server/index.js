@@ -30,6 +30,8 @@ const io = new Server(server, {
         origin: allowedOrigins,
         methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS', 'PUT'],
     },
+    pingInterval: 25000, // Send ping every 25s
+    pingTimeout: 20000,  // Close connection if no pong in 20s (detect zombie connections)
 });
 
 app.use(helmet({
@@ -39,10 +41,35 @@ app.use(compression());
 app.use(cors({ origin: allowedOrigins }));
 app.use(express.json());
 
+// ──────────── REQUEST LOGGING MIDDLEWARE ────────────
+app.use((req, res, next) => {
+    const start = Date.now();
+    res.on('finish', () => {
+        const duration = Date.now() - start;
+        console.log(`[HTTP] ${req.method} ${req.originalUrl} → ${res.statusCode} (${duration}ms)`);
+    });
+    next();
+});
+
 const authMiddleware = require('./middleware/authMiddleware');
 
 // Provide io instance to routers
 app.set('io', io);
+
+// ──────────── HEALTH CHECK ENDPOINT ────────────
+app.get('/api/health', (req, res) => {
+    const dbStatus = isReady ? 'connected' : 'initializing';
+    res.json({
+        status: 'OK',
+        uptime: process.uptime(),
+        timestamp: new Date().toISOString(),
+        database: dbStatus,
+        memory: {
+            rss: `${Math.round(process.memoryUsage().rss / 1024 / 1024)}MB`,
+            heapUsed: `${Math.round(process.memoryUsage().heapUsed / 1024 / 1024)}MB`,
+        },
+    });
+});
 
 // Route imports
 app.use('/media', express.static(path.join(__dirname, 'media')));

@@ -106,6 +106,41 @@ router.get('/agents', (req, res) => {
             GROUP BY user_id
         `);
 
+        // Get all agent tickets in a single query with ROW_NUMBER for top 5 per agent
+        const agentTickets = dbAll(`
+            SELECT 
+                c.assigned_to as agent_id,
+                c.jid,
+                c.name,
+                s.name as session_name,
+                c.unread_count,
+                c.last_message,
+                c.tag,
+                ROW_NUMBER() OVER (PARTITION BY c.assigned_to ORDER BY c.last_timestamp DESC) as rn
+            FROM contacts c
+            JOIN sessions s ON c.session_id = s.id
+            WHERE c.assigned_to IS NOT NULL
+        `);
+
+        // Filter to get only top 5 tickets per agent
+        const top5Tickets = agentTickets.filter(t => t.rn <= 5);
+
+        // Group tickets by agent_id
+        const ticketsByAgent = {};
+        for (const ticket of top5Tickets) {
+            if (!ticketsByAgent[ticket.agent_id]) {
+                ticketsByAgent[ticket.agent_id] = [];
+            }
+            ticketsByAgent[ticket.agent_id].push({
+                jid: ticket.jid,
+                name: ticket.name,
+                session_name: ticket.session_name,
+                unread_count: ticket.unread_count,
+                last_message: ticket.last_message,
+                tag: ticket.tag
+            });
+        }
+
         for (let a of agents) {
             const countRow = ticketCounts.find(tc => tc.agent_id === a.id);
             a.ticket_count = countRow ? countRow.count : 0;
@@ -118,18 +153,9 @@ router.get('/agents', (req, res) => {
             a.last_active_at = activityRow ? activityRow.last_active : null;
             a.avg_response_time = null;
 
-            // Optional: top 5 tickets still needs a query if we want precise details, 
-            // but we can optimize this further if many agents have thousands of tickets.
-            a.tickets = dbAll(`
-                SELECT c.jid, c.name, s.name as session_name, c.unread_count, c.last_message, c.tag 
-                FROM contacts c 
-                JOIN sessions s ON c.session_id = s.id 
-                WHERE c.assigned_to = ?
-                LIMIT 5
-            `, [a.id]);
+            // Use pre-fetched tickets instead of N+1 queries
+            a.tickets = ticketsByAgent[a.id] || [];
         }
-        // Note: We still do a query per agent for the "preview tickets", 
-        // but the main stats are now bulk-loaded.
 
         res.json(agents);
     } catch (error) {

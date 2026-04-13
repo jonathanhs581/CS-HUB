@@ -1,6 +1,6 @@
 const router = require('express').Router();
 const crypto = require('crypto');
-const { dbGet, dbRun, dbAll, saveDB, saveDBNow } = require('../db');
+const { dbGet, dbRun, dbAll, saveDB, saveDBNow, dbTransaction } = require('../db');
 const authMiddleware = require('../middleware/authMiddleware');
 const { requireRole } = require('../middleware/roleMiddleware');
 const { logAudit } = require('../utils/auditLogger');
@@ -159,6 +159,12 @@ router.post('/:id/send-media', authMiddleware, upload.single('file'), async (req
         const { jid, caption } = req.body;
         if (!jid) return res.status(400).json({ error: 'jid is required' });
         if (!req.file) return res.status(400).json({ error: 'File is required' });
+        if (caption && caption.length > 1000) {
+            return res.status(400).json({ error: 'Caption exceeds 1000 characters limit' });
+        }
+        if (req.file.originalname && req.file.originalname.length > 255) {
+            return res.status(400).json({ error: 'Filename exceeds 255 characters limit' });
+        }
 
         const { getSession } = require('../sessionManager');
         const sock = getSession(sessionId);
@@ -340,28 +346,34 @@ router.post('/:sessionId/contacts/:jid/transfer', authMiddleware, (req, res) => 
             return res.status(400).json({ error: 'AGENT_OFFLINE', message: 'Target agent is currently inactive.' });
         }
 
-        // Update contacts (No last_message overwrite) — Reset assigned_at for SLA restart
-        const transferTs = Math.floor(Date.now() / 1000);
-        dbRun('UPDATE contacts SET assigned_to = ?, assigned_at = ?, unread_count = unread_count + 1 WHERE session_id = ? AND jid = ?', [newUserId, transferTs, sessionId, jid]);
+        let updatedContact = null;
 
-        // Insert System Message
-        const timestamp = Math.floor(Date.now() / 1000);
-        const msgId = `sys_${Date.now()}`;
-        const systemText = `🔄 Chat ditransfer dari ${req.user.name} kepada ${assignedUser.name}`;
-        
-        dbRun(
-            'INSERT INTO messages (session_id, remote_jid, sender, message_text, timestamp, is_from_me, message_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
-            [sessionId, jid, 'SYSTEM', systemText, timestamp, 1, msgId]
-        );
+        // Wrap transfer operations in transaction for data consistency
+        dbTransaction(() => {
+            // Update contacts (No last_message overwrite) — Reset assigned_at for SLA restart
+            const transferTs = Math.floor(Date.now() / 1000);
+            dbRun('UPDATE contacts SET assigned_to = ?, assigned_at = ?, unread_count = unread_count + 1 WHERE session_id = ? AND jid = ?', [newUserId, transferTs, sessionId, jid]);
+
+            // Insert System Message
+            const timestamp = Math.floor(Date.now() / 1000);
+            const msgId = `sys_${Date.now()}`;
+            const systemText = `🔄 Chat ditransfer dari ${req.user.name} kepada ${assignedUser.name}`;
+            
+            dbRun(
+                'INSERT INTO messages (session_id, remote_jid, sender, message_text, timestamp, is_from_me, message_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
+                [sessionId, jid, 'SYSTEM', systemText, timestamp, 1, msgId]
+            );
+
+            // Fetch updated contact after transaction
+            updatedContact = dbGet('SELECT * FROM contacts WHERE session_id = ? AND jid = ?', [sessionId, jid]);
+        });
 
         saveDBNow();
 
-        const updatedContact = dbGet('SELECT * FROM contacts WHERE session_id = ? AND jid = ?', [sessionId, jid]);
-
         const io = req.app.get('io');
-        if (io) {
+        if (io && updatedContact) {
             const assignPayload = { sessionId, jid, assignedTo: { id: assignedUser.id, name: assignedUser.name }, fullContact: updatedContact };
-            const msgPayload = { sessionId, remoteJid: jid, sender: 'SYSTEM', messageText: systemText, timestamp, isFromMe: true };
+            const msgPayload = { sessionId, remoteJid: jid, sender: 'SYSTEM', messageText: `🔄 Chat ditransfer dari ${req.user.name} kepada ${assignedUser.name}`, timestamp: Math.floor(Date.now() / 1000), isFromMe: true };
 
             // Notify NEW agent (receiver) + super admins
             emitToUserAndAdmins(io, newUserId, 'contact-assigned', assignPayload);

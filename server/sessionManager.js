@@ -1,6 +1,7 @@
 const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, makeCacheableSignalKeyStore, fetchLatestBaileysVersion } = require('@whiskeysockets/baileys');
 const path = require('path');
 const fs = require('fs');
+const fsPromises = require('fs').promises;
 const qrcode = require('qrcode');
 const { dbRun, dbAll, dbGet, saveDB, saveDBNow, dbTransaction } = require('./db');
 const { emitToAssignedAndAdmins, emitGlobal, emitToSuperAdmins } = require('./utils/socketRoomManager');
@@ -12,6 +13,9 @@ const activeSessions = new Map();
 // Track reconnect attempts per session (prevent infinite loops)
 const reconnectAttempts = new Map();
 const MAX_RECONNECT_ATTEMPTS = 3;
+
+// Track participantNames per session for cleanup (prevent memory leak)
+const sessionParticipantNames = new Map();
 
 const AUTH_DIR = path.join(__dirname, 'auth_sessions');
 if (!fs.existsSync(AUTH_DIR)) {
@@ -103,8 +107,8 @@ async function createSession(sessionId, sessionName, io) {
                 keys: makeCacheableSignalKeyStore(state.keys, logger),
             },
             printQRInTerminal: false,
-            defaultQueryTimeoutMs: 60000,
-            connectTimeoutMs: 30000,
+            defaultQueryTimeoutMs: parseInt(process.env.WA_QUERY_TIMEOUT_MS) || 60000,
+            connectTimeoutMs: parseInt(process.env.WA_CONNECT_TIMEOUT_MS) || 30000,
             syncFullHistory: false,
             logger,
         });
@@ -126,6 +130,9 @@ async function createSession(sessionId, sessionName, io) {
     // ─── Helper: process & store a single message ───
     // Cache: participant JID → display name (built from pushName over time)
     const participantNames = new Map();
+    
+    // Store reference for cleanup when session closes
+    sessionParticipantNames.set(sessionId, participantNames);
 
     function resolveParticipantName(participantJid, pushName) {
         // If we have pushName, cache it and return
@@ -207,40 +214,66 @@ async function createSession(sessionId, sessionName, io) {
 
         if (mediaMessage) {
             try {
-                const { downloadMediaMessage } = require('@whiskeysockets/baileys');
-                const buffer = await downloadMediaMessage(msg, 'buffer', {}, {
-                    logger: console,
-                    reuploadRequest: sock.updateMediaMessage
-                });
+                // Check media size before downloading (protect disk space)
+                const MAX_MEDIA_SIZE_BYTES = 50 * 1024 * 1024; // 50MB
+                const estimatedSize = mediaMessage.fileLength
+                    ? (typeof mediaMessage.fileLength === 'object'
+                        ? (mediaMessage.fileLength.low || Number(mediaMessage.fileLength))
+                        : Number(mediaMessage.fileLength))
+                    : 0;
 
-                let ext = 'bin';
-                let folder = 'documents';
-
-                if (mediaMessage.mimetype) {
-                    media_type = mediaMessage.mimetype;
-                    if (media_type.includes('image')) { ext = 'jpg'; folder = 'images'; }
-                    else if (media_type.includes('video')) { ext = 'mp4'; folder = 'video'; }
-                    else if (media_type.includes('audio')) { ext = 'mp4'; folder = 'audio'; }
-                    if (msg.message.stickerMessage || m?.ephemeralMessage?.message?.stickerMessage) { ext = 'webp'; folder = 'images'; }
-                }
-
-                if (mediaMessage.fileName) {
-                    media_filename = mediaMessage.fileName;
-                    const parts = media_filename.split('.');
-                    if (parts.length > 1) ext = parts[parts.length - 1];
+                if (estimatedSize > MAX_MEDIA_SIZE_BYTES) {
+                    console.warn(`[${sessionId}] ⚠️  Media too large (${(estimatedSize / 1024 / 1024).toFixed(1)}MB > 50MB limit). Skipping download for ${remoteJid}`);
+                    if (!messageText) messageText = `[Media: File too large to download]`;
                 } else {
-                    media_filename = `media_${timestamp}.${ext}`;
+                    const { downloadMediaMessage } = require('@whiskeysockets/baileys');
+                    const buffer = await downloadMediaMessage(msg, 'buffer', {}, {
+                        logger: console,
+                        reuploadRequest: sock.updateMediaMessage
+                    });
+
+                    // Double-check actual buffer size after download
+                    if (buffer.length > MAX_MEDIA_SIZE_BYTES) {
+                        console.warn(`[${sessionId}] ⚠️  Downloaded media exceeds 50MB (${(buffer.length / 1024 / 1024).toFixed(1)}MB). Discarding.`);
+                        if (!messageText) messageText = `[Media: File too large to store]`;
+                    } else {
+                        let ext = 'bin';
+                        let folder = 'documents';
+
+                        if (mediaMessage.mimetype) {
+                            media_type = mediaMessage.mimetype;
+                            if (media_type.includes('image')) { ext = 'jpg'; folder = 'images'; }
+                            else if (media_type.includes('video')) { ext = 'mp4'; folder = 'video'; }
+                            else if (media_type.includes('audio')) { ext = 'mp4'; folder = 'audio'; }
+                            if (msg.message.stickerMessage || m?.ephemeralMessage?.message?.stickerMessage) { ext = 'webp'; folder = 'images'; }
+                        }
+
+                        if (mediaMessage.fileName) {
+                            media_filename = mediaMessage.fileName;
+                            const parts = media_filename.split('.');
+                            if (parts.length > 1) ext = parts[parts.length - 1];
+                        } else {
+                            media_filename = `media_${timestamp}.${ext}`;
+                        }
+
+                        media_size = buffer.length;
+
+                        const uniqueFilename = `${sessionId}_${messageId}_${timestamp}.${ext}`;
+                        const filePath = path.join(__dirname, 'media', folder, uniqueFilename);
+
+                        // Ensure directory exists
+                        const dirPath = path.join(__dirname, 'media', folder);
+                        if (!fs.existsSync(dirPath)) {
+                            fs.mkdirSync(dirPath, { recursive: true });
+                        }
+
+                        // Async write to avoid blocking event loop
+                        await fsPromises.writeFile(filePath, buffer);
+                        media_url = `/media/${folder}/${uniqueFilename}`;
+
+                        if (!messageText) messageText = `[Media: ${media_filename}]`;
+                    }
                 }
-
-                media_size = buffer.length;
-
-                const uniqueFilename = `${sessionId}_${messageId}_${timestamp}.${ext}`;
-                const filePath = path.join(__dirname, 'media', folder, uniqueFilename);
-
-                fs.writeFileSync(filePath, buffer);
-                media_url = `/media/${folder}/${uniqueFilename}`;
-
-                if (!messageText) messageText = `[Media: ${media_filename}]`;
             } catch (err) {
                 console.error('Failed to download media:', err.message);
             }
@@ -289,49 +322,61 @@ async function createSession(sessionId, sessionName, io) {
             });
 
             if (!isFromMe) {
-                // Feature: Auto Reopen Logic
+                // Feature: Auto Reopen Logic - Wrapped in transaction to prevent race condition
                 let ticketJustReopened = false;
                 if (existingContact?.ticket_status === 'closed') {
                     ticketJustReopened = true;
                     const { logAudit } = require('./utils/auditLogger');
                     const reopenTs = Math.floor(Date.now() / 1000);
                     let keepAssigned = false;
+                    let updatedContact = null;
 
-                    if (existingContact.assigned_to) {
-                        const maxSetting = dbGet("SELECT value FROM system_settings WHERE key='max_tickets_per_agent'");
-                        const maxTickets = parseInt(maxSetting?.value || '20');
-                        const agentRow = dbGet("SELECT status FROM users WHERE id = ?", [existingContact.assigned_to]);
-                        
-                        if (agentRow && agentRow.status === 'online') {
-                            const tcRow = dbGet("SELECT COUNT(*) as count FROM contacts WHERE assigned_to = ? AND ticket_status = 'open'", [existingContact.assigned_to]);
-                            if ((tcRow?.count || 0) < maxTickets) {
+                    // Use transaction to ensure atomicity
+                    dbTransaction(() => {
+                        // Re-fetch contact to ensure it's still closed (race condition check)
+                        // Combined query: contact + agent status + ticket count in one JOIN
+                        const currentContact = dbGet('SELECT c.ticket_status, c.assigned_to, u.status as agent_status, tc.count as agent_ticket_count FROM contacts c LEFT JOIN users u ON u.id = c.assigned_to LEFT JOIN (SELECT assigned_to, COUNT(*) as count FROM contacts WHERE ticket_status = ? GROUP BY assigned_to) tc ON tc.assigned_to = c.assigned_to WHERE c.session_id = ? AND c.jid = ?', ['open', sessionId, remoteJid]);
+                        if (!currentContact || currentContact.ticket_status !== 'closed') {
+                            console.log(`[${sessionId}] ℹ️  Ticket already reopened by another process, skipping`);
+                            return;
+                        }
+
+                        if (currentContact.assigned_to) {
+                            const maxSetting = dbGet("SELECT value FROM system_settings WHERE key='max_tickets_per_agent'");
+                            const maxTickets = parseInt(maxSetting?.value || '20');
+                            
+                            if (currentContact.agent_status === 'online' && (currentContact.agent_ticket_count || 0) < maxTickets) {
                                 keepAssigned = true;
                             }
                         }
-                    }
 
-                    if (keepAssigned) {
-                        dbRun("UPDATE contacts SET ticket_status = 'open', assigned_at = ? WHERE session_id = ? AND jid = ?", [reopenTs, sessionId, remoteJid]);
-                    } else {
-                        dbRun("UPDATE contacts SET ticket_status = 'open', assigned_to = NULL, assigned_at = NULL WHERE session_id = ? AND jid = ?", [sessionId, remoteJid]);
-                    }
+                        if (keepAssigned) {
+                            dbRun("UPDATE contacts SET ticket_status = 'open', assigned_at = ? WHERE session_id = ? AND jid = ?", [reopenTs, sessionId, remoteJid]);
+                        } else {
+                            dbRun("UPDATE contacts SET ticket_status = 'open', assigned_to = NULL, assigned_at = NULL WHERE session_id = ? AND jid = ?", [sessionId, remoteJid]);
+                        }
 
-                    const sysMsgId = `sys_${Date.now()}_${Math.random().toString(36).substring(2,6)}`;
-                    const sysText = "⚠️ Tiket otomatis dibuka kembali karena pesan baru dari pelanggan";
-                    dbRun(
-                        "INSERT INTO messages (session_id, remote_jid, sender, message_text, timestamp, is_from_me, message_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                        [sessionId, remoteJid, 'system', sysText, reopenTs, 0, sysMsgId]
-                    );
+                        const sysMsgId = `sys_${Date.now()}_${Math.random().toString(36).substring(2,6)}`;
+                        const sysText = "⚠️ Tiket otomatis dibuka kembali karena pesan baru dari pelanggan";
+                        dbRun(
+                            "INSERT INTO messages (session_id, remote_jid, sender, message_text, timestamp, is_from_me, message_id) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                            [sessionId, remoteJid, 'system', sysText, reopenTs, 0, sysMsgId]
+                        );
 
-                    logAudit({ userId: 'system', userName: 'System', userRole: 'system', action: 'ticket_auto_reopened', targetType: 'contact', targetId: remoteJid, targetLabel: contactName, detail: keepAssigned ? "Reassigned to " + existingContact.assigned_to : 'Unassigned/Pool' });
-
-                    const updatedContact = dbGet('SELECT * FROM contacts WHERE session_id = ? AND jid = ?', [sessionId, remoteJid]);
-                    emitToAssignedAndAdmins(io, updatedContact?.assigned_to, 'ticket-reopened', { sessionId, jid: remoteJid, reopenedBy: 'system', contact: updatedContact });
-                    
-                    emitToAssignedAndAdmins(io, updatedContact?.assigned_to, 'new-message', {
-                        sessionId, remoteJid, sender: 'system', messageText: sysText, timestamp: reopenTs,
-                        isFromMe: false, messageId: sysMsgId, isGroup: false
+                        // Fetch updated contact after transaction
+                        updatedContact = dbGet('SELECT * FROM contacts WHERE session_id = ? AND jid = ?', [sessionId, remoteJid]);
                     });
+
+                    if (updatedContact) {
+                        logAudit({ userId: 'system', userName: 'System', userRole: 'system', action: 'ticket_auto_reopened', targetType: 'contact', targetId: remoteJid, targetLabel: contactName, detail: keepAssigned ? "Reassigned to " + existingContact.assigned_to : 'Unassigned/Pool' });
+
+                        emitToAssignedAndAdmins(io, updatedContact?.assigned_to, 'ticket-reopened', { sessionId, jid: remoteJid, reopenedBy: 'system', contact: updatedContact });
+                        
+                        emitToAssignedAndAdmins(io, updatedContact?.assigned_to, 'new-message', {
+                            sessionId, remoteJid, sender: 'system', messageText: "⚠️ Tiket otomatis dibuka kembali karena pesan baru dari pelanggan", timestamp: reopenTs,
+                            isFromMe: false, messageId: `sys_${reopenTs}`, isGroup: false
+                        });
+                    }
                 }
 
                 // Scoped unread update: only to assigned agent + super admins
@@ -383,6 +428,14 @@ async function createSession(sessionId, sessionName, io) {
             dbRun('UPDATE sessions SET status = ? WHERE id = ?', ['disconnected', sessionId]);
             emitGlobal(io, 'connection-status', { sessionId, status: 'disconnected' });
             activeSessions.delete(sessionId);
+
+            // Cleanup participantNames Map to prevent memory leak
+            const participantNames = sessionParticipantNames.get(sessionId);
+            if (participantNames) {
+                participantNames.clear();
+                sessionParticipantNames.delete(sessionId);
+                console.log(`[${sessionId}] ✅ Cleaned up participantNames Map (${participantNames.size} entries freed)`);
+            }
 
             if (shouldReconnect) {
                 const attempts = (reconnectAttempts.get(sessionId) || 0) + 1;
@@ -641,6 +694,15 @@ function deleteSession(sessionId) {
         activeSessions.delete(sessionId);
     }
     reconnectAttempts.delete(sessionId);
+
+    // Cleanup participantNames Map to prevent memory leak
+    const participantNames = sessionParticipantNames.get(sessionId);
+    if (participantNames) {
+        participantNames.clear();
+        sessionParticipantNames.delete(sessionId);
+        console.log(`[${sessionId}] ✅ Cleaned up participantNames Map in deleteSession`);
+    }
+
     const sessionDir = path.join(AUTH_DIR, sessionId);
     if (fs.existsSync(sessionDir)) {
         fs.rmSync(sessionDir, { recursive: true, force: true });
@@ -673,6 +735,15 @@ async function restoreSession(sessionId, io) {
         activeSessions.delete(sessionId);
     }
     reconnectAttempts.delete(sessionId);
+
+    // Cleanup participantNames Map to prevent memory leak
+    const participantNames = sessionParticipantNames.get(sessionId);
+    if (participantNames) {
+        participantNames.clear();
+        sessionParticipantNames.delete(sessionId);
+        console.log(`[${sessionId}] ✅ Cleaned up participantNames Map in restoreSession`);
+    }
+
     await createSession(session.id, session.name, io);
     return { id: session.id, name: session.name, status: 'scanning' };
 }
@@ -686,6 +757,15 @@ async function newQRSession(sessionId, io) {
         activeSessions.delete(sessionId);
     }
     reconnectAttempts.delete(sessionId);
+
+    // Cleanup participantNames Map to prevent memory leak
+    const participantNames = sessionParticipantNames.get(sessionId);
+    if (participantNames) {
+        participantNames.clear();
+        sessionParticipantNames.delete(sessionId);
+        console.log(`[${sessionId}] ✅ Cleaned up participantNames Map in newQRSession`);
+    }
+
     const sessionDir = path.join(AUTH_DIR, sessionId);
     if (fs.existsSync(sessionDir)) {
         fs.rmSync(sessionDir, { recursive: true, force: true });
