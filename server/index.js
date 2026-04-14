@@ -9,7 +9,7 @@ require('dotenv').config();
 const helmet = require('helmet');
 const compression = require('compression');
 
-const { initDB, dbGet } = require('./db');
+const { initDB, prisma } = require('./db');
 const { sendMessage, restoreAllSessions } = require('./sessionManager');
 const { verifyToken } = require('./auth');
 const { logAudit } = require('./utils/auditLogger');
@@ -88,7 +88,7 @@ const { assignPendingContactsToAgent } = require('./utils/autoAssign');
 const { ROLES } = require('./utils/constants');
 
 // JWT authentication middleware for Socket.IO
-io.use((socket, next) => {
+io.use(async (socket, next) => {
     // Guard: reject connections if DB is not yet initialized
     if (!isReady) {
         console.warn('[SocketAuth] ⚠️  Rejected connection — server not ready yet');
@@ -99,7 +99,7 @@ io.use((socket, next) => {
     try {
         const payload = verifyToken(token);
         // Enrich with name and role from DB (same as authMiddleware)
-        const userRow = dbGet('SELECT name, role FROM users WHERE id = ?', [payload.userId]);
+        const userRow = await prisma.user.findUnique({ where: { id: payload.userId } });
         socket.user = {
             userId: payload.userId,
             role: userRow?.role || payload.role,
@@ -127,7 +127,7 @@ io.on('connection', (socket) => {
 
     // ── 2. Register in online tracking ──
     addSocket(userId, socket.id);
-    markUserOnline(io, userId);
+    markUserOnline(io, userId).catch(err => console.error('[Socket] markUserOnline error:', err.message));
 
     // ── 3. Auto-assign pending tickets when an agent comes online ──
     if (role === ROLES.AGENT) {
@@ -140,7 +140,7 @@ io.on('connection', (socket) => {
         try {
             const result = await sendMessage(sessionId, jid, text);
             console.log(`[send-message] ✅ Sent! messageId=${result.messageId}`);
-            logAudit({ userId: socket.user.userId, userName: socket.user.name, userRole: socket.user.role, action: 'message_sent', targetType: 'contact', targetId: jid, detail: (text || '').substring(0, 50), ipAddress: socket.handshake.address });
+            logAudit({ userId: socket.user.userId, userName: socket.user.name, userRole: socket.user.role, action: 'message_sent', targetType: 'contact', targetId: jid, detail: (text || '').substring(0, 50), ipAddress: socket.handshake.address }).catch(() => {});
             socket.emit('message-sent', {
                 sessionId,
                 remoteJid: jid,
@@ -160,7 +160,7 @@ io.on('connection', (socket) => {
         console.log(`[Socket] ❌ Disconnected: ${socket.id} | user=${userId}`);
         const isFullyOffline = removeSocket(userId, socket.id);
         if (isFullyOffline) {
-            markUserOffline(io, userId);
+            markUserOffline(io, userId).catch(err => console.error('[Socket] markUserOffline error:', err.message));
             console.log(`[Socket] 📴 ${name} is FULLY OFFLINE (no remaining tabs)`);
         } else {
             console.log(`[Socket] ℹ️  ${name} still has other active tabs`);
@@ -215,17 +215,9 @@ process.on('uncaughtException', (err, origin) => {
     console.error(err.stack || err);
     writeCrashLog(`UncaughtException (origin: ${origin})`, err);
 
-    // Emergency DB save — use try/catch to avoid secondary crash
-    try {
-        const { saveDBNow } = require('./db');
-        if (typeof saveDBNow === 'function') {
-            console.log('[UncaughtException] 💾 Attempting emergency DB save...');
-            saveDBNow();
-            console.log('[UncaughtException] ✅ Emergency save completed.');
-        }
-    } catch (saveErr) {
-        console.error('[UncaughtException] ❌ Emergency save failed:', saveErr.message);
-    }
+    // Emergency DB save — no longer needed for Prisma
+    // (Prisma writes are immediate, so state isn't lost on crash)
+    console.log('[UncaughtException] ✅ Emergency DB state is safe with Postgres.');
 
     // Track rapid sequential crashes (3 within 30s = bail out)
     if (now - lastUncaughtTime < 30000) {
@@ -274,15 +266,8 @@ function gracefulShutdown(reason = 'UNKNOWN') {
     } catch (_) {}
 
     // 3. Emergency DB save
-    try {
-        const { saveDBNow } = require('./db');
-        if (typeof saveDBNow === 'function') {
-            saveDBNow();
-            console.log('[Shutdown] 💾 Final DB save completed.');
-        }
-    } catch (saveErr) {
-        console.error('[Shutdown] ❌ DB save failed:', saveErr.message);
-    }
+    // (No longer needed with Prisma/Postgres, state is automatically saved)
+    console.log('[Shutdown] 💾 Database state is preserved with Postgres.');
 
     // 4. Allow 5 seconds for drain, then force exit
     setTimeout(() => {

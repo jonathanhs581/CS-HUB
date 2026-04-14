@@ -1,5 +1,5 @@
 const router = require('express').Router();
-const { dbGet, dbAll } = require('../db');
+const { prisma } = require('../db');
 const authMiddleware = require('../middleware/authMiddleware');
 const { requireRole } = require('../middleware/roleMiddleware');
 const asyncHandler = require('../utils/asyncHandler');
@@ -17,42 +17,35 @@ router.get('/', authMiddleware, requireRole(ROLES.SUPER_ADMIN), asyncHandler(asy
     );
     const offset = (page - 1) * limit;
 
-    const clauses = [];
-    const params = [];
+    const whereClause = {};
 
     // Filter by action
     if (req.query.action && req.query.action !== 'Semua Aksi') {
-        clauses.push('action = ?');
-        params.push(req.query.action);
+        whereClause.action = req.query.action;
     }
 
     // Filter by user
     if (req.query.userId && req.query.userId !== 'Semua User') {
-        clauses.push('user_id = ?');
-        params.push(req.query.userId);
+        whereClause.userId = req.query.userId;
     }
 
     // Filter by date range (UNIX timestamp)
-    if (req.query.from) {
-        clauses.push('created_at >= ?');
-        params.push(toSafeInt(req.query.from));
+    if (req.query.from || req.query.to) {
+        whereClause.createdAt = {};
+        if (req.query.from) whereClause.createdAt.gte = toSafeInt(req.query.from);
+        if (req.query.to) whereClause.createdAt.lte = toSafeInt(req.query.to);
     }
-    if (req.query.to) {
-        clauses.push('created_at <= ?');
-        params.push(toSafeInt(req.query.to));
-    }
-
-    const whereSql = clauses.length > 0 ? 'WHERE ' + clauses.join(' AND ') : '';
 
     // Get total count for pagination
-    const countRes = dbGet(`SELECT COUNT(*) as total FROM audit_logs ${whereSql}`, params);
-    const total = countRes ? countRes.total : 0;
+    const total = await prisma.auditLog.count({ where: whereClause });
 
     // Get paginated logs
-    const logs = dbAll(
-        `SELECT * FROM audit_logs ${whereSql} ORDER BY created_at DESC LIMIT ? OFFSET ?`,
-        [...params, limit, offset]
-    );
+    const logs = await prisma.auditLog.findMany({
+        where: whereClause,
+        orderBy: { createdAt: 'desc' },
+        take: limit,
+        skip: offset
+    });
 
     res.json({
         logs,
@@ -66,7 +59,11 @@ router.get('/', authMiddleware, requireRole(ROLES.SUPER_ADMIN), asyncHandler(asy
  * Get list of unique actions for filter dropdown
  */
 router.get('/actions', authMiddleware, requireRole(ROLES.SUPER_ADMIN), asyncHandler(async (req, res) => {
-    const actions = dbAll('SELECT DISTINCT action FROM audit_logs ORDER BY action ASC');
+    const actions = await prisma.auditLog.findMany({
+        select: { action: true },
+        distinct: ['action'],
+        orderBy: { action: 'asc' }
+    });
     res.json(actions.map(a => a.action));
 }));
 

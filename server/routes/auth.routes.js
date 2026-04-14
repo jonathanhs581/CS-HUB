@@ -1,5 +1,5 @@
 const router = require('express').Router();
-const { dbGet, dbRun, saveDB } = require('../db');
+const { prisma } = require('../db');
 const { generateToken, comparePassword } = require('../auth');
 const authMiddleware = require('../middleware/authMiddleware');
 const { logAudit } = require('../utils/auditLogger');
@@ -22,28 +22,30 @@ router.post('/login', loginRateLimiter, asyncHandler(async (req, res) => {
     const cleanEmail = email.toLowerCase().trim();
     const ipAddress = getClientIp(req);
 
-    const user = dbGet('SELECT * FROM users WHERE email = ?', [cleanEmail]);
+    const user = await prisma.user.findUnique({ where: { email: cleanEmail } });
     
     // Check user existence and password
-    if (!user || !(await comparePassword(password, user.password_hash))) {
-        recordFailedAttempt(cleanEmail);
+    if (!user || !(await comparePassword(password, user.passwordHash))) {
+        await recordFailedAttempt(cleanEmail);
         const masked = maskEmail(cleanEmail);
         logAudit({
             userId: 'unknown', userName: 'unknown', userRole: 'unknown',
             action: 'login_failed', detail: `Email: ${masked}`, ipAddress
-        });
+        }).catch(() => {});
         return res.status(401).json({ error: 'Invalid credentials' });
     }
 
     // Success: Clear attempts and update status
-    clearAttempts(cleanEmail);
-    dbRun('UPDATE users SET status = ? WHERE id = ?', [USER_STATUS.ONLINE, user.id]);
-    saveDB();
+    await clearAttempts(cleanEmail);
+    await prisma.user.update({
+        where: { id: user.id },
+        data: { status: USER_STATUS.ONLINE }
+    });
 
     logAudit({
         userId: user.id, userName: user.name, userRole: user.role,
         action: 'login', detail: 'Login berhasil', ipAddress
-    });
+    }).catch(() => {});
 
     const token = generateToken(user.id, user.role);
     return res.json({
@@ -59,10 +61,12 @@ router.post('/logout', authMiddleware, asyncHandler(async (req, res) => {
     logAudit({
         userId: req.user.userId, userName: req.user.name, userRole: req.user.role,
         action: 'logout', ipAddress: getClientIp(req)
-    });
+    }).catch(() => {});
     
-    dbRun('UPDATE users SET status = ? WHERE id = ?', [USER_STATUS.OFFLINE, req.user.userId]);
-    saveDB();
+    await prisma.user.update({
+        where: { id: req.user.userId },
+        data: { status: USER_STATUS.OFFLINE }
+    });
     
     res.json({ success: true });
 }));
@@ -71,7 +75,10 @@ router.post('/logout', authMiddleware, asyncHandler(async (req, res) => {
  * Get current user session info
  */
 router.get('/me', authMiddleware, asyncHandler(async (req, res) => {
-    const user = dbGet('SELECT id, name, email, role, status FROM users WHERE id = ?', [req.user.userId]);
+    const user = await prisma.user.findUnique({
+        where: { id: req.user.userId },
+        select: { id: true, name: true, email: true, role: true, status: true }
+    });
     if (!user) return res.status(404).json({ error: 'User not found' });
     res.json(user);
 }));
@@ -87,18 +94,27 @@ router.patch('/status', authMiddleware, asyncHandler(async (req, res) => {
         return res.status(400).json({ error: 'Invalid status' });
     }
 
-    const target = dbGet('SELECT status FROM users WHERE id = ?', [req.user.userId]);
+    const target = await prisma.user.findUnique({
+        where: { id: req.user.userId },
+        select: { status: true }
+    });
     const oldStatus = target ? target.status : USER_STATUS.OFFLINE;
 
-    dbRun('UPDATE users SET status = ? WHERE id = ?', [status, req.user.userId]);
-    saveDB();
+    await prisma.user.update({
+        where: { id: req.user.userId },
+        data: { status }
+    });
 
     logAudit({
         userId: req.user.userId, userName: req.user.name, userRole: req.user.role,
         action: 'user_status', detail: `${oldStatus} → ${status}`, ipAddress: getClientIp(req)
+    }).catch(() => {});
+
+    const user = await prisma.user.findUnique({
+        where: { id: req.user.userId },
+        select: { id: true, name: true, email: true, role: true, status: true }
     });
 
-    const user = dbGet('SELECT id, name, email, role, status FROM users WHERE id = ?', [req.user.userId]);
     const io = req.app.get('io');
     
     if (io) {

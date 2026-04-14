@@ -545,9 +545,13 @@ export default function App() {
     const handleCreateSession = async (name) => {
         setIsCreating(true);
         try {
-            // Set the name ref BEFORE the POST so we have it ready
+            // Set the name ref and modal state BEFORE the POST
+            // so QR events arriving during the fetch are accepted
             setPendingSessionName(name);
             pendingSessionNameRef.current = name;
+            setShowQRModal(true);
+            showQRModalRef.current = true; // Force-sync ref immediately (don't wait for useEffect)
+            setModalStatus('scanning');
 
             const res = await authFetch(`${API}/sessions`, {
                 method: 'POST',
@@ -558,10 +562,9 @@ export default function App() {
             const data = await res.json();
             console.log('[Create session response]', data);
 
-            // Set both state AND ref immediately
+            // Set both state AND ref immediately after POST returns
             setPendingSessionId(data.id);
             pendingSessionIdRef.current = data.id;
-            setModalStatus('scanning');
         } catch (err) {
             console.error('Failed to create session:', err);
             setModalStatus('');

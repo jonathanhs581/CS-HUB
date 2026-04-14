@@ -1,11 +1,11 @@
 const router = require('express').Router();
-const { dbGet, dbRun, dbAll, saveDB } = require('../db');
+const { prisma } = require('../db');
 const authMiddleware = require('../middleware/authMiddleware');
 const { requireRole } = require('../middleware/roleMiddleware');
 
-router.get('/', authMiddleware, requireRole('super_admin'), (req, res) => {
+router.get('/', authMiddleware, requireRole('super_admin'), async (req, res) => {
     try {
-        const rows = dbAll('SELECT key, value FROM system_settings');
+        const rows = await prisma.systemSetting.findMany({ select: { key: true, value: true } });
         const result = {};
         for (const row of rows) {
             const numVal = Number(row.value);
@@ -18,10 +18,10 @@ router.get('/', authMiddleware, requireRole('super_admin'), (req, res) => {
 });
 
 // Public SLA settings — accessible to ALL authenticated users (agents need this for the timer)
-router.get('/sla', authMiddleware, (req, res) => {
+router.get('/sla', authMiddleware, async (req, res) => {
     try {
-        const yellow = dbGet("SELECT value FROM system_settings WHERE key = 'sla_yellow_mins'");
-        const red = dbGet("SELECT value FROM system_settings WHERE key = 'sla_red_mins'");
+        const yellow = await prisma.systemSetting.findUnique({ where: { key: 'sla_yellow_mins' } });
+        const red = await prisma.systemSetting.findUnique({ where: { key: 'sla_red_mins' } });
         res.json({
             sla_yellow_mins: parseInt(yellow?.value || '15'),
             sla_red_mins: parseInt(red?.value || '60'),
@@ -29,32 +29,54 @@ router.get('/sla', authMiddleware, (req, res) => {
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-router.patch('/', authMiddleware, requireRole('super_admin'), (req, res) => {
+router.patch('/', authMiddleware, requireRole('super_admin'), async (req, res) => {
     try {
-        const { max_tickets_per_agent, auto_assign_enabled } = req.body;
+        const { max_tickets_per_agent, auto_assign_enabled, sla_yellow_mins, sla_red_mins } = req.body;
         const now = Math.floor(Date.now() / 1000);
+        
+        const updates = [];
+
         if (max_tickets_per_agent !== undefined) {
             const v = parseInt(max_tickets_per_agent);
             if (isNaN(v) || v < 1 || v > 100) return res.status(400).json({ error: 'max_tickets_per_agent must be 1-100' });
-            dbRun('UPDATE system_settings SET value=?, updated_by=?, updated_at=? WHERE key=?', [String(v), req.user.userId, now, 'max_tickets_per_agent']);
+            updates.push(prisma.systemSetting.upsert({
+                where: { key: 'max_tickets_per_agent' },
+                create: { key: 'max_tickets_per_agent', value: String(v), updatedBy: req.user.userId, updatedAt: now },
+                update: { value: String(v), updatedBy: req.user.userId, updatedAt: now }
+            }));
         }
+
         if (auto_assign_enabled !== undefined) {
-            dbRun('UPDATE system_settings SET value=?, updated_by=?, updated_at=? WHERE key=?', [auto_assign_enabled ? 'true' : 'false', req.user.userId, now, 'auto_assign_enabled']);
+            updates.push(prisma.systemSetting.upsert({
+                where: { key: 'auto_assign_enabled' },
+                create: { key: 'auto_assign_enabled', value: auto_assign_enabled ? 'true' : 'false', updatedBy: req.user.userId, updatedAt: now },
+                update: { value: auto_assign_enabled ? 'true' : 'false', updatedBy: req.user.userId, updatedAt: now }
+            }));
         }
-        // SLA configuration
-        const { sla_yellow_mins, sla_red_mins } = req.body;
+
         if (sla_yellow_mins !== undefined) {
             const v = parseInt(sla_yellow_mins);
             if (isNaN(v) || v < 1 || v > 1440) return res.status(400).json({ error: 'sla_yellow_mins must be 1-1440' });
-            dbRun('UPDATE system_settings SET value=?, updated_by=?, updated_at=? WHERE key=?', [String(v), req.user.userId, now, 'sla_yellow_mins']);
+            updates.push(prisma.systemSetting.upsert({
+                where: { key: 'sla_yellow_mins' },
+                create: { key: 'sla_yellow_mins', value: String(v), updatedBy: req.user.userId, updatedAt: now },
+                update: { value: String(v), updatedBy: req.user.userId, updatedAt: now }
+            }));
         }
+
         if (sla_red_mins !== undefined) {
             const v = parseInt(sla_red_mins);
             if (isNaN(v) || v < 1 || v > 1440) return res.status(400).json({ error: 'sla_red_mins must be 1-1440' });
-            dbRun('UPDATE system_settings SET value=?, updated_by=?, updated_at=? WHERE key=?', [String(v), req.user.userId, now, 'sla_red_mins']);
+            updates.push(prisma.systemSetting.upsert({
+                where: { key: 'sla_red_mins' },
+                create: { key: 'sla_red_mins', value: String(v), updatedBy: req.user.userId, updatedAt: now },
+                update: { value: String(v), updatedBy: req.user.userId, updatedAt: now }
+            }));
         }
-        saveDB();
-        const rows = dbAll('SELECT key, value FROM system_settings');
+
+        if (updates.length > 0) await prisma.$transaction(updates);
+
+        const rows = await prisma.systemSetting.findMany({ select: { key: true, value: true } });
         const result = {};
         for (const row of rows) {
             const numVal = Number(row.value);
@@ -66,24 +88,31 @@ router.patch('/', authMiddleware, requireRole('super_admin'), (req, res) => {
     } catch (err) { res.status(500).json({ error: err.message }); }
 });
 
-// Since the request asks settings.routes.js to handle /api/agents/workload
-router.get('/agents/workload', authMiddleware, requireRole('super_admin', 'supervisor'), (req, res) => {
+router.get('/agents/workload', authMiddleware, requireRole('super_admin', 'supervisor'), async (req, res) => {
     try {
-        const maxSetting = dbGet("SELECT value FROM system_settings WHERE key='max_tickets_per_agent'");
+        const maxSetting = await prisma.systemSetting.findUnique({ where: { key: 'max_tickets_per_agent' } });
         const maxTickets = parseInt(maxSetting?.value || '20');
-        const agents = dbAll(`
-            SELECT u.id, u.name, u.status,
-            COUNT(c.id) as ticket_count
-            FROM users u
-            LEFT JOIN contacts c ON c.assigned_to = u.id
-            WHERE u.role = 'agent'
-            GROUP BY u.id
-            ORDER BY u.name ASC
-        `);
-        const unassigned = dbGet('SELECT COUNT(*) as cnt FROM contacts WHERE assigned_to IS NULL');
+
+        const unassigned_count = await prisma.contact.count({ where: { assignedTo: null } });
+
+        const agents = await prisma.user.findMany({
+            where: { role: 'agent' },
+            select: {
+                id: true, name: true, status: true,
+                _count: { select: { contacts: true } } // contacts relation assumes mapping in schema
+            },
+            orderBy: { name: 'asc' }
+        });
+
         res.json({
-            agents: agents.map(a => ({ ...a, max_tickets: maxTickets })),
-            unassigned_count: unassigned?.cnt || 0
+            agents: agents.map(a => ({
+                id: a.id,
+                name: a.name,
+                status: a.status,
+                ticket_count: a._count.contacts,
+                max_tickets: maxTickets
+            })),
+            unassigned_count
         });
     } catch (err) { res.status(500).json({ error: err.message }); }
 });

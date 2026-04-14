@@ -1,7 +1,7 @@
 const { verifyToken } = require('../auth');
-const { dbGet } = require('../db');
+const { prisma } = require('../db');
 
-function authMiddleware(req, res, next) {
+async function authMiddleware(req, res, next) {
     const authHeader = req.headers['authorization'];
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
         return res.status(401).json({ error: 'Unauthorized' });
@@ -11,7 +11,10 @@ function authMiddleware(req, res, next) {
     try {
         const payload = verifyToken(token);
         // Verify user still exists in DB and role hasn't changed since token was issued
-        const userRow = dbGet('SELECT name, role, status FROM users WHERE id = ?', [payload.userId]);
+        const userRow = await prisma.user.findUnique({
+             where: { id: payload.userId },
+             select: { name: true, role: true, status: true }
+        });
         if (!userRow) {
             return res.status(401).json({ error: 'User no longer exists' });
         }

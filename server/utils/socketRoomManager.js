@@ -13,7 +13,7 @@
  *   • 'agent_{userId}'    — per-agent room (joins on connect)
  */
 
-const { dbRun, dbGet, saveDB } = require('../db');
+const { prisma } = require('../db');
 const { ROLES, USER_STATUS } = require('./constants');
 
 // ──────────── In-Memory Online Tracking ────────────
@@ -64,17 +64,17 @@ function getOnlineUserIds() {
  * Get all online user IDs that have the 'agent' role.
  * Cross-references in-memory sockets with DB role.
  */
-function getOnlineAgentIds() {
+async function getOnlineAgentIds() {
     const onlineIds = getOnlineUserIds();
     if (onlineIds.length === 0) return [];
 
-    // Query DB to filter only agents
-    const placeholders = onlineIds.map(() => '?').join(',');
-    const { dbAll } = require('../db');
-    const agents = dbAll(
-        `SELECT id FROM users WHERE id IN (${placeholders}) AND role = ?`,
-        [...onlineIds, ROLES.AGENT]
-    );
+    const agents = await prisma.user.findMany({
+        where: {
+            id: { in: onlineIds },
+            role: ROLES.AGENT
+        },
+        select: { id: true }
+    });
     return agents.map(a => a.id);
 }
 
@@ -126,36 +126,54 @@ function emitGlobal(io, event, data) {
 /**
  * Mark user as online in DB and emit status update
  */
-function markUserOnline(io, userId) {
-    const user = dbGet('SELECT id, name, role, status FROM users WHERE id = ?', [userId]);
-    if (!user) return;
+async function markUserOnline(io, userId) {
+    try {
+        const user = await prisma.user.findUnique({ 
+            where: { id: userId }, 
+            select: { id: true, name: true, role: true, status: true }
+        });
+        if (!user) return;
 
-    dbRun('UPDATE users SET status = ? WHERE id = ?', [USER_STATUS.ONLINE, userId]);
-    saveDB();
+        await prisma.user.update({
+            where: { id: userId },
+            data: { status: USER_STATUS.ONLINE }
+        });
 
-    emitToSuperAdmins(io, 'user-status-update', {
-        userId: user.id,
-        name: user.name,
-        status: USER_STATUS.ONLINE,
-    });
+        emitToSuperAdmins(io, 'user-status-update', {
+            userId: user.id,
+            name: user.name,
+            status: USER_STATUS.ONLINE,
+        });
+    } catch (error) {
+        console.error('[SocketManager] Failed to mark user online:', error.message);
+    }
 }
 
 /**
  * Mark user as offline in DB and emit status update.
  * Only call when user has NO remaining sockets.
  */
-function markUserOffline(io, userId) {
-    const user = dbGet('SELECT id, name, role, status FROM users WHERE id = ?', [userId]);
-    if (!user) return;
+async function markUserOffline(io, userId) {
+    try {
+        const user = await prisma.user.findUnique({ 
+            where: { id: userId }, 
+            select: { id: true, name: true, role: true, status: true }
+        });
+        if (!user) return;
 
-    dbRun('UPDATE users SET status = ? WHERE id = ?', [USER_STATUS.OFFLINE, userId]);
-    saveDB();
+        await prisma.user.update({
+            where: { id: userId },
+            data: { status: USER_STATUS.OFFLINE }
+        });
 
-    emitToSuperAdmins(io, 'user-status-update', {
-        userId: user.id,
-        name: user.name,
-        status: USER_STATUS.OFFLINE,
-    });
+        emitToSuperAdmins(io, 'user-status-update', {
+            userId: user.id,
+            name: user.name,
+            status: USER_STATUS.OFFLINE,
+        });
+    } catch (error) {
+        console.error('[SocketManager] Failed to mark user offline:', error.message);
+    }
 }
 
 module.exports = {
