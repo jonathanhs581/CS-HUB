@@ -43,9 +43,24 @@ DIRECT_URL="postgresql://postgres.[YOUR_PROJECT_REF]:[YOUR_PASSWORD]@aws-0-ap-so
 # Other configuration
 PORT=3001
 NODE_ENV=development
+
+# Supabase Storage Configuration (For Media Uploads)
+SUPABASE_PROJECT_URL="https://[YOUR_PROJECT_ID].supabase.co"
+SUPABASE_ANON_KEY="your-anon-key-here"
 ```
 
-### 3. Backend Setup & Database Sync
+### 3. Cloud Storage Setup (Supabase)
+CS HUB uses Supabase Storage to store all incoming and outgoing WhatsApp media (images, documents, videos). 
+To ensure media formatting works and the backend can upload efficiently:
+
+1. Open your Supabase Dashboard and go to **Storage**.
+2. Create a new bucket and name it exactly `whatsapp-media`.
+3. Set the bucket as **Public** so that the frontend can read the images directly.
+4. Go to **Storage Configuration -> Policies** and create a new policy for the `whatsapp-media` bucket:
+   - **Allowed Operations**: `SELECT` and `INSERT`.
+   - **Target Roles**: `anon` or `public` (this allows the backend and frontend to safely insert media using the anonymous API key).
+
+### 4. Backend Setup & Database Sync
 Navigate to the server directory, install dependencies, and sync the Prisma schema to your remote Supabase database:
 
 ```bash
@@ -56,7 +71,7 @@ npm install
 npx prisma db push
 ```
 
-### 4. Running the Dashboard
+### 5. Running the Dashboard
 You need to run both the backend server and the frontend client simultaneously.
 
 **Start the Backend Server (Term 1):**

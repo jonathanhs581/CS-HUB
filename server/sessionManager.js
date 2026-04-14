@@ -6,6 +6,7 @@ const qrcode = require('qrcode');
 const { prisma } = require('./db');
 const { emitToAssignedAndAdmins, emitGlobal, emitToSuperAdmins } = require('./utils/socketRoomManager');
 const { mapContact } = require('./utils/fieldMapper');
+const { uploadMedia } = require('./utils/supabaseStorage');
 
 
 // Store active sockets
@@ -247,13 +248,14 @@ async function createSession(sessionId, sessionName, io) {
                         media_size = buffer.length;
 
                         const uniqueFilename = `${sessionId}_${messageId}_${timestamp}.${ext}`;
-                        const filePath = path.join(__dirname, 'media', folder, uniqueFilename);
-
-                        const dirPath = path.join(__dirname, 'media', folder);
-                        if (!fs.existsSync(dirPath)) fs.mkdirSync(dirPath, { recursive: true });
-
-                        await fsPromises.writeFile(filePath, buffer);
-                        media_url = `/media/${folder}/${uniqueFilename}`;
+                        
+                        // Upload media to Supabase Storage
+                        try {
+                            media_url = await uploadMedia(buffer, uniqueFilename, media_type || 'application/octet-stream');
+                        } catch (uploadErr) {
+                            console.error(`[${sessionId}] Supabase upload failed for ${uniqueFilename}:`, uploadErr);
+                            media_url = null; // Fallback so message might still be saved without media
+                        }
 
                         if (!messageText) messageText = `[Media: ${media_filename}]`;
                     }

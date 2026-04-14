@@ -11,6 +11,7 @@ const { emitToUserAndAdmins, emitToAssignedAndAdmins, emitGlobal, emitToSuperAdm
 const fs = require('fs');
 const path = require('path');
 const multer = require('multer');
+const { uploadMedia } = require('../utils/supabaseStorage');
 
 router.get('/', authMiddleware, async (req, res) => {
     try {
@@ -168,10 +169,13 @@ router.post('/:id/send-media', authMiddleware, upload.single('file'), async (req
         else if (mimetype.includes('audio')) folder = 'audio';
 
         const uniqueFilename = `${sessionId}_${messageId}_${timestamp}.${ext}`;
-        const filePath = path.join(__dirname, '..', 'media', folder, uniqueFilename);
-        fs.writeFileSync(filePath, buffer);
-
-        const media_url = `/media/${folder}/${uniqueFilename}`;
+        let media_url;
+        try {
+            media_url = await uploadMedia(buffer, uniqueFilename, mimetype || 'application/octet-stream');
+        } catch (uploadErr) {
+            console.error(`Supabase upload failed for ${uniqueFilename}:`, uploadErr);
+            return res.status(500).json({ error: 'Failed to upload media to cloud storage' });
+        }
 
         await prisma.message.create({
             data: {

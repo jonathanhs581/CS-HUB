@@ -72,7 +72,6 @@ app.get('/api/health', (req, res) => {
 });
 
 // Route imports
-app.use('/media', express.static(path.join(__dirname, 'media')));
 app.use('/api/auth', require('./routes/auth.routes'));
 app.use('/api/users', require('./routes/users.routes'));
 app.use('/api/sessions', require('./routes/sessions.routes'));

@@ -8,6 +8,13 @@ import AssignModal from './AssignModal';
 const API = 'http://localhost:3001/api';
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:3001';
 
+const getFileUrl = (url) => {
+    if (!url) return '';
+    console.log("RAW URL FROM DB:", url);
+    if (url.startsWith('http')) return url;
+    return `${API_BASE}${url}`;
+};
+
 const TAG_CONFIG = {
     billing: { label: '💳 Billing', bg: 'rgba(234, 179, 8, 0.15)', color: '#eab308' },
     teknis: { label: '🔧 Teknis', bg: 'rgba(56, 189, 248, 0.15)', color: '#38bdf8' },
@@ -761,30 +768,32 @@ export default function ChatWindow({ messages, contact, onSendMessage, onBack, u
                                     )}
 
                                     {/* Media Renderer */}
-                                    {msg.media_url && (
+                                    {msg.media_url && (() => {
+                                        console.log("DEBUG MEDIA URL:", msg.media_url);
+                                        return (
                                         <div style={{ marginBottom: 4, marginTop: showSenderName ? 4 : 0 }}>
                                             {(msg.media_type?.includes('image') || msg.media_url?.match(/\.(jpg|jpeg|png|gif)$/i)) ? (
                                                 <img
-                                                    src={`${API_BASE}${msg.media_url}`}
+                                                    src={getFileUrl(msg.media_url)}
                                                     alt="Image"
                                                     style={{ maxWidth: '280px', maxHeight: '240px', borderRadius: '8px', cursor: 'pointer', objectFit: 'cover' }}
-                                                    onClick={() => window.open(`${API_BASE}${msg.media_url}`, '_blank')}
+                                                    onClick={() => window.open(getFileUrl(msg.media_url), '_blank')}
                                                 />
                                             ) : (msg.media_type?.includes('video') || msg.media_url?.match(/\.(mp4|mov|avi)$/i)) ? (
-                                                <video src={`${API_BASE}${msg.media_url}`} style={{ maxWidth: '280px', borderRadius: '8px' }} controls />
+                                                <video src={getFileUrl(msg.media_url)} style={{ maxWidth: '280px', borderRadius: '8px' }} controls />
                                             ) : (msg.media_type?.includes('audio') || msg.media_url?.match(/\.(mp3|ogg|m4a|wav)$/i)) ? (
                                                 <audio controls style={{ width: '220px', height: '36px' }}>
-                                                    <source src={`${API_BASE}${msg.media_url}`} />
+                                                    <source src={getFileUrl(msg.media_url)} />
                                                 </audio>
                                             ) : (msg.media_type === 'sticker' || msg.media_url?.match(/\.webp$/i)) ? (
-                                                <img src={`${API_BASE}${msg.media_url}`}
+                                                <img src={getFileUrl(msg.media_url)}
                                                     style={{ width: '120px', height: '120px', objectFit: 'contain', background: 'transparent' }}
                                                     alt="Sticker" />
                                             ) : (
                                                 <div style={{
                                                     display: 'flex', alignItems: 'center', gap: '8px', padding: '10px',
                                                     background: 'rgba(255,255,255,0.1)', borderRadius: '8px', cursor: 'pointer'
-                                                }} onClick={() => window.open(`${API_BASE}${msg.media_url}`, '_blank')}>
+                                                }} onClick={() => window.open(getFileUrl(msg.media_url), '_blank')}>
                                                     <span style={{ fontSize: '24px' }}>📄</span>
                                                     <div>
                                                         <div style={{ fontWeight: 'bold', fontSize: '13px' }}>
@@ -797,7 +806,8 @@ export default function ChatWindow({ messages, contact, onSendMessage, onBack, u
                                                 </div>
                                             )}
                                         </div>
-                                    )}
+                                        );
+                                    })()}
 
                                     {msg.message_text && !['[Media]', '[Image]', '[Video]', '[Document]', '[Audio]', '📎 Media'].includes(msg.message_text) && (
                                         <p style={{
