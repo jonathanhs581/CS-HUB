@@ -19,6 +19,9 @@ const MAX_RECONNECT_ATTEMPTS = 3;
 // Track participantNames per session for cleanup (prevent memory leak)
 const sessionParticipantNames = new Map();
 
+// Track force deleted sessions to prevent zombie reconnects
+const forceDeletedSessions = new Set();
+
 const AUTH_DIR = path.join(__dirname, 'auth_sessions');
 if (!fs.existsSync(AUTH_DIR)) {
     fs.mkdirSync(AUTH_DIR, { recursive: true });
@@ -409,9 +412,10 @@ async function createSession(sessionId, sessionName, io) {
         if (connection === 'close') {
             const statusCode = lastDisconnect?.error?.output?.statusCode;
             const reason = lastDisconnect?.error?.message || 'Unknown';
-            console.log(`[${sessionId}] Connection closed. Code: ${statusCode}, Reason: ${reason}`);
+            const isForceDeleted = forceDeletedSessions.has(sessionId);
+            console.log(`[${sessionId}] Connection closed. Code: ${statusCode}, Reason: ${reason}, ForceDeleted: ${isForceDeleted}`);
 
-            const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
+            const shouldReconnect = !isForceDeleted && statusCode !== DisconnectReason.loggedOut;
             await prisma.session.updateMany({ where: { id: sessionId }, data: { status: 'disconnected' } });
             emitGlobal(io, 'connection-status', { sessionId, status: 'disconnected' });
             activeSessions.delete(sessionId);
@@ -436,8 +440,9 @@ async function createSession(sessionId, sessionName, io) {
                     console.log(`[${sessionId}] Max reconnect attempts reached.`);
                 }
             } else {
-                console.log(`[${sessionId}] Logged out. Cleaning auth.`);
+                console.log(`[${sessionId}] Logged out or force deleted. Cleaning auth.`);
                 if (fs.existsSync(sessionDir)) fs.rmSync(sessionDir, { recursive: true, force: true });
+                forceDeletedSessions.delete(sessionId);
             }
         }
 
@@ -601,8 +606,11 @@ function getSession(sessionId) {
 }
 
 async function deleteSession(sessionId) {
+    forceDeletedSessions.add(sessionId);
+
     const sock = activeSessions.get(sessionId);
     if (sock) {
+        try { sock.logout(); } catch (e) { }
         try { sock.end(); } catch (e) { }
         activeSessions.delete(sessionId);
     }
