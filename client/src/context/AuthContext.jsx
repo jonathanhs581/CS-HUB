@@ -1,70 +1,64 @@
 import { createContext, useContext, useState, useCallback, useEffect } from 'react';
-import axios from 'axios';
-
-const API = 'http://localhost:3001/api';
+import { useAuth as useClerkAuth, useUser, useClerk } from '@clerk/clerk-react';
 
 const AuthContext = createContext(null);
-
-// In-memory token (XSS safe) with sessionStorage as page-refresh fallback
 let memoryToken = null;
 
 export function AuthProvider({ children }) {
-    const [user, setUser] = useState(null);
+    const { getToken, isLoaded, isSignedIn } = useClerkAuth();
+    const { user } = useUser();
+    const clerk = useClerk();
     const [token, setToken] = useState(null);
-    const [isLoading, setIsLoading] = useState(true);
 
-    const setAuth = useCallback((tok, usr) => {
-        memoryToken = tok;
-        setToken(tok);
-        setUser(usr);
-        if (tok) {
-            sessionStorage.setItem('wa_token', tok);
-        } else {
-            sessionStorage.removeItem('wa_token');
+    const mappedUser = user
+        ? {
+            id: user.id,
+            name: user.fullName || user.firstName,
+            email: user.primaryEmailAddress?.emailAddress,
+            role: user.publicMetadata?.role || 'agent',
         }
-    }, []);
+        : null;
 
-    // Restore session on page load
     useEffect(() => {
-        const savedToken = sessionStorage.getItem('wa_token');
-        if (!savedToken) {
-            setIsLoading(false);
-            return;
-        }
-        axios.get(`${API}/auth/me`, {
-            headers: { Authorization: `Bearer ${savedToken}` }
-        })
-            .then(({ data }) => {
-                memoryToken = savedToken;
-                setToken(savedToken);
-                setUser(data);
-            })
-            .catch(() => {
-                sessionStorage.removeItem('wa_token');
-            })
-            .finally(() => setIsLoading(false));
-    }, []);
+        let active = true;
 
-    const login = useCallback(async (email, password) => {
-        const { data } = await axios.post(`${API}/auth/login`, { email, password });
-        setAuth(data.token, data.user);
-        return data;
-    }, [setAuth]);
+        async function syncToken() {
+            try {
+                if (!active) return;
+                if (!isLoaded || !isSignedIn) {
+                    memoryToken = null;
+                    setToken(null);
+                    return;
+                }
+                const clerkToken = await getToken();
+                if (!active) return;
+                memoryToken = clerkToken || null;
+                setToken(clerkToken || null);
+            } catch (_) {
+                if (!active) return;
+                memoryToken = null;
+                setToken(null);
+            }
+        }
+
+        syncToken();
+        return () => {
+            active = false;
+        };
+    }, [isSignedIn, isLoaded, getToken]);
+
+    const login = useCallback(async () => {
+        return null;
+    }, []);
 
     const logout = useCallback(async () => {
-        try {
-            if (memoryToken) {
-                await axios.post(`${API}/auth/logout`, {}, {
-                    headers: { Authorization: `Bearer ${memoryToken}` }
-                });
-            }
-        } catch { /* ignore */ } finally {
-            setAuth(null, null);
-        }
-    }, [setAuth]);
+        await clerk.signOut();
+        memoryToken = null;
+        setToken(null);
+    }, [clerk]);
 
     return (
-        <AuthContext.Provider value={{ user, token, isLoading, login, logout }}>
+        <AuthContext.Provider value={{ user: mappedUser, token, isLoading: !isLoaded, login, logout }}>
             {children}
         </AuthContext.Provider>
     );
@@ -76,7 +70,6 @@ export function useAuth() {
     return ctx;
 }
 
-// Helper for getting token imperatively (for socket.js etc.)
 export function getMemoryToken() {
     return memoryToken;
 }

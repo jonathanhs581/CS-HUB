@@ -23,14 +23,8 @@ const LIMITS = {
     CANNED_TITLE_MAX_LENGTH: 100
 };
 
-const RATE_LIMIT = {
-    MAX_ATTEMPTS: 5,
-    LOCK_TIME_MS: 15 * 60 * 1000 // 15 minutes
-};
-
 module.exports = {
     ROLES,
     USER_STATUS,
-    LIMITS,
-    RATE_LIMIT
+    LIMITS
 };

@@ -1,6 +1,5 @@
 const { PrismaClient } = require('@prisma/client');
 const crypto = require('crypto');
-const { hashPassword } = require('./auth');
 
 // Singleton guard: prevent multiple PrismaClient instances during --watch hot-reload
 const globalForPrisma = globalThis;
@@ -82,24 +81,28 @@ async function seedDefaultAdmin() {
   const existing = await prisma.user.findFirst();
   if (existing) return; // already seeded
 
-  const id = 'user_' + crypto.randomBytes(6).toString('hex');
-  const hash = await hashPassword('Admin1234!');
+  const bootstrapId = process.env.CLERK_BOOTSTRAP_SUPER_ADMIN_ID;
+  const bootstrapEmail = process.env.CLERK_BOOTSTRAP_SUPER_ADMIN_EMAIL;
+  if (!bootstrapId || !bootstrapEmail) {
+    console.warn('[SETUP] ⚠️  No users exist and no Clerk bootstrap admin envs were provided.');
+    console.warn('[SETUP] Set CLERK_BOOTSTRAP_SUPER_ADMIN_ID and CLERK_BOOTSTRAP_SUPER_ADMIN_EMAIL once.');
+    return;
+  }
+
   const now = Math.floor(Date.now() / 1000);
 
   await prisma.user.create({
     data: {
-      id,
+      id: bootstrapId,
       name: 'Super Admin',
-      email: 'admin@wadashboard.com',
-      passwordHash: hash,
+      email: bootstrapEmail.toLowerCase().trim(),
       role: 'super_admin',
       status: 'offline',
       createdAt: now
     }
   });
 
-  console.log('\n[SETUP] ✅ Default admin created: admin@wadashboard.com / [HIDDEN]');
-  console.log('[SETUP] ⚠️  Please change this password after first login!\n');
+  console.log(`\n[SETUP] ✅ Bootstrap Clerk super admin synced: ${bootstrapEmail}\n`);
 }
 
 // Ensure Prisma disconnects cleanly when the process shuts down

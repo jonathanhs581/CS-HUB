@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { useAuth as useClerkAuth } from '@clerk/clerk-react';
 import Sidebar from './components/Sidebar';
 import ContactList from './components/ContactList';
 import ChatWindow from './components/ChatWindow';
@@ -11,17 +12,29 @@ const API = 'http://localhost:3001/api';
 
 export default function App() {
     const { token, logout, user } = useAuth();
+    const { getToken, signOut } = useClerkAuth();
     const { isAgent, canDo } = useRole();
 
-    // Helper: fetch with auth header, auto-logout on 401
+    // Helper: fetch with dynamic Clerk token.
+    // Important: do not sign out on 403 (authorization/provisioning issue),
+    // or it can create a redirect loop after successful Clerk sign-in.
     const authFetch = useCallback(async (url, opts = {}) => {
+        const clerkToken = await getToken();
+        if (!clerkToken) {
+            await signOut();
+            return null;
+        }
+
         const res = await fetch(url, {
             ...opts,
-            headers: { ...(opts.headers || {}), Authorization: `Bearer ${token}` },
+            headers: { ...(opts.headers || {}), Authorization: `Bearer ${clerkToken}` },
         });
-        if (res.status === 401) { logout(); return null; }
+        if (res.status === 401) {
+            await logout();
+            return null;
+        }
         return res;
-    }, [token, logout]);
+    }, [getToken, signOut, logout]);
     const [sessions, setSessions] = useState([]);
     const [selectedSession, setSelectedSession] = useState(null);
     const [contacts, setContacts] = useState([]);
@@ -78,20 +91,20 @@ export default function App() {
     // Load canned responses once on mount
     useEffect(() => {
         if (!token) return;
-        fetch('http://localhost:3001/api/canned-responses', { headers: { Authorization: `Bearer ${token}` } })
-            .then(res => res.json())
+        authFetch('http://localhost:3001/api/canned-responses')
+            .then(res => res?.json())
             .then(data => { if (Array.isArray(data)) setCannedResponses(data); })
             .catch(console.error);
-    }, [token]);
+    }, [token, authFetch]);
 
     // Load SLA settings once on mount
     useEffect(() => {
         if (!token) return;
-        fetch('http://localhost:3001/api/settings/sla', { headers: { Authorization: `Bearer ${token}` } })
-            .then(res => res.json())
+        authFetch('http://localhost:3001/api/settings/sla')
+            .then(res => res?.json())
             .then(data => { if (data && data.sla_yellow_mins) setSlaSettings(data); })
             .catch(console.error);
-    }, [token]);
+    }, [token, authFetch]);
 
     // ──────────── Socket Events (use refs, NOT state) ────────────
 
@@ -163,14 +176,13 @@ export default function App() {
         );
 
         try {
-            await fetch(`http://localhost:3001/api/sessions/${sessionId}/contacts/${encodeURIComponent(jid)}/read`, {
+            await authFetch(`http://localhost:3001/api/sessions/${sessionId}/contacts/${encodeURIComponent(jid)}/read`, {
                 method: 'POST',
-                headers: { Authorization: `Bearer ${token}` }
             });
         } catch (err) {
             console.error('Error marking as read:', err);
         }
-    }, []);
+    }, [authFetch]);
 
     const handleNewMessage = useCallback(({ sessionId, remoteJid, sender, messageText, timestamp, isFromMe, messageId, mediaUrl, mediaType, mediaFilename, mediaSize }) => {
         // If this message belongs to the currently active chat, mark it as read immediately

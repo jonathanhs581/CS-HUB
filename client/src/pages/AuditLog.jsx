@@ -57,12 +57,14 @@ export default function AuditLog() {
     // Dropdown options
     const [availableActions, setAvailableActions] = useState([]);
     const [availableUsers, setAvailableUsers] = useState([]); // Fetch from /users API
+    const [errorMessage, setErrorMessage] = useState('');
 
     const [lastUpdated, setLastUpdated] = useState(Date.now());
     const [secondsAgo, setSecondsAgo] = useState(0);
 
     const fetchLogs = useCallback(async () => {
         setIsLoading(true);
+        setErrorMessage('');
         try {
             const query = new URLSearchParams({ page, limit: 50 });
             if (actionFilter !== 'Semua Aksi') query.append('action', actionFilter);
@@ -79,14 +81,17 @@ export default function AuditLog() {
             });
             if (res.ok) {
                 const data = await res.json();
-                setLogs(data.logs);
-                setTotal(data.total);
-                setTotalPages(data.totalPages);
+                setLogs(Array.isArray(data.logs) ? data.logs : []);
+                setTotal(Number.isFinite(data.total) ? data.total : 0);
+                setTotalPages(Number.isFinite(data.totalPages) ? data.totalPages : 1);
                 setLastUpdated(Date.now());
                 setSecondsAgo(0);
+            } else {
+                setErrorMessage('Gagal memuat audit log. Silakan coba lagi.');
             }
         } catch (err) {
             console.error('Error fetching audit logs:', err);
+            setErrorMessage('Terjadi kesalahan jaringan saat memuat audit log.');
         } finally {
             setIsLoading(false);
         }
@@ -99,14 +104,14 @@ export default function AuditLog() {
         // Fetch action list
         fetch(`${API}/audit-logs/actions`, { headers: { Authorization: `Bearer ${token}` } })
             .then(res => res.json())
-            .then(data => setAvailableActions(data))
-            .catch(console.error);
+            .then(data => setAvailableActions(Array.isArray(data) ? data : []))
+            .catch(() => setAvailableActions([]));
 
         // Fetch user list for filter
         fetch(`${API}/users`, { headers: { Authorization: `Bearer ${token}` } })
             .then(res => res.json())
-            .then(data => setAvailableUsers(data))
-            .catch(console.error);
+            .then(data => setAvailableUsers(Array.isArray(data) ? data : []))
+            .catch(() => setAvailableUsers([]));
 
     }, [isSuperAdmin, token]);
 
@@ -135,7 +140,7 @@ export default function AuditLog() {
     }, [fetchLogs, isSuperAdmin, lastUpdated]);
 
     if (!isSuperAdmin) {
-        return <Navigate to="/dashboard" replace />;
+        return <Navigate to="/" replace={true} />;
     }
 
     const resetFilters = () => {
@@ -185,7 +190,7 @@ export default function AuditLog() {
             <header className="px-8 py-6 border-b border-(--border-color) bg-(--bg-secondary) flex items-center justify-between shadow-sm z-10">
                 <div>
                     <h1 className="text-2xl font-bold text-(--text-primary)">🔍 Audit Log</h1>
-                    <p className="text-sm text-(--text-secondary) mt-1">Lacak dan pantau aktivitas sistem (Dilihat oleh {availableUsers.find(u => u.id === userFilter)?.name || 'Anda'})</p>
+                    <p className="text-sm text-(--text-secondary) mt-1">Lacak dan pantau aktivitas sistem (Dilihat oleh {availableUsers?.find(u => u.id === userFilter)?.name || 'Anda'})</p>
                 </div>
                 <div className="flex items-center gap-4">
                     <span className="text-xs text-(--text-secondary) font-mono">
@@ -251,6 +256,11 @@ export default function AuditLog() {
 
             {/* Table Area */}
             <div className="flex-1 overflow-auto p-8">
+                {errorMessage && (
+                    <div className="mb-4 rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300">
+                        {errorMessage}
+                    </div>
+                )}
                 <div className="bg-(--bg-secondary) rounded-xl border border-(--border-color) shadow-sm overflow-hidden flex flex-col min-h-[500px]">
                     <table className="w-full text-left text-sm whitespace-nowrap">
                         <thead className="bg-(--bg-contact-hover) border-b border-(--border-color)">

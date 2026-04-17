@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { io } from 'socket.io-client';
 import { HiOutlinePencilSquare, HiOutlineTrash, HiOutlineXMark, HiOutlineArrowLeft } from 'react-icons/hi2';
 import { BsPersonPlus } from 'react-icons/bs';
 
@@ -221,6 +222,23 @@ export default function UserManagement() {
     }, [authFetch]);
 
     useEffect(() => { fetchUsers(); }, [fetchUsers]);
+
+    useEffect(() => {
+        if (!token || user?.role !== 'super_admin') return;
+
+        const socket = io('http://localhost:3001', {
+            transports: ['websocket', 'polling'],
+            auth: { token },
+        });
+
+        socket.on('user-login-sync', () => {
+            fetchUsers();
+        });
+
+        return () => {
+            socket.disconnect();
+        };
+    }, [token, user?.role, fetchUsers]);
 
     if (user?.role !== 'super_admin') {
         return (

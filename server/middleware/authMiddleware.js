@@ -1,5 +1,56 @@
-const { verifyToken } = require('../auth');
+const { verifyToken, createClerkClient } = require('@clerk/backend');
 const { prisma } = require('../db');
+const { emitToSuperAdmins } = require('../utils/socketRoomManager');
+
+const clerkClient = createClerkClient({
+    secretKey: process.env.CLERK_SECRET_KEY,
+});
+
+function pickPrimaryEmail(clerkUser) {
+    const primary = clerkUser.emailAddresses?.find(
+        (item) => item.id === clerkUser.primaryEmailAddressId
+    );
+    return (primary?.emailAddress || clerkUser.emailAddresses?.[0]?.emailAddress || '').toLowerCase().trim();
+}
+
+async function syncUserFromClerk(clerkUserId) {
+    const clerkUser = await clerkClient.users.getUser(clerkUserId);
+    const email = pickPrimaryEmail(clerkUser);
+    if (!email) {
+        throw new Error('Missing primary email in Clerk user');
+    }
+
+    const fullName = `${clerkUser.firstName || ''} ${clerkUser.lastName || ''}`.trim();
+    const name = fullName || clerkUser.username || email;
+    const now = Math.floor(Date.now() / 1000);
+    const bootstrapEmail = (process.env.CLERK_BOOTSTRAP_SUPER_ADMIN_EMAIL || '').toLowerCase().trim();
+    const role = bootstrapEmail && email === bootstrapEmail ? 'super_admin' : 'agent';
+
+    const existing = await prisma.user.findUnique({
+        where: { id: clerkUserId },
+        select: { id: true, name: true, email: true, role: true, status: true },
+    });
+
+    const synced = await prisma.user.upsert({
+        where: { id: clerkUserId },
+        update: { email, name },
+        create: {
+            id: clerkUserId,
+            email,
+            name,
+            role,
+            status: 'offline',
+            createdAt: now,
+        },
+        select: { id: true, name: true, email: true, role: true, status: true },
+    });
+
+    return {
+        user: synced,
+        wasCreated: !existing,
+        wasUpdated: !!existing && (existing.email !== synced.email || existing.name !== synced.name || existing.role !== synced.role || existing.status !== synced.status),
+    };
+}
 
 async function authMiddleware(req, res, next) {
     const authHeader = req.headers['authorization'];
@@ -9,21 +60,44 @@ async function authMiddleware(req, res, next) {
 
     const token = authHeader.slice(7);
     try {
-        const payload = verifyToken(token);
-        // Verify user still exists in DB and role hasn't changed since token was issued
-        const userRow = await prisma.user.findUnique({
-             where: { id: payload.userId },
-             select: { name: true, role: true, status: true }
+        const payload = await verifyToken(token, {
+            secretKey: process.env.CLERK_SECRET_KEY,
+        });
+        const clerkUserId = payload.sub;
+        if (!clerkUserId) {
+            return res.status(401).json({ error: 'Unauthorized' });
+        }
+
+        let userRow = await prisma.user.findUnique({
+            where: { id: clerkUserId },
+            select: { id: true, name: true, email: true, role: true, status: true }
         });
         if (!userRow) {
-            return res.status(401).json({ error: 'User no longer exists' });
+            try {
+                const syncResult = await syncUserFromClerk(clerkUserId);
+                userRow = syncResult.user;
+                const io = req.app.get('io');
+                if (io && (syncResult.wasCreated || syncResult.wasUpdated)) {
+                    emitToSuperAdmins(io, 'user-login-sync', {
+                        user: {
+                            id: userRow.id,
+                            name: userRow.name,
+                            email: userRow.email,
+                            role: userRow.role,
+                            status: userRow.status,
+                        },
+                        source: syncResult.wasCreated ? 'lazy-sync-created' : 'lazy-sync-updated',
+                        at: Date.now(),
+                    });
+                }
+            } catch (syncErr) {
+                return res.status(403).json({ error: 'Forbidden: user sync failed' });
+            }
         }
-        if (userRow.role !== payload.role) {
-            return res.status(401).json({ error: 'Role changed — please re-login' });
-        }
+
         req.user = {
-            userId: payload.userId,
-            role: userRow.role,     // Use DB role, not JWT role
+            ...userRow,
+            userId: userRow.id,
             name: userRow.name || 'Unknown',
         };
         next();

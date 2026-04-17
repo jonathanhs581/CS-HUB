@@ -1,7 +1,5 @@
 const router = require('express').Router();
-const crypto = require('crypto');
 const { prisma } = require('../db');
-const { hashPassword } = require('../auth');
 const authMiddleware = require('../middleware/authMiddleware');
 const { requireRole } = require('../middleware/roleMiddleware');
 const { logAudit } = require('../utils/auditLogger');
@@ -25,12 +23,9 @@ router.get('/agents', authMiddleware, requireRole('super_admin', 'supervisor', '
 }));
 
 router.post('/', authMiddleware, requireRole('super_admin'), asyncHandler(async (req, res) => {
-    const { name, email, password, role } = req.body;
-    if (!name || !email || !password || !role) {
-        return res.status(400).json({ error: 'All fields are required' });
-    }
-    if (password.length < 8) {
-        return res.status(400).json({ error: 'Password must be at least 8 characters' });
+    const { id: clerkUserId, name, email, role } = req.body;
+    if (!clerkUserId || !name || !email || !role) {
+        return res.status(400).json({ error: 'clerkUserId, name, email, and role are required' });
     }
     const validRoles = ['super_admin', 'supervisor', 'agent'];
     if (!validRoles.includes(role)) {
@@ -38,17 +33,14 @@ router.post('/', authMiddleware, requireRole('super_admin'), asyncHandler(async 
     }
     
     const cleanEmail = email.toLowerCase().trim();
-    const hash = await hashPassword(password);
     const now = Math.floor(Date.now() / 1000);
-    const id = 'user_' + crypto.randomBytes(6).toString('hex');
 
     try {
         const user = await prisma.user.create({
             data: {
-                id,
+                id: clerkUserId,
                 name: name.trim(),
                 email: cleanEmail,
-                passwordHash: hash,
                 role,
                 status: 'offline',
                 createdAt: now
@@ -56,7 +48,7 @@ router.post('/', authMiddleware, requireRole('super_admin'), asyncHandler(async 
             select: { id: true, name: true, email: true, role: true, status: true, createdAt: true }
         });
 
-        logAudit({ userId: req.user.userId, userName: req.user.name, userRole: req.user.role, action: 'user_created', targetType: 'user', targetId: id, targetLabel: name.trim(), ipAddress: req.headers['x-forwarded-for'] || req.ip });
+        logAudit({ userId: req.user.userId, userName: req.user.name, userRole: req.user.role, action: 'user_created', targetType: 'user', targetId: clerkUserId, targetLabel: name.trim(), ipAddress: req.headers['x-forwarded-for'] || req.ip });
         
         res.json(user);
     } catch (e) {
@@ -69,7 +61,7 @@ router.post('/', authMiddleware, requireRole('super_admin'), asyncHandler(async 
 
 router.patch('/:id', authMiddleware, requireRole('super_admin'), asyncHandler(async (req, res) => {
     const { id } = req.params;
-    const { name, email, role, password } = req.body;
+    const { name, email, role } = req.body;
 
     const target = await prisma.user.findUnique({ where: { id } });
     if (!target) return res.status(404).json({ error: 'User not found' });
@@ -87,10 +79,6 @@ router.patch('/:id', authMiddleware, requireRole('super_admin'), asyncHandler(as
     if (name) data.name = name.trim();
     if (email) data.email = email.toLowerCase().trim();
     if (role) data.role = role;
-    if (password) {
-        if (password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
-        data.passwordHash = await hashPassword(password);
-    }
 
     if (Object.keys(data).length === 0) return res.status(400).json({ error: 'No fields to update' });
 
@@ -105,7 +93,6 @@ router.patch('/:id', authMiddleware, requireRole('super_admin'), asyncHandler(as
         if (name) changedKeys.push('name');
         if (email) changedKeys.push('email');
         if (role) changedKeys.push('role');
-        if (password) changedKeys.push('password');
 
         logAudit({ userId: req.user.userId, userName: req.user.name, userRole: req.user.role, action: 'user_updated', targetType: 'user', targetId: id, targetLabel: target.name, detail: changedKeys.join(', '), ipAddress: req.headers['x-forwarded-for'] || req.ip });
 

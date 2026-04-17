@@ -11,8 +11,9 @@ const compression = require('compression');
 
 const { initDB, prisma } = require('./db');
 const { sendMessage, restoreAllSessions } = require('./sessionManager');
-const { verifyToken } = require('./auth');
+const { verifyToken } = require('@clerk/backend');
 const { logAudit } = require('./utils/auditLogger');
+const { clerkWebhookHandler } = require('./routes/clerk.webhooks.routes');
 
 // ──────────── STARTUP READINESS FLAG ────────────
 // Prevents Socket.IO auth and routes from hitting uninitialized DB
@@ -39,6 +40,7 @@ app.use(helmet({
 }));
 app.use(compression());
 app.use(cors({ origin: allowedOrigins }));
+app.post('/api/webhooks/clerk', express.raw({ type: 'application/json' }), clerkWebhookHandler);
 app.use(express.json());
 
 // ──────────── REQUEST LOGGING MIDDLEWARE ────────────
@@ -86,7 +88,7 @@ const { addSocket, removeSocket, markUserOnline, markUserOffline } = require('./
 const { assignPendingContactsToAgent } = require('./utils/autoAssign');
 const { ROLES } = require('./utils/constants');
 
-// JWT authentication middleware for Socket.IO
+// Clerk token authentication middleware for Socket.IO
 io.use(async (socket, next) => {
     // Guard: reject connections if DB is not yet initialized
     if (!isReady) {
@@ -96,13 +98,19 @@ io.use(async (socket, next) => {
     const token = socket.handshake.auth?.token;
     if (!token) return next(new Error('Unauthorized'));
     try {
-        const payload = verifyToken(token);
-        // Enrich with name and role from DB (same as authMiddleware)
-        const userRow = await prisma.user.findUnique({ where: { id: payload.userId } });
+        const payload = await verifyToken(token, {
+            secretKey: process.env.CLERK_SECRET_KEY,
+        });
+        const clerkUserId = payload.sub;
+        if (!clerkUserId) return next(new Error('Unauthorized'));
+
+        const userRow = await prisma.user.findUnique({ where: { id: clerkUserId } });
+        if (!userRow) return next(new Error('Forbidden'));
+
         socket.user = {
-            userId: payload.userId,
-            role: userRow?.role || payload.role,
-            name: userRow?.name || 'Unknown',
+            userId: userRow.id,
+            role: userRow.role,
+            name: userRow.name || 'Unknown',
         };
         next();
     } catch (err) {

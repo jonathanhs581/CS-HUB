@@ -74,7 +74,6 @@ model User {
   id           String @id
   name         String
   email        String @unique
-  passwordHash String @map("password_hash")
   role         String @default("agent")
   status       String @default("offline")
   createdAt    Int    @map("created_at")
@@ -132,15 +131,6 @@ model CannedResponse {
 
   @@index([category])
   @@map("canned_responses")
-}
-
-model LoginAttempt {
-  email       String @id
-  attempts    Int?   @default(0)
-  lockedUntil Int?   @default(0) @map("locked_until")
-  lastAttempt Int?   @default(0) @map("last_attempt")
-
-  @@map("login_attempts")
 }
 
 model SystemSetting {
