@@ -1,5 +1,4 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { useAuth as useClerkAuth } from '@clerk/clerk-react';
 import Sidebar from './components/Sidebar';
 import ContactList from './components/ContactList';
 import ChatWindow from './components/ChatWindow';
@@ -7,34 +6,13 @@ import QRModal from './components/QRModal';
 import useSocket from './hooks/useSocket';
 import { useAuth } from './context/AuthContext';
 import { useRole } from './hooks/useRole';
+import { API_URL } from './config';
 
-const API = 'http://localhost:3001/api';
+const API = API_URL;
 
 export default function App() {
-    const { token, logout, user } = useAuth();
-    const { getToken, signOut } = useClerkAuth();
+    const { token, logout, user, authFetch } = useAuth();
     const { isAgent, canDo } = useRole();
-
-    // Helper: fetch with dynamic Clerk token.
-    // Important: do not sign out on 403 (authorization/provisioning issue),
-    // or it can create a redirect loop after successful Clerk sign-in.
-    const authFetch = useCallback(async (url, opts = {}) => {
-        const clerkToken = await getToken();
-        if (!clerkToken) {
-            await signOut();
-            return null;
-        }
-
-        const res = await fetch(url, {
-            ...opts,
-            headers: { ...(opts.headers || {}), Authorization: `Bearer ${clerkToken}` },
-        });
-        if (res.status === 401) {
-            await logout();
-            return null;
-        }
-        return res;
-    }, [getToken, signOut, logout]);
     const [sessions, setSessions] = useState([]);
     const [selectedSession, setSelectedSession] = useState(null);
     const [contacts, setContacts] = useState([]);
@@ -91,7 +69,7 @@ export default function App() {
     // Load canned responses once on mount
     useEffect(() => {
         if (!token) return;
-        authFetch('http://localhost:3001/api/canned-responses')
+        authFetch(`${API}/canned-responses`)
             .then(res => res?.json())
             .then(data => { if (Array.isArray(data)) setCannedResponses(data); })
             .catch(console.error);
@@ -100,7 +78,7 @@ export default function App() {
     // Load SLA settings once on mount
     useEffect(() => {
         if (!token) return;
-        authFetch('http://localhost:3001/api/settings/sla')
+        authFetch(`${API}/settings/sla`)
             .then(res => res?.json())
             .then(data => { if (data && data.sla_yellow_mins) setSlaSettings(data); })
             .catch(console.error);
@@ -176,7 +154,7 @@ export default function App() {
         );
 
         try {
-            await authFetch(`http://localhost:3001/api/sessions/${sessionId}/contacts/${encodeURIComponent(jid)}/read`, {
+            await authFetch(`${API}/sessions/${sessionId}/contacts/${encodeURIComponent(jid)}/read`, {
                 method: 'POST',
             });
         } catch (err) {

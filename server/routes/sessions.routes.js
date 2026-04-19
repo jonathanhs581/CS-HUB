@@ -1,5 +1,5 @@
 const router = require('express').Router();
-const { mapContact, mapMessage } = require('../utils/fieldMapper');
+const { mapContact, mapMessage, mapTicketHistory } = require('../utils/fieldMapper');
 const crypto = require('crypto');
 const { prisma } = require('../db');
 const authMiddleware = require('../middleware/authMiddleware');
@@ -8,6 +8,7 @@ const { logAudit } = require('../utils/auditLogger');
 const { createSession, deleteSession, restoreSession, newQRSession } = require('../sessionManager');
 const { assignPendingContactsToAgent } = require('../utils/autoAssign');
 const { emitToUserAndAdmins, emitToAssignedAndAdmins, emitGlobal, emitToSuperAdmins } = require('../utils/socketRoomManager');
+const { generateTicketNumber, deriveChannelPrefix } = require('../utils/ticketGenerator');
 const fs = require('fs');
 const path = require('path');
 const multer = require('multer');
@@ -506,68 +507,93 @@ router.post('/:sessionId/contacts/:jid/close', authMiddleware, async (req, res) 
         if (req.user.role === 'agent' && contact.assignedTo !== req.user.userId) return res.status(403).json({ error: 'You can only close tickets assigned to you' });
         if (contact.ticketStatus === 'closed') return res.status(400).json({ error: 'Ticket is already closed' });
 
-        await prisma.contact.update({ where: { sessionId_jid: { sessionId, jid: decodedJid } }, data: { ticketStatus: 'closed' } });
-        
-        const sysMsgId = `sys_${Date.now()}_${Math.random().toString(36).substring(2,6)}`;
-        const sysText = `🚫 Tiket ditutup oleh ${req.user.name}`;
         const closeTs = Math.floor(Date.now() / 1000);
-        
+        const sysMsgId = `sys_${Date.now()}_${Math.random().toString(36).substring(2,6)}`;
+        const sysText = `🚫 Tiket ${contact.ticketNumber || ''} ditutup oleh ${req.user.name}`;
+
+        // Archive ticket to TicketHistory for SLA tracking & search
+        if (contact.ticketNumber) {
+            const assignedUser = contact.assignedTo
+                ? await prisma.user.findUnique({ where: { id: contact.assignedTo }, select: { name: true } })
+                : null;
+
+            await prisma.ticketHistory.create({
+                data: {
+                    id: crypto.randomUUID(),
+                    ticketNumber: contact.ticketNumber,
+                    sessionId,
+                    jid: decodedJid,
+                    contactName: contact.name || '',
+                    assignedTo: contact.assignedTo,
+                    assignedName: assignedUser?.name || null,
+                    openedAt: contact.ticketOpenedAt || closeTs,
+                    closedAt: closeTs,
+                    closedBy: req.user.userId,
+                    closedByName: req.user.name,
+                }
+            });
+        }
+
+        // Seal the ticket permanently
+        await prisma.contact.update({
+            where: { sessionId_jid: { sessionId, jid: decodedJid } },
+            data: { ticketStatus: 'closed' }
+        });
+
         await prisma.message.create({
             data: { sessionId, remoteJid: decodedJid, sender: 'system', messageText: sysText, timestamp: closeTs, isFromMe: 0, messageId: sysMsgId }
         });
 
         const io = req.app.get('io');
         if (io) {
-            emitToAssignedAndAdmins(io, contact.assignedTo, 'ticket-closed', { sessionId, jid: decodedJid, closedBy: req.user.userId });
+            emitToAssignedAndAdmins(io, contact.assignedTo, 'ticket-closed', { sessionId, jid: decodedJid, closedBy: req.user.userId, ticketNumber: contact.ticketNumber });
             emitToAssignedAndAdmins(io, contact.assignedTo, 'new-message', { sessionId, remoteJid: decodedJid, sender: 'system', messageText: sysText, timestamp: closeTs, isFromMe: false, messageId: sysMsgId, isGroup: false });
         }
 
-        logAudit({ userId: req.user.userId, userName: req.user.name, userRole: req.user.role, action: 'ticket_closed', targetType: 'contact', targetId: decodedJid, targetLabel: contact.name, ipAddress: req.ip || req.headers['x-forwarded-for'] });
+        logAudit({ userId: req.user.userId, userName: req.user.name, userRole: req.user.role, action: 'ticket_closed', targetType: 'contact', targetId: decodedJid, targetLabel: contact.name, detail: `Ticket ${contact.ticketNumber || 'N/A'} sealed`, ipAddress: req.ip || req.headers['x-forwarded-for'] });
 
         if (contact.assignedTo) {
             await assignPendingContactsToAgent(contact.assignedTo, io);
         }
 
-        res.json({ success: true, message: 'Ticket closed' });
+        res.json({ success: true, message: 'Ticket closed and sealed', ticketNumber: contact.ticketNumber });
     } catch (err) {
         res.status(500).json({ error: err.message });
     }
 });
 
-router.post('/:sessionId/contacts/:jid/reopen', authMiddleware, async (req, res) => {
+/**
+ * Search tickets by ticket number — searches both active contacts and archived history.
+ */
+router.get('/tickets/search', authMiddleware, async (req, res) => {
     try {
-        const { sessionId, jid } = req.params;
-        const decodedJid = decodeURIComponent(jid);
-        const contact = await prisma.contact.findUnique({ where: { sessionId_jid: { sessionId, jid: decodedJid } } });
-        if (!contact) return res.status(404).json({ error: 'Contact not found' });
+        const { q } = req.query;
+        if (!q || q.trim().length < 3) return res.status(400).json({ error: 'Search query must be at least 3 characters' });
 
-        if (req.user.role === 'agent' && contact.assignedTo !== req.user.userId) return res.status(403).json({ error: 'You can only reopen tickets assigned to you' });
-        if (contact.ticketStatus === 'open') return res.status(400).json({ error: 'Ticket is already open' });
+        const query = q.trim().toUpperCase();
 
-        const reopenTs = Math.floor(Date.now() / 1000);
-        const updated = await prisma.contact.update({
-            where: { sessionId_jid: { sessionId, jid: decodedJid } },
-            data: { ticketStatus: 'open', assignedAt: reopenTs }
+        // Search active tickets
+        const activeTickets = await prisma.contact.findMany({
+            where: { ticketNumber: { contains: query, mode: 'insensitive' } },
+            include: { session: { select: { name: true } } },
+            take: 20
         });
 
-        const sysMsgId = `sys_${Date.now()}_${Math.random().toString(36).substring(2,6)}`;
-        const sysText = `🔄 Tiket dibuka kembali secara manual oleh ${req.user.name}`;
-        await prisma.message.create({
-            data: { sessionId, remoteJid: decodedJid, sender: 'system', messageText: sysText, timestamp: reopenTs, isFromMe: 0, messageId: sysMsgId }
+        // Search archived tickets
+        const archivedTickets = await prisma.ticketHistory.findMany({
+            where: { ticketNumber: { contains: query, mode: 'insensitive' } },
+            orderBy: { closedAt: 'desc' },
+            take: 20
         });
 
-        const io = req.app.get('io');
-        if (io) {
-            emitToAssignedAndAdmins(io, contact.assignedTo, 'ticket-reopened', { sessionId, jid: decodedJid, reopenedBy: req.user.userId, contact: mapContact(updated) });
-            emitToAssignedAndAdmins(io, contact.assignedTo, 'new-message', { sessionId, remoteJid: decodedJid, sender: 'system', messageText: sysText, timestamp: reopenTs, isFromMe: false, messageId: sysMsgId, isGroup: false });
-        }
-
-        logAudit({ userId: req.user.userId, userName: req.user.name, userRole: req.user.role, action: 'ticket_reopened', targetType: 'contact', targetId: decodedJid, targetLabel: contact.name, ipAddress: req.ip || req.headers['x-forwarded-for'] });
-
-        res.json({ success: true, message: 'Ticket reopened', contact: mapContact(updated) });
+        res.json({
+            active: activeTickets.map(c => mapContact(c)),
+            archived: archivedTickets.map(t => mapTicketHistory(t)),
+        });
     } catch (err) {
         res.status(500).json({ error: err.message });
     }
 });
 
 module.exports = router;
+

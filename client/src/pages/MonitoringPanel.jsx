@@ -2,8 +2,10 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { HiOutlineUsers, HiOutlineChatBubbleLeftEllipsis, HiOutlineEnvelopeOpen, HiOutlineUserMinus, HiOutlineExclamationTriangle, HiOutlineWifi } from 'react-icons/hi2';
 import { useAuth } from '../context/AuthContext';
 import useSocket from '../hooks/useSocket';
+import PageHeader from '../components/PageHeader';
+import { API_URL } from '../config';
 
-const API = 'http://localhost:3001/api';
+const API = API_URL;
 
 const STATUS_CONFIG = {
     'online': { color: '#00A884', label: 'Online', emoji: '🟢' },
@@ -11,6 +13,21 @@ const STATUS_CONFIG = {
     'lunch': { color: '#F97316', label: 'Lunch', emoji: '🟠' },
     'dinner': { color: '#8B5CF6', label: 'Dinner', emoji: '🍽️' },
     'offline': { color: '#6B7280', label: 'Offline', emoji: '🔴' }
+};
+
+const getTicketCapacityColor = (count) => {
+    if (count > 8) return '#ef4444';
+    if (count > 5) return '#eab308';
+    return '#10b981';
+};
+
+const getActivityEventColor = (type) => {
+    switch (type) {
+        case 'message': return '#3b82f6';
+        case 'status': return '#f59e0b';
+        case 'assign': return '#10b981';
+        default: return 'var(--text-secondary)';
+    }
 };
 
 function formatTimeRelative(timestamp) {
@@ -60,7 +77,7 @@ function StatCard({ icon: Icon, title, value, subtext, alertBg }) {
 }
 
 export default function MonitoringPanel() {
-    const { token, user } = useAuth();
+    const { token, user, authFetch } = useAuth();
 
     const [days, setDays] = useState(30);
     const [overview, setOverview] = useState(null);
@@ -73,7 +90,7 @@ export default function MonitoringPanel() {
     const fetchWithAuth = useCallback(async (endpoint, useDays = true) => {
         try {
             const query = useDays ? `?days=${days}` : '';
-            const res = await fetch(`${API}/monitoring/${endpoint}${query}`, {
+            const res = await authFetch(`${API}/monitoring/${endpoint}${query}`, {
                 headers: { Authorization: `Bearer ${token}` }
             });
             if (res.ok) return await res.json();
@@ -189,7 +206,7 @@ export default function MonitoringPanel() {
 
     const handleAssign = async (sessionId, jid, agentId) => {
         try {
-            await fetch(`${API}/sessions/${sessionId}/contacts/${jid}/assign`, {
+            await authFetch(`${API}/sessions/${sessionId}/contacts/${jid}/assign`, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
                 body: JSON.stringify({ assigned_to: agentId })
@@ -203,7 +220,7 @@ export default function MonitoringPanel() {
     const handleResetUnread = async () => {
         if (!window.confirm("Reset semua unread count ke 0? Ini tidak bisa diundo.")) return;
         try {
-            await fetch(`${API}/monitoring/reset-unread`, {
+            await authFetch(`${API}/monitoring/reset-unread`, {
                 method: 'POST',
                 headers: { Authorization: `Bearer ${token}` }
             });
@@ -221,29 +238,36 @@ export default function MonitoringPanel() {
 
     return (
         <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', background: 'var(--bg-app)', overflow: 'hidden' }}>
-            <div style={{ padding: '16px 24px', background: 'var(--bg-panel)', borderBottom: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                <h1 style={{ fontSize: 18, color: 'var(--text-primary)', fontWeight: 600, margin: 0 }}>Supervisor Dashboard</h1>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-                    <div style={{ display: 'flex', background: 'var(--bg-app)', borderRadius: 8, padding: 4, border: '1px solid var(--border-color)' }}>
-                        {[{ l: '30 Hari Terakhir', v: 30 }, { l: '7 Hari', v: 7 }, { l: 'Semua', v: 0 }].map(f => (
-                            <button key={f.v} onClick={() => setDays(f.v)}
-                                style={{
-                                    padding: '6px 12px', fontSize: 12, borderRadius: 6, cursor: 'pointer', border: 'none',
-                                    background: days === f.v ? 'var(--bg-contact-hover)' : 'transparent',
-                                    color: days === f.v ? 'var(--text-primary)' : 'var(--text-secondary)',
-                                    fontWeight: days === f.v ? 600 : 400
-                                }}>
-                                {days === f.v ? '🔘 ' : '○ '}{f.l}
+            <PageHeader
+                title="Supervisor Dashboard"
+                backPath="/"
+                breadcrumbs={[
+                    { label: 'Dashboard', path: '/' },
+                    { label: 'Monitoring' },
+                ]}
+                actions={
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+                        <div style={{ display: 'flex', background: 'var(--bg-app)', borderRadius: 8, padding: 4, border: '1px solid var(--border-color)' }}>
+                            {[{ l: '30 Hari Terakhir', v: 30 }, { l: '7 Hari', v: 7 }, { l: 'Semua', v: 0 }].map(f => (
+                                <button key={f.v} onClick={() => setDays(f.v)}
+                                    style={{
+                                        padding: '6px 12px', fontSize: 12, borderRadius: 6, cursor: 'pointer', border: 'none',
+                                        background: days === f.v ? 'var(--bg-contact-hover)' : 'transparent',
+                                        color: days === f.v ? 'var(--text-primary)' : 'var(--text-secondary)',
+                                        fontWeight: days === f.v ? 600 : 400
+                                    }}>
+                                    {days === f.v ? '🔘 ' : '○ '}{f.l}
+                                </button>
+                            ))}
+                        </div>
+                        {user?.role === 'super_admin' && (
+                            <button onClick={handleResetUnread} style={{ padding: '8px 16px', fontSize: 12, borderRadius: 6, background: 'var(--bg-contact-hover)', color: '#ef4444', border: '1px solid #ef4444', cursor: 'pointer', fontWeight: 600 }}>
+                                🔄 Reset Semua Unread
                             </button>
-                        ))}
+                        )}
                     </div>
-                    {user?.role === 'super_admin' && (
-                        <button onClick={handleResetUnread} style={{ padding: '8px 16px', fontSize: 12, borderRadius: 6, background: 'var(--bg-contact-hover)', color: '#ef4444', border: '1px solid #ef4444', cursor: 'pointer', fontWeight: 600 }}>
-                            🔄 Reset Semua Unread
-                        </button>
-                    )}
-                </div>
-            </div>
+                }
+            />
 
             <div style={{ flex: 1, overflowY: 'auto', padding: 24, display: 'flex', flexDirection: 'column', gap: 24 }}>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16 }}>
@@ -297,7 +321,7 @@ export default function MonitoringPanel() {
                                                             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                                                                 <span>{agent.ticket_count}</span>
                                                                 <div style={{ width: 40, height: 4, background: 'rgba(255,255,255,0.1)', borderRadius: 2, overflow: 'hidden' }}>
-                                                                    <div style={{ height: '100%', width: `${Math.min((agent.ticket_count / 10) * 100, 100)}%`, background: agent.ticket_count > 8 ? '#ef4444' : agent.ticket_count > 5 ? '#eab308' : '#10b981' }} />
+                                                                    <div style={{ height: '100%', width: `${Math.min((agent.ticket_count / 10) * 100, 100)}%`, background: getTicketCapacityColor(agent.ticket_count) }} />
                                                                 </div>
                                                             </div>
                                                         </td>
@@ -428,10 +452,7 @@ export default function MonitoringPanel() {
                                 <div style={{ textAlign: 'center', color: 'var(--text-secondary)', fontSize: 12, marginTop: 40 }}>Belum ada aktivitas hari ini.</div>
                             ) : activity.map((act) => {
                                 const isMsg = act.type === 'message';
-                                const isStatus = act.type === 'status';
-                                const isAssign = act.type === 'assign';
-
-                                const color = isMsg ? '#3b82f6' : isStatus ? '#f59e0b' : isAssign ? '#10b981' : 'var(--text-secondary)';
+                                const color = getActivityEventColor(act.type);
 
                                 return (
                                     <div key={act.id} style={{ display: 'flex', gap: 12, fontSize: 12 }}>

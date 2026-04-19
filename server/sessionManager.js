@@ -7,6 +7,7 @@ const { prisma } = require('./db');
 const { emitToAssignedAndAdmins, emitGlobal, emitToSuperAdmins } = require('./utils/socketRoomManager');
 const { mapContact } = require('./utils/fieldMapper');
 const { uploadMedia } = require('./utils/supabaseStorage');
+const { generateTicketNumber, deriveChannelPrefix } = require('./utils/ticketGenerator');
 
 
 // Store active sockets
@@ -282,20 +283,101 @@ async function createSession(sessionId, sessionName, io) {
             unreadCountUpdate = (existingContact?.unreadCount || 0) + 1;
         }
 
-        await prisma.contact.upsert({
-            where: { sessionId_jid: { sessionId, jid: remoteJid } },
-            create: {
-                sessionId, jid: remoteJid, name: contactName,
-                lastMessage: messageText, lastTimestamp: timestamp,
-                unreadCount: isFromMe ? 0 : 1
-            },
-            update: {
-                lastMessage: messageText,
-                lastTimestamp: Math.max(timestamp, existingContact?.lastTimestamp || 0),
-                unreadCount: unreadCountUpdate,
-                name: (!existingContact?.name || existingContact.name === '') ? contactName : existingContact.name
+        // ── STRICT SLA TICKET LIFECYCLE ──
+        // Derive channel prefix for ticket numbers
+        const sessionRecord = await prisma.session.findUnique({ where: { id: sessionId }, select: { name: true } });
+        const channelPrefix = deriveChannelPrefix(sessionRecord?.name);
+        const nowTs = Math.floor(Date.now() / 1000);
+
+        if (!existingContact) {
+            // ── NEW CONTACT: Create with fresh ticket number ──
+            const ticketNumber = generateTicketNumber(channelPrefix);
+            await prisma.contact.create({
+                data: {
+                    sessionId, jid: remoteJid, name: contactName,
+                    lastMessage: messageText, lastTimestamp: timestamp,
+                    unreadCount: isFromMe ? 0 : 1,
+                    ticketNumber, ticketStatus: 'open', ticketOpenedAt: nowTs
+                }
+            });
+            console.log(`[${sessionId}] 🎫 New ticket ${ticketNumber} created for ${remoteJid}`);
+        } else if (existingContact.ticketStatus === 'closed' && !isFromMe) {
+            // ── CLOSED TICKET + NEW CUSTOMER MESSAGE: Strict SLA — create brand new ticket ──
+            const newTicketNumber = generateTicketNumber(channelPrefix);
+            const { logAudit } = require('./utils/auditLogger');
+
+            await prisma.$transaction(async (tx) => {
+                const currentContact = await tx.contact.findUnique({ where: { sessionId_jid: { sessionId, jid: remoteJid } } });
+                if (!currentContact || currentContact.ticketStatus !== 'closed') {
+                    console.log(`[${sessionId}] ℹ️  Ticket already opened by another process, skipping`);
+                    return;
+                }
+
+                // Generate new ticket, reset assignment (strict SLA = new lifecycle)
+                await tx.contact.update({
+                    where: { sessionId_jid: { sessionId, jid: remoteJid } },
+                    data: {
+                        ticketStatus: 'open',
+                        ticketNumber: newTicketNumber,
+                        ticketOpenedAt: nowTs,
+                        assignedTo: null,
+                        assignedAt: null,
+                        lastMessage: messageText,
+                        lastTimestamp: Math.max(timestamp, currentContact.lastTimestamp || 0),
+                        unreadCount: 1
+                    }
+                });
+
+                // System message indicating new ticket
+                const sysMsgId = `sys_${Date.now()}_${Math.random().toString(36).substring(2,6)}`;
+                const sysText = `🎫 Tiket baru ${newTicketNumber} dibuat otomatis (pesan baru setelah tiket sebelumnya ditutup)`;
+                await tx.message.create({
+                    data: {
+                        sessionId, remoteJid, sender: 'system', messageText: sysText,
+                        timestamp: nowTs, isFromMe: 0, messageId: sysMsgId
+                    }
+                });
+            });
+
+            console.log(`[${sessionId}] 🎫 New ticket ${newTicketNumber} created (strict SLA) for ${remoteJid}`);
+
+            await logAudit({
+                userId: 'system', userName: 'System', userRole: 'system',
+                action: 'ticket_new_after_close', targetType: 'contact',
+                targetId: remoteJid, targetLabel: contactName,
+                detail: `New ticket ${newTicketNumber} created after closed ticket`
+            });
+
+            const updatedContact = await prisma.contact.findUnique({ where: { sessionId_jid: { sessionId, jid: remoteJid } } });
+            if (updatedContact && emitToFrontend) {
+                emitGlobal(io, 'ticket-new', { sessionId, jid: remoteJid, ticketNumber: newTicketNumber, contact: mapContact(updatedContact) });
+                emitGlobal(io, 'new-message', {
+                    sessionId, remoteJid, sender: 'system',
+                    messageText: `🎫 Tiket baru ${newTicketNumber} dibuat otomatis (pesan baru setelah tiket sebelumnya ditutup)`,
+                    timestamp: nowTs, isFromMe: false, messageId: `sys_${nowTs}`, isGroup: false
+                });
             }
-        });
+        } else {
+            // ── EXISTING OPEN TICKET or outgoing message on closed: just update contact ──
+            const updateData = {
+                lastMessage: messageText,
+                lastTimestamp: Math.max(timestamp, existingContact.lastTimestamp || 0),
+                unreadCount: unreadCountUpdate,
+                name: (!existingContact.name || existingContact.name === '') ? contactName : existingContact.name
+            };
+
+            // If contact has no ticket number yet (legacy data), assign one
+            if (!existingContact.ticketNumber && existingContact.ticketStatus === 'open') {
+                updateData.ticketNumber = generateTicketNumber(channelPrefix);
+                updateData.ticketOpenedAt = existingContact.ticketOpenedAt || nowTs;
+                console.log(`[${sessionId}] 🎫 Backfilled ticket ${updateData.ticketNumber} for legacy contact ${remoteJid}`);
+            }
+
+            await prisma.contact.update({
+                where: { sessionId_jid: { sessionId, jid: remoteJid } },
+                data: updateData
+            });
+        }
 
         // Save message
         try {
@@ -321,74 +403,14 @@ async function createSession(sessionId, sessionName, io) {
             });
 
             if (!isFromMe) {
-                let ticketJustReopened = false;
-                if (existingContact?.ticketStatus === 'closed') {
-                    ticketJustReopened = true;
-                    const { logAudit } = require('./utils/auditLogger');
-                    const reopenTs = Math.floor(Date.now() / 1000);
-                    let keepAssigned = false;
-                    let updatedContact = null;
-
-                    await prisma.$transaction(async (tx) => {
-                        const currentContact = await tx.contact.findUnique({ where: { sessionId_jid: { sessionId, jid: remoteJid } } });
-                        if (!currentContact || currentContact.ticketStatus !== 'closed') {
-                            console.log(`[${sessionId}] ℹ️  Ticket already reopened by another process, skipping`);
-                            return;
-                        }
-
-                        if (currentContact.assignedTo) {
-                            const maxSetting = await tx.systemSetting.findUnique({ where: { key: 'max_tickets_per_agent' } });
-                            const maxTickets = parseInt(maxSetting?.value || '20');
-                            const agent = await tx.user.findUnique({ where: { id: currentContact.assignedTo } });
-                            const agentTicketCount = await tx.contact.count({ where: { assignedTo: currentContact.assignedTo, ticketStatus: 'open' } });
-                            
-                            if (agent?.status === 'online' && agentTicketCount < maxTickets) {
-                                keepAssigned = true;
-                            }
-                        }
-
-                        await tx.contact.update({
-                            where: { sessionId_jid: { sessionId, jid: remoteJid } },
-                            data: {
-                                ticketStatus: 'open',
-                                assignedTo: keepAssigned ? currentContact.assignedTo : null,
-                                assignedAt: keepAssigned ? reopenTs : null
-                            }
-                        });
-
-                        const sysMsgId = `sys_${Date.now()}_${Math.random().toString(36).substring(2,6)}`;
-                        const sysText = "⚠️ Tiket otomatis dibuka kembali karena pesan baru dari pelanggan";
-                        
-                        await tx.message.create({
-                            data: {
-                                sessionId, remoteJid, sender: 'system', messageText: sysText,
-                                timestamp: reopenTs, isFromMe: 0, messageId: sysMsgId
-                            }
-                        });
-
-                        updatedContact = await tx.contact.findUnique({ where: { sessionId_jid: { sessionId, jid: remoteJid } } });
-                    });
-
-                    if (updatedContact) {
-                        await logAudit({ userId: 'system', userName: 'System', userRole: 'system', action: 'ticket_auto_reopened', targetType: 'contact', targetId: remoteJid, targetLabel: contactName, detail: keepAssigned ? "Reassigned to " + existingContact.assignedTo : 'Unassigned/Pool' });
-
-                        emitToAssignedAndAdmins(io, updatedContact?.assignedTo, 'ticket-reopened', { sessionId, jid: remoteJid, reopenedBy: 'system', contact: mapContact(updatedContact) });
-                        emitToAssignedAndAdmins(io, updatedContact?.assignedTo, 'new-message', {
-                            sessionId, remoteJid, sender: 'system', messageText: "⚠️ Tiket otomatis dibuka kembali karena pesan baru dari pelanggan", timestamp: reopenTs,
-                            isFromMe: false, messageId: `sys_${reopenTs}`, isGroup: false
-                        });
-                    }
-                }
-
                 emitToAssignedAndAdmins(io, assignedTo, 'unread-update', {
                     sessionId, remoteJid, unreadCount: unreadCountUpdate
                 });
 
-                if (!isGroup && !ticketJustReopened) {
-                    if (!assignedTo) {
-                        const { autoAssignContact } = require('./utils/autoAssign');
-                        await autoAssignContact(sessionId, remoteJid, io);
-                    }
+                // Auto-assign new/unassigned tickets
+                if (!isGroup && !assignedTo) {
+                    const { autoAssignContact } = require('./utils/autoAssign');
+                    await autoAssignContact(sessionId, remoteJid, io);
                 }
             }
         }

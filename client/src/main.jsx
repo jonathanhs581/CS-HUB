@@ -5,6 +5,7 @@ import { ClerkProvider, SignIn } from '@clerk/clerk-react';
 import { AuthProvider } from './context/AuthContext.jsx';
 import ProtectedRoute from './components/ProtectedRoute.jsx';
 import PublicRoute from './components/PublicRoute.jsx';
+import ErrorBoundary from './components/ErrorBoundary.jsx';
 import UserManagement from './pages/UserManagement.jsx';
 import AuditLog from './pages/AuditLog.jsx';
 import CannedResponses from './pages/CannedResponses.jsx';
@@ -24,6 +25,10 @@ const clerkAppearance = {
     },
     elements: {
         headerSubtitle: 'hidden',
+        // Hide "Sign up" link — this is an invite-only enterprise tool
+        footerActionLink: { display: 'none' },
+        footerActionText: { display: 'none' },
+        footer: { display: 'none' },
     },
 };
 
@@ -32,50 +37,69 @@ ReactDOM.createRoot(document.getElementById('root')).render(
         <ClerkProvider publishableKey={clerkPubKey}>
             <BrowserRouter>
                 <AuthProvider>
-                    <Routes>
-                        <Route path="/login" element={
-                            <PublicRoute>
-                                <div className="h-screen w-full flex items-center justify-center bg-[#111B21] px-4">
-                                    <div className="w-full max-w-md flex flex-col items-center gap-6">
-                                        <h1 className="text-3xl font-bold text-[#E9EDEF] text-center">
-                                            Welcome to CS HUB
-                                        </h1>
-                                        <SignIn appearance={clerkAppearance} />
+                    <ErrorBoundary>
+                        <Routes>
+                            <Route path="/login" element={
+                                <PublicRoute>
+                                    <div className="h-screen w-full flex items-center justify-center bg-[#111B21] px-4">
+                                        <div className="w-full max-w-md flex flex-col items-center gap-6">
+                                            <h1 className="text-3xl font-bold text-[#E9EDEF] text-center">
+                                                Welcome to CS HUB
+                                            </h1>
+                                            <SignIn
+                                                appearance={clerkAppearance}
+                                                routing="path"
+                                                path="/login"
+                                                signUpUrl={undefined}
+                                            />
+                                        </div>
                                     </div>
-                                </div>
-                            </PublicRoute>
-                        } />
-                        <Route path="/users" element={
-                            <ProtectedRoute>
-                                <UserManagement />
-                            </ProtectedRoute>
-                        } />
-                        <Route path="/audit-logs" element={
-                            <ProtectedRoute>
-                                <AuditLog />
-                            </ProtectedRoute>
-                        } />
-                        <Route path="/canned-responses" element={
-                            <ProtectedRoute>
-                                <CannedResponses />
-                            </ProtectedRoute>
-                        } />
-                        <Route path="/settings" element={
-                            <ProtectedRoute>
-                                <Settings />
-                            </ProtectedRoute>
-                        } />
-                        <Route path="/monitoring" element={
-                            <ProtectedRoute allowedRoles={['super_admin', 'supervisor']}>
-                                <MonitoringPanel />
-                            </ProtectedRoute>
-                        } />
-                        <Route path="/*" element={
-                            <ProtectedRoute>
-                                <App />
-                            </ProtectedRoute>
-                        } />
-                    </Routes>
+                                </PublicRoute>
+                            } />
+                            <Route path="/users" element={
+                                <ProtectedRoute>
+                                    <ErrorBoundary>
+                                        <UserManagement />
+                                    </ErrorBoundary>
+                                </ProtectedRoute>
+                            } />
+                            <Route path="/audit-logs" element={
+                                <ProtectedRoute>
+                                    <ErrorBoundary>
+                                        <AuditLog />
+                                    </ErrorBoundary>
+                                </ProtectedRoute>
+                            } />
+                            <Route path="/canned-responses" element={
+                                <ProtectedRoute>
+                                    <ErrorBoundary>
+                                        <CannedResponses />
+                                    </ErrorBoundary>
+                                </ProtectedRoute>
+                            } />
+                            <Route path="/settings" element={
+                                <ProtectedRoute>
+                                    <ErrorBoundary>
+                                        <Settings />
+                                    </ErrorBoundary>
+                                </ProtectedRoute>
+                            } />
+                            <Route path="/monitoring" element={
+                                <ProtectedRoute allowedRoles={['super_admin', 'supervisor']}>
+                                    <ErrorBoundary>
+                                        <MonitoringPanel />
+                                    </ErrorBoundary>
+                                </ProtectedRoute>
+                            } />
+                            <Route path="/*" element={
+                                <ProtectedRoute>
+                                    <ErrorBoundary>
+                                        <App />
+                                    </ErrorBoundary>
+                                </ProtectedRoute>
+                            } />
+                        </Routes>
+                    </ErrorBoundary>
                 </AuthProvider>
             </BrowserRouter>
         </ClerkProvider>

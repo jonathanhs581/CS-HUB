@@ -201,13 +201,25 @@ async function assignPendingContactsToAgent(agentId, io) {
 
         const batchTs = Math.floor(Date.now() / 1000);
         for (const c of unassigned) {
-            await prisma.contact.update({
-                where: { sessionId_jid: { sessionId: c.sessionId, jid: c.jid } },
+            // Race guard: only assign if the contact is still unassigned.
+            // If another agent came online simultaneously and was assigned this
+            // contact first, updateMany will return count=0 and we skip it.
+            const result = await prisma.contact.updateMany({
+                where: {
+                    sessionId: c.sessionId,
+                    jid: c.jid,
+                    assignedTo: null,
+                },
                 data: {
                     assignedTo: agentId,
                     assignedAt: batchTs
                 }
             });
+
+            if (result.count === 0) {
+                console.log(`[AutoAssign:Online] ℹ️  Skipped ${c.jid} — already assigned by another process`);
+                continue;
+            }
             
             const fullContact = await prisma.contact.findUnique({
                 where: { sessionId_jid: { sessionId: c.sessionId, jid: c.jid } }

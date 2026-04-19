@@ -2,8 +2,9 @@ import { useState, useEffect } from 'react';
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useRole } from '../hooks/useRole';
-
-const API = 'http://localhost:3001/api';
+import PageHeader from '../components/PageHeader';
+import { API_URL } from '../config';
+const API = API_URL;
 
 const CATEGORY_CONFIG = {
     umum: { label: 'Umum', color: '#9ca3af', bg: 'rgba(156,163,175,0.15)' },
@@ -156,7 +157,7 @@ function DeleteModal({ item, onConfirm, onClose }) {
 }
 
 export default function CannedResponses() {
-    const { token } = useAuth();
+    const { token, authFetch } = useAuth();
     const { isSuperAdmin, isSupervisor } = useRole();
     const canManage = isSuperAdmin || isSupervisor;
 
@@ -171,10 +172,10 @@ export default function CannedResponses() {
 
     useEffect(() => {
         if (!canManage) return;
-        fetch(`${API}/canned-responses`, { headers: { Authorization: `Bearer ${token}` } })
+        authFetch(`${API}/canned-responses`, { headers: { Authorization: `Bearer ${token}` } })
             .then(res => res.json()).then(data => { if (Array.isArray(data)) setResponses(data); })
             .catch(console.error);
-        fetch(`${API}/sessions`, { headers: { Authorization: `Bearer ${token}` } })
+        authFetch(`${API}/sessions`, { headers: { Authorization: `Bearer ${token}` } })
             .then(res => res.json()).then(data => { if (Array.isArray(data)) setSessions(data); })
             .catch(console.error);
     }, [canManage, token]);
@@ -196,7 +197,7 @@ export default function CannedResponses() {
         try {
             const url = editTarget ? `${API}/canned-responses/${editTarget.id}` : `${API}/canned-responses`;
             const method = editTarget ? 'PATCH' : 'POST';
-            const res = await fetch(url, { method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
+            const res = await authFetch(url, { method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
             const data = await res.json();
             if (!res.ok) return setModalError(data.error || 'Gagal menyimpan');
             if (editTarget) {
@@ -213,7 +214,7 @@ export default function CannedResponses() {
     const handleDelete = async () => {
         if (!deleteTarget) return;
         try {
-            await fetch(`${API}/canned-responses/${deleteTarget.id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
+            await authFetch(`${API}/canned-responses/${deleteTarget.id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
             setResponses(prev => prev.filter(r => r.id !== deleteTarget.id));
             setDeleteTarget(null);
         } catch (_) { /* silently fail */ }
@@ -223,19 +224,23 @@ export default function CannedResponses() {
 
     return (
         <div style={{ flex: 1, background: 'var(--bg-primary)', display: 'flex', flexDirection: 'column', height: '100vh', overflow: 'hidden' }}>
-            {/* Header */}
-            <header style={{ padding: '20px 32px', borderBottom: '1px solid var(--border-color)', background: 'var(--bg-secondary)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div>
-                    <h1 style={{ fontSize: 22, fontWeight: 700, color: 'var(--text-primary)' }}>⚡ Canned Responses</h1>
-                    <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 2 }}>Kelola template balasan cepat untuk semua agent</p>
-                </div>
-                <button
-                    onClick={openAdd}
-                    style={{ padding: '10px 20px', borderRadius: 10, background: 'var(--accent-green)', border: 'none', color: '#fff', cursor: 'pointer', fontSize: 14, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}
-                >
-                    + Tambah Template
-                </button>
-            </header>
+            <PageHeader
+                title="⚡ Canned Responses"
+                subtitle="Kelola template balasan cepat untuk semua agent"
+                backPath="/"
+                breadcrumbs={[
+                    { label: 'Dashboard', path: '/' },
+                    { label: 'Canned Responses' },
+                ]}
+                actions={
+                    <button
+                        onClick={openAdd}
+                        style={{ padding: '10px 20px', borderRadius: 10, background: 'var(--accent-green)', border: 'none', color: '#fff', cursor: 'pointer', fontSize: 14, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}
+                    >
+                        + Tambah Template
+                    </button>
+                }
+            />
 
             {/* Filter Tabs */}
             <div style={{ padding: '12px 32px', borderBottom: '1px solid var(--border-color)', background: 'var(--bg-primary)', display: 'flex', gap: 8 }}>

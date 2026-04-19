@@ -100,6 +100,8 @@ io.use(async (socket, next) => {
     try {
         const payload = await verifyToken(token, {
             secretKey: process.env.CLERK_SECRET_KEY,
+            // Validate token audience — same as HTTP authMiddleware
+            authorizedParties: allowedOrigins,
         });
         const clerkUserId = payload.sub;
         if (!clerkUserId) return next(new Error('Unauthorized'));

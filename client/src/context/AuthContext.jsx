@@ -4,23 +4,24 @@ import { useAuth as useClerkAuth, useUser, useClerk } from '@clerk/clerk-react';
 const AuthContext = createContext(null);
 let memoryToken = null;
 
+import { API_URL } from '../config';
+const API = API_URL;
+
 export function AuthProvider({ children }) {
     const { getToken, isLoaded, isSignedIn } = useClerkAuth();
     const { user } = useUser();
     const clerk = useClerk();
     const [token, setToken] = useState(null);
+    const [backendUser, setBackendUser] = useState(null);
+    const [roleLoaded, setRoleLoaded] = useState(false);
 
-    const mappedUser = user
-        ? {
-            id: user.id,
-            name: user.fullName || user.firstName,
-            email: user.primaryEmailAddress?.emailAddress,
-            role: user.publicMetadata?.role || 'agent',
-        }
-        : null;
-
+    // ── Token Sync ──
+    // Runs on sign-in state change and refreshes every 50s to keep
+    // memoryToken current. Clerk's getToken() returns a cached token
+    // if the current one is still valid, so the interval is cheap.
     useEffect(() => {
         let active = true;
+        let intervalId = null;
 
         async function syncToken() {
             try {
@@ -42,23 +43,94 @@ export function AuthProvider({ children }) {
         }
 
         syncToken();
+
+        // Clerk tokens expire every ~60s. Refresh every 50s to keep
+        // memoryToken and the `token` state current for Socket.IO.
+        if (isLoaded && isSignedIn) {
+            intervalId = setInterval(syncToken, 50_000);
+        }
+
         return () => {
             active = false;
+            if (intervalId) clearInterval(intervalId);
         };
     }, [isSignedIn, isLoaded, getToken]);
+
+    // ── Backend Role Sync ──
+    // Fetch the real user role from the backend once the token is available.
+    // Clerk's publicMetadata.role can be stale if a super_admin changed
+    // the user's role — the backend DB is the source of truth.
+    useEffect(() => {
+        if (!token) {
+            setBackendUser(null);
+            setRoleLoaded(false);
+            return;
+        }
+        let active = true;
+        setRoleLoaded(false);
+        fetch(`${API}/auth/me`, {
+            headers: { Authorization: `Bearer ${token}` },
+        })
+            .then(r => r.ok ? r.json() : null)
+            .then(data => {
+                if (active) {
+                    if (data) setBackendUser(data);
+                    setRoleLoaded(true);
+                }
+            })
+            .catch(() => {
+                if (active) setRoleLoaded(true); // Mark as loaded even on error so pages don't hang
+            });
+        return () => { active = false; };
+    }, [token]);
+
+    const mappedUser = user
+        ? {
+            id: user.id,
+            name: user.fullName || user.firstName,
+            email: user.primaryEmailAddress?.emailAddress,
+            // Prefer the backend role (source of truth) over Clerk JWT metadata
+            role: backendUser?.role || user.publicMetadata?.role || 'agent',
+        }
+        : null;
 
     const login = useCallback(async () => {
         return null;
     }, []);
 
+    const authFetch = useCallback(async (url, opts = {}) => {
+        let clerkToken = memoryToken;
+        try {
+            const freshToken = await getToken();
+            clerkToken = freshToken || memoryToken;
+        } catch (e) {
+            console.warn('Failed to get fresh token:', e);
+        }
+
+        const res = await fetch(url, {
+            ...opts,
+            headers: {
+                ...(opts.headers || {}),
+                Authorization: `Bearer ${clerkToken}`,
+            },
+        });
+        
+        // Removed aggressive logout on 401 to prevent throwing users out mid-session.
+        // The components or Clerk will handle actual unauthenticated states.
+        
+        return res;
+    }, [getToken]);
+
     const logout = useCallback(async () => {
         await clerk.signOut();
         memoryToken = null;
         setToken(null);
+        setBackendUser(null);
+        setRoleLoaded(false);
     }, [clerk]);
 
     return (
-        <AuthContext.Provider value={{ user: mappedUser, token, isLoading: !isLoaded, login, logout }}>
+        <AuthContext.Provider value={{ user: mappedUser, token, isLoading: !isLoaded, roleLoaded, login, logout, authFetch }}>
             {children}
         </AuthContext.Provider>
     );

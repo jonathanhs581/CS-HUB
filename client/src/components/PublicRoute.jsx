@@ -22,6 +22,11 @@ export default function PublicRoute({ children }) {
     }
 
     if (user) {
+        // replace: true is crucial here. It destroys the /login route from the
+        // browser's history stack so the user cannot accidentally press the
+        // browser back button and land on the login page again after a
+        // successful Clerk sign-in. Without this, navigate(-1) or the browser
+        // back button creates a login → dashboard → login redirect loop.
         return <Navigate to="/" replace={true} />;
     }
 

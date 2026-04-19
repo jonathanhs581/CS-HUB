@@ -2,8 +2,9 @@ import { useState, useEffect, useCallback } from 'react';
 import { Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useRole } from '../hooks/useRole';
-
-const API = 'http://localhost:3001/api';
+import PageHeader from '../components/PageHeader';
+import { API_URL } from '../config';
+const API = API_URL;
 
 const STATUS_COLORS = {
     online: { color: '#00A884', label: 'Online' },
@@ -29,7 +30,7 @@ function ProgressBar({ value, max }) {
 }
 
 export default function Settings() {
-    const { token } = useAuth();
+    const { token, authFetch } = useAuth();
     const { isSuperAdmin } = useRole();
 
     const [settings, setSettings] = useState({ auto_assign_enabled: true, max_tickets_per_agent: 20 });
@@ -51,7 +52,7 @@ export default function Settings() {
 
     const fetchSettings = useCallback(async () => {
         try {
-            const res = await fetch(`${API}/settings`, { headers: { Authorization: `Bearer ${token}` } });
+            const res = await authFetch(`${API}/settings`, { headers: { Authorization: `Bearer ${token}` } });
             if (res.ok) {
                 const data = await res.json();
                 setSettings(data);
@@ -64,7 +65,7 @@ export default function Settings() {
 
     const fetchWorkload = useCallback(async () => {
         try {
-            const res = await fetch(`${API}/agents/workload`, { headers: { Authorization: `Bearer ${token}` } });
+            const res = await authFetch(`${API}/agents/workload`, { headers: { Authorization: `Bearer ${token}` } });
             if (res.ok) {
                 const data = await res.json();
                 setWorkload(data);
@@ -89,7 +90,7 @@ export default function Settings() {
     const handleToggleAutoAssign = async () => {
         const newVal = !settings.auto_assign_enabled;
         setSettings(s => ({ ...s, auto_assign_enabled: newVal }));
-        await fetch(`${API}/settings`, {
+        await authFetch(`${API}/settings`, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
             body: JSON.stringify({ auto_assign_enabled: newVal }),
@@ -101,7 +102,7 @@ export default function Settings() {
         if (isNaN(v) || v < 1 || v > 100) return;
         setIsSaving(true);
         try {
-            const res = await fetch(`${API}/settings`, {
+            const res = await authFetch(`${API}/settings`, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
                 body: JSON.stringify({ max_tickets_per_agent: v }),
@@ -118,13 +119,15 @@ export default function Settings() {
 
     return (
         <div style={{ flex: 1, background: 'var(--bg-primary)', display: 'flex', flexDirection: 'column', height: '100vh', overflow: 'hidden' }}>
-            {/* Header */}
-            <header style={{ padding: '20px 32px', borderBottom: '1px solid var(--border-color)', background: 'var(--bg-secondary)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div>
-                    <h1 style={{ fontSize: 22, fontWeight: 700, color: 'var(--text-primary)' }}>⚙️ Pengaturan</h1>
-                    <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 2 }}>Konfigurasi sistem dan auto-assign tiket</p>
-                </div>
-            </header>
+            <PageHeader
+                title="⚙️ Pengaturan"
+                subtitle="Konfigurasi sistem dan auto-assign tiket"
+                backPath="/"
+                breadcrumbs={[
+                    { label: 'Dashboard', path: '/' },
+                    { label: 'Pengaturan' },
+                ]}
+            />
 
             <div style={{ flex: 1, overflowY: 'auto', padding: '28px 32px', display: 'flex', flexDirection: 'column', gap: 24 }}>
                 {/* Auto-assign Settings Card */}
@@ -261,7 +264,7 @@ export default function Settings() {
                                 if (y >= r) { alert('Warning harus lebih kecil dari Breached'); return; }
                                 setIsSavingSla(true);
                                 try {
-                                    const res = await fetch(`${API}/settings`, {
+                                    const res = await authFetch(`${API}/settings`, {
                                         method: 'PATCH',
                                         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
                                         body: JSON.stringify({ sla_yellow_mins: y, sla_red_mins: r }),

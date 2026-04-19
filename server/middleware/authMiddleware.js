@@ -6,6 +6,13 @@ const clerkClient = createClerkClient({
     secretKey: process.env.CLERK_SECRET_KEY,
 });
 
+// Allowed origins for token audience (azp) validation.
+// Prevents tokens from different Clerk apps sharing the same instance
+// from being accepted by this backend.
+const authorizedParties = (process.env.CORS_ORIGIN || 'http://localhost:5173,http://localhost:3000')
+    .split(',')
+    .map(s => s.trim());
+
 function pickPrimaryEmail(clerkUser) {
     const primary = clerkUser.emailAddresses?.find(
         (item) => item.id === clerkUser.primaryEmailAddressId
@@ -26,11 +33,9 @@ async function syncUserFromClerk(clerkUserId) {
     const bootstrapEmail = (process.env.CLERK_BOOTSTRAP_SUPER_ADMIN_EMAIL || '').toLowerCase().trim();
     const role = bootstrapEmail && email === bootstrapEmail ? 'super_admin' : 'agent';
 
-    const existing = await prisma.user.findUnique({
-        where: { id: clerkUserId },
-        select: { id: true, name: true, email: true, role: true, status: true },
-    });
-
+    // Atomic upsert — no separate findUnique needed.
+    // Prisma's upsert compiles to a single SQL statement, eliminating the
+    // TOCTOU race condition that existed when we did findUnique + upsert.
     const synced = await prisma.user.upsert({
         where: { id: clerkUserId },
         update: { email, name },
@@ -45,11 +50,7 @@ async function syncUserFromClerk(clerkUserId) {
         select: { id: true, name: true, email: true, role: true, status: true },
     });
 
-    return {
-        user: synced,
-        wasCreated: !existing,
-        wasUpdated: !!existing && (existing.email !== synced.email || existing.name !== synced.name || existing.role !== synced.role || existing.status !== synced.status),
-    };
+    return { user: synced };
 }
 
 async function authMiddleware(req, res, next) {
@@ -62,6 +63,9 @@ async function authMiddleware(req, res, next) {
     try {
         const payload = await verifyToken(token, {
             secretKey: process.env.CLERK_SECRET_KEY,
+            // Validate the token's audience (azp claim) to ensure it was
+            // issued for THIS application, not a different Clerk app.
+            authorizedParties,
         });
         const clerkUserId = payload.sub;
         if (!clerkUserId) {
@@ -77,7 +81,7 @@ async function authMiddleware(req, res, next) {
                 const syncResult = await syncUserFromClerk(clerkUserId);
                 userRow = syncResult.user;
                 const io = req.app.get('io');
-                if (io && (syncResult.wasCreated || syncResult.wasUpdated)) {
+                if (io) {
                     emitToSuperAdmins(io, 'user-login-sync', {
                         user: {
                             id: userRow.id,
@@ -86,7 +90,7 @@ async function authMiddleware(req, res, next) {
                             role: userRow.role,
                             status: userRow.status,
                         },
-                        source: syncResult.wasCreated ? 'lazy-sync-created' : 'lazy-sync-updated',
+                        source: 'lazy-sync',
                         at: Date.now(),
                     });
                 }

@@ -13,7 +13,7 @@ const PERMISSIONS = {
 };
 
 export function useRole() {
-    const { user } = useAuth();
+    const { user, roleLoaded } = useAuth();
     const role = user?.role || '';
 
     const canDo = useCallback((action) => {
@@ -24,6 +24,7 @@ export function useRole() {
 
     return {
         role,
+        roleLoaded,
         isSuperAdmin: role === 'super_admin',
         isSupervisor: role === 'supervisor',
         isAgent: role === 'agent',

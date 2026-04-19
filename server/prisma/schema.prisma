@@ -22,18 +22,20 @@ model Session {
 }
 
 model Contact {
-  id            Int     @id @default(autoincrement())
-  sessionId     String  @map("session_id")
-  jid           String
-  name          String? @default("")
-  lastMessage   String? @default("") @map("last_message")
-  lastTimestamp Int?    @default(0) @map("last_timestamp")
-  unreadCount   Int?    @default(0) @map("unread_count")
-  assignedTo    String? @map("assigned_to")
-  tag           String?
-  priority      String? @default("normal")
-  assignedAt    Int?    @map("assigned_at")
-  ticketStatus  String? @default("open") @map("ticket_status")
+  id             Int     @id @default(autoincrement())
+  sessionId      String  @map("session_id")
+  jid            String
+  name           String? @default("")
+  lastMessage    String? @default("") @map("last_message")
+  lastTimestamp   Int?    @default(0) @map("last_timestamp")
+  unreadCount    Int?    @default(0) @map("unread_count")
+  assignedTo     String? @map("assigned_to")
+  tag            String?
+  priority       String? @default("normal")
+  assignedAt     Int?    @map("assigned_at")
+  ticketStatus   String? @default("open") @map("ticket_status")
+  ticketNumber   String? @unique @map("ticket_number")
+  ticketOpenedAt Int?    @map("ticket_opened_at")
 
   session      Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   assignedUser User?   @relation("AssignedContacts", fields: [assignedTo], references: [id], onDelete: SetNull)
@@ -44,6 +46,7 @@ model Contact {
   @@index([ticketStatus])
   @@index([lastTimestamp])
   @@index([assignedTo, ticketStatus])
+  @@index([ticketNumber])
   @@map("contacts")
 }
 
@@ -140,4 +143,23 @@ model SystemSetting {
   updatedAt Int?    @map("updated_at")
 
   @@map("system_settings")
+}
+
+model TicketHistory {
+  id           String  @id
+  ticketNumber String  @map("ticket_number")
+  sessionId    String  @map("session_id")
+  jid          String
+  contactName  String? @map("contact_name")
+  assignedTo   String? @map("assigned_to")
+  assignedName String? @map("assigned_name")
+  openedAt     Int     @map("opened_at")
+  closedAt     Int     @map("closed_at")
+  closedBy     String? @map("closed_by")
+  closedByName String? @map("closed_by_name")
+
+  @@index([ticketNumber])
+  @@index([sessionId, jid])
+  @@index([closedAt])
+  @@map("ticket_history")
 }

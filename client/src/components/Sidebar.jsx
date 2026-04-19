@@ -4,6 +4,7 @@ import { BsWhatsapp, BsBell, BsBellSlash } from 'react-icons/bs';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import { useRole } from '../hooks/useRole';
+import { API_URL } from '../config';
 
 const USER_STATUSES = [
     { value: 'online', label: 'Online', color: '#00A884', emoji: '🟢' },
@@ -142,7 +143,7 @@ export default function Sidebar({
     const [menuPos, setMenuPos] = useState({ top: 0, left: 0 });
     const userMenuRef = useRef(null);
     const avatarBtnRef = useRef(null);
-    const { user } = useAuth();
+    const { user, authFetch } = useAuth();
     const navigate = useNavigate();
     const { canDo, isSuperAdmin, isSupervisor } = useRole();
 
@@ -167,7 +168,7 @@ export default function Sidebar({
         setUserStatus(newStatus);
         setUserMenuOpen(false);
         try {
-            await fetch('http://localhost:3001/api/auth/status', {
+            await authFetch(`${API_URL}/auth/status`, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
                 body: JSON.stringify({ status: newStatus }),
@@ -203,20 +204,6 @@ export default function Sidebar({
                     </div>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
-                    <button
-                        onClick={() => navigate(-1)}
-                        title="Kembali"
-                        style={{
-                            background: 'transparent', border: 'none',
-                            color: 'var(--text-secondary)', cursor: 'pointer',
-                            display: 'flex', alignItems: 'center', justifyContent: 'center',
-                            padding: 6, borderRadius: '50%', transition: 'all 0.2s',
-                        }}
-                        onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--bg-contact-hover)'; e.currentTarget.style.color = 'var(--text-primary)'; }}
-                        onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = 'var(--text-secondary)'; }}
-                    >
-                        <HiOutlineArrowLeft size={18} />
-                    </button>
                     <button
                         onClick={onToggleNotifications}
                         title={notificationsEnabled ? 'Notifications ON' : 'Notifications OFF'}

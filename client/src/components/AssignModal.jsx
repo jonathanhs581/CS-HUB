@@ -1,8 +1,9 @@
 import { useState, useCallback } from 'react';
 import { HiOutlineXMark } from 'react-icons/hi2';
 import { useAuth } from '../context/AuthContext';
+import { API_URL } from '../config';
 
-const API = 'http://localhost:3001/api';
+const API = API_URL;
 
 const STATUS_CONFIG = {
     online: { color: '#00A884', label: 'Online' },
@@ -13,17 +14,8 @@ const STATUS_CONFIG = {
 };
 
 export default function AssignModal({ contact, sessionId, agents, onClose, onAssigned, token }) {
-    const { logout, user } = useAuth();
+    const { logout, user, authFetch } = useAuth();
     const [loading, setLoading] = useState(null); // userId being assigned
-
-    const authFetch = useCallback(async (url, opts = {}) => {
-        const res = await fetch(url, {
-            ...opts,
-            headers: { ...(opts.headers || {}), Authorization: `Bearer ${token}` },
-        });
-        if (res.status === 401) { logout(); return null; }
-        return res;
-    }, [token, logout]);
 
     const handleAssign = async (userId) => {
         setLoading(userId);

@@ -17,6 +17,8 @@ function mapContact(c) {
         priority: c.priority,
         assigned_at: c.assignedAt,
         ticket_status: c.ticketStatus,
+        ticket_number: c.ticketNumber,
+        ticket_opened_at: c.ticketOpenedAt,
         // Preserve session_name if included via Prisma include
         session_name: c.session?.name || c.session_name,
     };
@@ -43,4 +45,24 @@ function mapMessage(m) {
     };
 }
 
-module.exports = { mapContact, mapMessage };
+/**
+ * Maps Prisma camelCase TicketHistory fields to snake_case for frontend.
+ */
+function mapTicketHistory(t) {
+    if (!t) return null;
+    return {
+        id: t.id,
+        ticket_number: t.ticketNumber,
+        session_id: t.sessionId,
+        jid: t.jid,
+        contact_name: t.contactName,
+        assigned_to: t.assignedTo,
+        assigned_name: t.assignedName,
+        opened_at: t.openedAt,
+        closed_at: t.closedAt,
+        closed_by: t.closedBy,
+        closed_by_name: t.closedByName,
+    };
+}
+
+module.exports = { mapContact, mapMessage, mapTicketHistory };

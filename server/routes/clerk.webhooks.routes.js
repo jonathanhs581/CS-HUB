@@ -49,31 +49,37 @@ async function clerkWebhookHandler(req, res) {
     const bootstrapEmail = (process.env.CLERK_BOOTSTRAP_SUPER_ADMIN_EMAIL || '').toLowerCase().trim();
     const role = bootstrapEmail && primaryEmail.toLowerCase().trim() === bootstrapEmail ? 'super_admin' : 'agent';
 
-    const user = await prisma.user.upsert({
-        where: { id: clerkUserId },
-        update: {
-            email: primaryEmail.toLowerCase().trim(),
-            name,
-        },
-        create: {
-            id: clerkUserId,
-            email: primaryEmail.toLowerCase().trim(),
-            name,
-            role,
-            status: 'offline',
-            createdAt: now,
-        },
-    });
+    try {
+        const user = await prisma.user.upsert({
+            where: { id: clerkUserId },
+            update: {
+                email: primaryEmail.toLowerCase().trim(),
+                name,
+            },
+            create: {
+                id: clerkUserId,
+                email: primaryEmail.toLowerCase().trim(),
+                name,
+                role,
+                status: 'offline',
+                createdAt: now,
+            },
+        });
 
-    logAudit({
-        userId: user.id,
-        userName: user.name,
-        userRole: user.role,
-        action: 'clerk_user_synced',
-        detail: 'User synced from Clerk user.created webhook',
-    }).catch(() => {});
+        logAudit({
+            userId: user.id,
+            userName: user.name,
+            userRole: user.role,
+            action: 'clerk_user_synced',
+            detail: 'User synced from Clerk user.created webhook',
+        }).catch(() => {});
 
-    return res.status(200).json({ success: true, userId: user.id });
+        return res.status(200).json({ success: true, userId: user.id });
+    } catch (dbErr) {
+        console.error('[Webhook] DB upsert failed:', dbErr.message);
+        // Return 500 so Clerk retries the webhook according to its retry policy
+        return res.status(500).json({ error: 'Database sync failed' });
+    }
 }
 
 module.exports = { clerkWebhookHandler };

@@ -4,9 +4,9 @@ import { BsChatDots } from 'react-icons/bs';
 import { useRole } from '../hooks/useRole';
 import { useAuth } from '../context/AuthContext';
 import AssignModal from './AssignModal';
+import { API_URL, API_BASE } from '../config';
 
-const API = 'http://localhost:3001/api';
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:3001';
+const API = API_URL;
 
 const getFileUrl = (url) => {
     if (!url) return '';
@@ -57,7 +57,7 @@ function getSenderColor(name) {
 }
 
 export default function ChatWindow({ messages, contact, onSendMessage, onBack, usersMap, cannedResponses = [], selectedSessionId, onTransferred, setSelectedContact, slaSettings, onTicketClosed, onTicketReopened, showToast }) {
-    const { token, user } = useAuth();
+    const { token, user, authFetch } = useAuth();
     const { canDo, isSuperAdmin } = useRole();
     const [text, setText] = useState('');
     const messagesEndRef = useRef(null);
@@ -146,7 +146,7 @@ export default function ChatWindow({ messages, contact, onSendMessage, onBack, u
     const handleOpenTransfer = async () => {
         if (isClosed) return; // Cannot transfer closed tickets
         try {
-            const res = await fetch(`${API}/users/agents`, {
+            const res = await authFetch(`${API}/users/agents`, {
                 headers: { Authorization: `Bearer ${token}` }
             });
             if (res.ok) {
@@ -163,7 +163,7 @@ export default function ChatWindow({ messages, contact, onSendMessage, onBack, u
     const fetchNotes = useCallback(async () => {
         if (!contact || !token) return;
         try {
-            const res = await fetch(`${API}/sessions/${contact.session_id}/contacts/${encodeURIComponent(contact.jid)}/notes`, {
+            const res = await authFetch(`${API}/sessions/${contact.session_id}/contacts/${encodeURIComponent(contact.jid)}/notes`, {
                 headers: { Authorization: `Bearer ${token}` }
             });
             if (res.ok) setNotes(await res.json());
@@ -180,7 +180,7 @@ export default function ChatWindow({ messages, contact, onSendMessage, onBack, u
         if (!newNote.trim()) return;
         setIsSavingNote(true);
         try {
-            const res = await fetch(`${API}/sessions/${contact.session_id}/contacts/${encodeURIComponent(contact.jid)}/notes`, {
+            const res = await authFetch(`${API}/sessions/${contact.session_id}/contacts/${encodeURIComponent(contact.jid)}/notes`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
                 body: JSON.stringify({ note: newNote })
@@ -188,31 +188,51 @@ export default function ChatWindow({ messages, contact, onSendMessage, onBack, u
             if (res.ok) {
                 const created = await res.json();
                 setNotes([created, ...notes]);
-                setNewNote('');
+            } else {
+                const err = await res.json();
+                showToast(err.error || 'Gagal menyimpan catatan', 4000);
             }
-        } catch (err) { console.error(err); } finally { setIsSavingNote(false); }
+        } catch (err) { 
+            console.error(err); 
+            showToast('Gagal menyimpan catatan', 4000); 
+        } finally { setIsSavingNote(false); }
     };
 
     const handleDeleteNote = async (noteId) => {
         if (!confirm('Hapus catatan ini?')) return;
         try {
-            const res = await fetch(`${API}/sessions/${contact.session_id}/contacts/${encodeURIComponent(contact.jid)}/notes/${noteId}`, {
+            const res = await authFetch(`${API}/sessions/${contact.session_id}/contacts/${encodeURIComponent(contact.jid)}/notes/${noteId}`, {
                 method: 'DELETE',
                 headers: { Authorization: `Bearer ${token}` }
             });
-            if (res.ok) setNotes(notes.filter(n => n.id !== noteId));
-        } catch (err) { console.error(err); }
+            if (res.ok) {
+                setNotes(notes.filter(n => n.id !== noteId));
+            } else {
+                const err = await res.json();
+                showToast(err.error || 'Gagal menghapus catatan', 4000);
+            }
+        } catch (err) { 
+            console.error(err); 
+            showToast('Gagal menghapus catatan', 4000); 
+        }
     };
 
     const handleSetTag = async (tag) => {
         // Tag is updated optimistically via App.js socket handler when server emits
         try {
-            await fetch(`${API}/sessions/${contact.session_id}/contacts/${encodeURIComponent(contact.jid)}/tag`, {
+            await authFetch(`${API}/sessions/${contact.session_id}/contacts/${encodeURIComponent(contact.jid)}/tag`, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
                 body: JSON.stringify({ tag })
             });
-        } catch (err) { console.error(err); }
+            if (!res.ok) {
+                const err = await res.json();
+                showToast(err.error || 'Gagal mengubah label chat', 4000);
+            }
+        } catch (err) { 
+            console.error(err); 
+            showToast('Gagal mengubah label chat', 4000); 
+        }
     };
 
     const isNearBottom = () => {
@@ -294,7 +314,7 @@ export default function ChatWindow({ messages, contact, onSendMessage, onBack, u
         formData.append('caption', text.trim());
 
         try {
-            const res = await fetch(`${API}/sessions/${contact.session_id}/send-media`, {
+            const res = await authFetch(`${API}/sessions/${contact.session_id}/send-media`, {
                 method: 'POST',
                 headers: { Authorization: `Bearer ${token}` },
                 body: formData
@@ -304,11 +324,11 @@ export default function ChatWindow({ messages, contact, onSendMessage, onBack, u
                 setText('');
             } else {
                 const errData = await res.json();
-                alert(`Gagal mengirim media: ${errData.error || 'Unknown error'}`);
+                showToast(`Gagal mengirim media: ${errData.error || 'Unknown error'}`, 4000);
             }
         } catch (err) {
             console.error('Upload error:', err);
-            alert('Gagal mengirim media.');
+            showToast('Gagal mengirim media.', 4000);
         } finally {
             setIsUploading(false);
             e.target.value = '';
@@ -428,9 +448,24 @@ export default function ChatWindow({ messages, contact, onSendMessage, onBack, u
                     }
                 </div>
                 <div style={{ flex: 1, minWidth: 0 }}>
-                    <h3 style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {displayName}
-                    </h3>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <h3 style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-primary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {displayName}
+                        </h3>
+                        {/* Ticket Number Badge */}
+                        {contact.ticket_number && (
+                            <span style={{
+                                fontSize: 10, fontWeight: 700, fontFamily: 'monospace',
+                                padding: '2px 8px', borderRadius: 6,
+                                background: 'rgba(0,168,132,0.12)', color: '#00a884',
+                                border: '1px solid rgba(0,168,132,0.25)',
+                                whiteSpace: 'nowrap', letterSpacing: 0.5,
+                                flexShrink: 0,
+                            }}>
+                                🎫 {contact.ticket_number}
+                            </span>
+                        )}
+                    </div>
                     {/* Assigned agent info — visible to admin/supervisor */}
                     {canDo('view_all_chats') && contact.assigned_to && usersMap?.[contact.assigned_to] ? (
                         <p style={{ fontSize: 10, color: '#60a5fa', fontWeight: 500 }}>
@@ -481,7 +516,7 @@ export default function ChatWindow({ messages, contact, onSendMessage, onBack, u
                             if (isClosing) return;
                             setIsClosing(true);
                             try {
-                                const res = await fetch(`${API}/sessions/${contact.session_id}/contacts/${encodeURIComponent(contact.jid)}/close`, {
+                                const res = await authFetch(`${API}/sessions/${contact.session_id}/contacts/${encodeURIComponent(contact.jid)}/close`, {
                                     method: 'POST',
                                     headers: { Authorization: `Bearer ${token}` }
                                 });
@@ -489,9 +524,9 @@ export default function ChatWindow({ messages, contact, onSendMessage, onBack, u
                                     onTicketClosed?.(contact);
                                 } else {
                                     const err = await res.json();
-                                    alert(err.error || 'Gagal menutup tiket');
+                                    showToast(err.error || 'Gagal menutup tiket', 4000);
                                 }
-                            } catch (e) { console.error(e); alert('Gagal menutup tiket'); }
+                            } catch (e) { console.error(e); showToast('Gagal menutup tiket', 4000); }
                             finally { setIsClosing(false); }
                         }}
                         disabled={isClosing}
@@ -505,35 +540,15 @@ export default function ChatWindow({ messages, contact, onSendMessage, onBack, u
                         {isClosing ? '⏳' : '✅'} Selesai
                     </button>
                 ) : (
-                    <button
-                        onClick={async () => {
-                            if (isReopening) return;
-                            setIsReopening(true);
-                            try {
-                                const res = await fetch(`${API}/sessions/${contact.session_id}/contacts/${encodeURIComponent(contact.jid)}/reopen`, {
-                                    method: 'POST',
-                                    headers: { Authorization: `Bearer ${token}` }
-                                });
-                                if (res.ok) {
-                                    const data = await res.json();
-                                    onTicketReopened?.(data.contact || contact);
-                                } else {
-                                    const err = await res.json();
-                                    alert(err.error || 'Gagal membuka tiket');
-                                }
-                            } catch (e) { console.error(e); alert('Gagal membuka tiket'); }
-                            finally { setIsReopening(false); }
-                        }}
-                        disabled={isReopening}
-                        style={{
-                            padding: '6px 12px', borderRadius: 8, fontSize: 12, fontWeight: 600,
-                            border: '1px solid rgba(59,130,246,0.4)', background: 'rgba(59,130,246,0.1)',
-                            color: '#60a5fa', cursor: isReopening ? 'wait' : 'pointer',
-                            transition: 'all 0.2s', marginRight: 4, flexShrink: 0,
-                        }}
-                    >
-                        {isReopening ? '⏳' : '🔄'} Buka Lagi
-                    </button>
+                    /* Strict SLA: Closed tickets cannot be reopened manually.
+                       A new ticket is created automatically when a customer sends a new message. */
+                    <span style={{
+                        padding: '4px 10px', borderRadius: 8, fontSize: 10, fontWeight: 600,
+                        background: 'rgba(107,114,128,0.1)', color: '#9ca3af',
+                        border: '1px solid rgba(107,114,128,0.2)', flexShrink: 0, marginRight: 4,
+                    }}>
+                        🔒 Sealed
+                    </span>
                 )}
 
                 {/* SLA pulse animation */}

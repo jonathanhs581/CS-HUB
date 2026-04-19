@@ -1,7 +1,9 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { io } from 'socket.io-client';
+import { getMemoryToken } from '../context/AuthContext';
+import { API_BASE } from '../config';
 
-const SOCKET_URL = 'http://localhost:3001';
+const SOCKET_URL = API_BASE;
 
 export default function useSocket({
     token,
@@ -21,6 +23,13 @@ export default function useSocket({
     onTicketReopened,
 }) {
     const socketRef = useRef(null);
+
+    // Only track whether we HAVE a token, not its value.
+    // This prevents the socket from disconnecting and reconnecting
+    // every time the token refreshes (~50s interval). The backend
+    // only verifies the token during the handshake, so the socket
+    // remains valid for the entire session.
+    const hasToken = !!token;
 
     // Use refs to always call the LATEST callback, avoiding stale closures
     const callbackRefs = useRef({});
@@ -42,11 +51,14 @@ export default function useSocket({
     };
 
     useEffect(() => {
-        if (!token) return; // Don't connect without a token
+        if (!hasToken) return; // Don't connect without a token
+
+        // Use the latest memory token at connection time
+        const currentToken = getMemoryToken() || token;
 
         const socket = io(SOCKET_URL, {
             transports: ['websocket', 'polling'],
-            auth: { token },
+            auth: { token: currentToken },
         });
         socketRef.current = socket;
 
@@ -79,7 +91,7 @@ export default function useSocket({
         return () => {
             socket.disconnect();
         };
-    }, [token]); // Re-connect when token changes
+    }, [hasToken]); // Only reconnect on sign-in/sign-out, NOT token rotation
 
     const sendMessage = useCallback((sessionId, jid, text) => {
         if (socketRef.current) {

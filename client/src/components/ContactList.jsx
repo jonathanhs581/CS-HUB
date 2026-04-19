@@ -52,13 +52,19 @@ const TAG_CONFIG = {
     umum: { label: '💬 Umum', bg: 'rgba(156, 163, 175, 0.15)', color: '#9ca3af' },
     urgent: { label: '🚨 URGENT', bg: 'rgba(239, 68, 68, 0.2)', color: '#f87171', bold: true },
 };
+
+const FILTER_STYLES = {
+    open: { activeBg: 'rgba(0,168,132,0.2)', activeColor: 'var(--accent-green)' },
+    closed: { activeBg: 'rgba(239,68,68,0.15)', activeColor: '#ef4444' }
+};
+
 const TAG_FILTERS = ['all', 'urgent', 'billing', 'teknis', 'komplain', 'refund', 'umum'];
 
 export default function ContactList({ contacts, selectedContact, onSelectContact, sessionName, usersMap, ticketStatusFilter, onTicketStatusFilterChange }) {
     const [search, setSearch] = useState('');
     const [tagFilter, setTagFilter] = useState('all');
     const { isAgent } = useRole();
-    const { user } = useAuth();
+    const { user, authFetch } = useAuth();
     const canViewAll = !isAgent;
 
     // For agents: only show contacts assigned to them (contacts already fetched per-session from backend)
@@ -166,24 +172,23 @@ export default function ContactList({ contacts, selectedContact, onSelectContact
 
                 {/* Ticket Status Filter: Open / Closed */}
                 <div style={{ display: 'flex', gap: 0, marginTop: 10, borderRadius: 8, overflow: 'hidden', border: '1px solid var(--border-color)' }}>
-                    {['open', 'closed'].map(st => (
-                        <button
-                            key={st}
-                            onClick={() => onTicketStatusFilterChange?.(st)}
-                            style={{
-                                flex: 1, padding: '5px 0', fontSize: 11, fontWeight: 600,
-                                border: 'none', cursor: 'pointer', transition: 'all 0.2s',
-                                background: ticketStatusFilter === st
-                                    ? (st === 'open' ? 'rgba(0,168,132,0.2)' : 'rgba(239,68,68,0.15)')
-                                    : 'transparent',
-                                color: ticketStatusFilter === st
-                                    ? (st === 'open' ? 'var(--accent-green)' : '#ef4444')
-                                    : 'var(--text-secondary)',
-                            }}
-                        >
+                    {['open', 'closed'].map(st => {
+                        const isActive = ticketStatusFilter === st;
+                        const styleCfg = FILTER_STYLES[st];
+                        return (
+                            <button
+                                key={st}
+                                onClick={() => onTicketStatusFilterChange?.(st)}
+                                style={{
+                                    flex: 1, padding: '5px 0', fontSize: 11, fontWeight: 600,
+                                    border: 'none', cursor: 'pointer', transition: 'all 0.2s',
+                                    background: isActive ? styleCfg.activeBg : 'transparent',
+                                    color: isActive ? styleCfg.activeColor : 'var(--text-secondary)',
+                                }}
+                            >
                             {st === 'open' ? '🟢 Open' : '🔴 Closed'}
                         </button>
-                    ))}
+                    )})}
                 </div>
             </div>
 
@@ -289,13 +294,24 @@ export default function ContactList({ contacts, selectedContact, onSelectContact
                                 {/* Clean Sidebar, No assigned_to UI inside card */}
 
                                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 2 }}>
-                                    <p style={{
-                                        fontSize: 12, color: contact.unread_count > 0 ? 'var(--text-primary)' : 'var(--text-secondary)',
-                                        fontWeight: contact.unread_count > 0 ? 500 : 400, lineHeight: 1.4,
-                                        overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-                                    }}>
-                                        {contact.last_message || '...'}
-                                    </p>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, flex: 1 }}>
+                                        {/* Ticket Number — muted monospace */}
+                                        {contact.ticket_number && (
+                                            <span style={{
+                                                fontSize: 9, fontWeight: 600, fontFamily: 'monospace',
+                                                color: '#00a884', opacity: 0.7, flexShrink: 0,
+                                            }}>
+                                                {contact.ticket_number}
+                                            </span>
+                                        )}
+                                        <p style={{
+                                            fontSize: 12, color: contact.unread_count > 0 ? 'var(--text-primary)' : 'var(--text-secondary)',
+                                            fontWeight: contact.unread_count > 0 ? 500 : 400, lineHeight: 1.4,
+                                            overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+                                        }}>
+                                            {contact.last_message || '...'}
+                                        </p>
+                                    </div>
                                     <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
                                         {contact.unread_count > 0 && (
                                             <span style={{

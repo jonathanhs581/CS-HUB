@@ -1,11 +1,14 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { useRole } from '../hooks/useRole';
 import { io } from 'socket.io-client';
-import { HiOutlinePencilSquare, HiOutlineTrash, HiOutlineXMark, HiOutlineArrowLeft } from 'react-icons/hi2';
+import { HiOutlinePencilSquare, HiOutlineTrash, HiOutlineXMark } from 'react-icons/hi2';
 import { BsPersonPlus } from 'react-icons/bs';
+import PageHeader from '../components/PageHeader';
+import { API_URL, API_BASE } from '../config';
 
-const API = 'http://localhost:3001/api';
+const API = API_URL;
 
 const ROLE_CONFIG = {
     super_admin: { label: 'Super Admin', bg: '#78350f', color: '#fcd34d', border: '#92400e' },
@@ -187,7 +190,8 @@ function UserFormModal({ title, onClose, onSubmit, initialData, currentUserId })
 }
 
 export default function UserManagement() {
-    const { user, token, logout } = useAuth();
+    const { user, token, logout, authFetch } = useAuth();
+    const { roleLoaded } = useRole();
     const navigate = useNavigate();
     const [users, setUsers] = useState([]);
     const [loading, setLoading] = useState(true);
@@ -202,15 +206,6 @@ export default function UserManagement() {
         setTimeout(() => setToast(null), 3000);
     };
 
-    const authFetch = useCallback(async (url, opts = {}) => {
-        const res = await fetch(url, {
-            ...opts,
-            headers: { ...(opts.headers || {}), Authorization: `Bearer ${token}` },
-        });
-        if (res.status === 401) { logout(); return null; }
-        return res;
-    }, [token, logout]);
-
     const fetchUsers = useCallback(async () => {
         setLoading(true);
         try {
@@ -221,12 +216,12 @@ export default function UserManagement() {
         }
     }, [authFetch]);
 
-    useEffect(() => { fetchUsers(); }, [fetchUsers]);
+    useEffect(() => { if (roleLoaded) fetchUsers(); }, [fetchUsers, roleLoaded]);
 
     useEffect(() => {
         if (!token || user?.role !== 'super_admin') return;
 
-        const socket = io('http://localhost:3001', {
+        const socket = io(API_BASE, {
             transports: ['websocket', 'polling'],
             auth: { token },
         });
@@ -239,6 +234,17 @@ export default function UserManagement() {
             socket.disconnect();
         };
     }, [token, user?.role, fetchUsers]);
+
+    if (!roleLoaded) {
+        return (
+            <div style={{
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                height: '100vh', background: '#111B21', color: '#8696a0', fontSize: 14,
+            }}>
+                Memuat...
+            </div>
+        );
+    }
 
     if (user?.role !== 'super_admin') {
         return (
@@ -300,37 +306,30 @@ export default function UserManagement() {
 
     return (
         <div style={{ minHeight: '100vh', background: '#111B21', fontFamily: "'Inter', sans-serif" }}>
-            {/* Header */}
-            <div style={{
-                background: '#202c33', borderBottom: '1px solid #2a3942',
-                padding: '16px 24px', display: 'flex', alignItems: 'center', gap: 12,
-                position: 'sticky', top: 0, zIndex: 100,
-            }}>
-                <button
-                    onClick={() => navigate('/')}
-                    style={{ background: 'none', border: 'none', color: '#8696a0', cursor: 'pointer', display: 'flex', alignItems: 'center', padding: 4, borderRadius: 6 }}
-                    title="Kembali ke Dashboard"
-                >
-                    <HiOutlineArrowLeft size={20} />
-                </button>
-                <div style={{ flex: 1 }}>
-                    <h1 style={{ color: '#e9edef', fontSize: 18, fontWeight: 700 }}>User Management</h1>
-                    <p style={{ color: '#8696a0', fontSize: 12, marginTop: 2 }}>{users.length} user terdaftar</p>
-                </div>
-                <button
-                    onClick={() => setShowAdd(true)}
-                    style={{
-                        display: 'flex', alignItems: 'center', gap: 8, padding: '9px 16px',
-                        borderRadius: 10, border: 'none',
-                        background: 'linear-gradient(135deg, #00a884, #008069)',
-                        color: '#fff', fontSize: 13, fontWeight: 600, cursor: 'pointer',
-                        boxShadow: '0 4px 12px rgba(0,168,132,0.3)',
-                    }}
-                >
-                    <BsPersonPlus size={16} />
-                    Tambah Agent
-                </button>
-            </div>
+            <PageHeader
+                title="User Management"
+                subtitle={`${users.length} user terdaftar`}
+                backPath="/"
+                breadcrumbs={[
+                    { label: 'Dashboard', path: '/' },
+                    { label: 'User Management' },
+                ]}
+                actions={
+                    <button
+                        onClick={() => setShowAdd(true)}
+                        style={{
+                            display: 'flex', alignItems: 'center', gap: 8, padding: '9px 16px',
+                            borderRadius: 10, border: 'none',
+                            background: 'linear-gradient(135deg, #00a884, #008069)',
+                            color: '#fff', fontSize: 13, fontWeight: 600, cursor: 'pointer',
+                            boxShadow: '0 4px 12px rgba(0,168,132,0.3)',
+                        }}
+                    >
+                        <BsPersonPlus size={16} />
+                        Tambah Agent
+                    </button>
+                }
+            />
 
             {/* Table */}
             <div style={{ padding: '24px', overflowX: 'auto' }}>
