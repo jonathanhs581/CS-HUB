@@ -498,15 +498,18 @@ async function createSession(sessionId, sessionName, io) {
             
             try {
                 const existing = await prisma.contact.findUnique({ where: { sessionId_jid: { sessionId, jid: chat.id } } });
-                await prisma.contact.upsert({
-                    where: { sessionId_jid: { sessionId, jid: chat.id } },
-                    create: { sessionId, jid: chat.id, name, lastMessage: lastMsg, lastTimestamp: lastTs, ticketStatus: 'closed' },
-                    update: {
-                        name: (!existing?.name || existing.name === '') ? name : existing.name,
-                        lastMessage: lastMsg !== '' ? lastMsg : existing?.lastMessage,
-                        lastTimestamp: Math.max(lastTs, existing?.lastTimestamp || 0)
-                    }
-                });
+                // Hanya update kontak yang sudah ada (yaitu yang sudah pernah mengirim/menerima pesan baru sejak sistem online)
+                // Jangan buat kontak baru dari riwayat chat lama.
+                if (existing) {
+                    await prisma.contact.update({
+                        where: { sessionId_jid: { sessionId, jid: chat.id } },
+                        data: {
+                            name: (!existing.name || existing.name === '') ? name : existing.name,
+                            lastMessage: lastMsg !== '' ? lastMsg : existing.lastMessage,
+                            lastTimestamp: Math.max(lastTs, existing.lastTimestamp || 0)
+                        }
+                    });
+                }
             } catch (err) { console.error(`[${sessionId}] chats.upsert error:`, err.message); }
         }
         emitGlobal(io, 'history-sync', { sessionId });
@@ -535,10 +538,9 @@ async function createSession(sessionId, sessionName, io) {
             const name = contact.name || contact.notify || contact.id.split('@')[0];
             try {
                 const existing = await prisma.contact.findUnique({ where: { sessionId_jid: { sessionId, jid: contact.id } } });
+                // Sama seperti chats.upsert, hanya update nama jika kontak sudah ada
                 if (existing) {
                     await prisma.contact.update({ where: { sessionId_jid: { sessionId, jid: contact.id } }, data: { name } });
-                } else {
-                    await prisma.contact.create({ data: { sessionId, jid: contact.id, name, lastMessage: '', lastTimestamp: 0, ticketStatus: 'closed' } });
                 }
             } catch (err) { }
         }
@@ -567,9 +569,8 @@ async function createSession(sessionId, sessionName, io) {
                     if (!contact.id || contact.id === 'status@broadcast') continue;
                     const name = contact.name || contact.notify || contact.id.split('@')[0];
                     const existing = await prisma.contact.findUnique({ where: { sessionId_jid: { sessionId, jid: contact.id } } });
-                    if (!existing) {
-                        await prisma.contact.create({ data: { sessionId, jid: contact.id, name, lastMessage: '', lastTimestamp: 0, ticketStatus: 'closed' } });
-                    } else if (name !== contact.id.split('@')[0]) {
+                    // Sama, jangan buat data baru dari riwayat masa lalu
+                    if (existing && name !== contact.id.split('@')[0]) {
                         await prisma.contact.update({ where: { sessionId_jid: { sessionId, jid: contact.id } }, data: { name } });
                     }
                 } catch (err) { console.error(`[${sessionId}] Contact sync err:`, err.message); }

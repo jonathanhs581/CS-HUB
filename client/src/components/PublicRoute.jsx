@@ -2,7 +2,7 @@ import { Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 
 export default function PublicRoute({ children }) {
-    const { user, isLoading } = useAuth();
+    const { user, isSignedIn, isLoading } = useAuth();
 
     if (isLoading) {
         return (
@@ -21,12 +21,21 @@ export default function PublicRoute({ children }) {
         );
     }
 
-    if (user) {
+    if (isSignedIn) {
         // replace: true is crucial here. It destroys the /login route from the
         // browser's history stack so the user cannot accidentally press the
         // browser back button and land on the login page again after a
-        // successful Clerk sign-in. Without this, navigate(-1) or the browser
-        // back button creates a login → dashboard → login redirect loop.
+        // successful Clerk sign-in.
+        
+        // ⚡ CRITICAL FIX: Do NOT redirect manually if we are in the middle of
+        // an SSO callback. Clerk's SignIn component must remain mounted on 
+        // /login/sso-callback to finalize the session and mint the token.
+        // If we unmount it prematurely by redirecting to /, the session gets
+        // stuck without a token, causing a timeout loop.
+        if (window.location.pathname.includes('sso-callback')) {
+            return children;
+        }
+
         return <Navigate to="/" replace={true} />;
     }
 

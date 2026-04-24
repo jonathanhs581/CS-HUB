@@ -39,7 +39,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
                 <AuthProvider>
                     <ErrorBoundary>
                         <Routes>
-                            <Route path="/login" element={
+                            <Route path="/login/*" element={
                                 <PublicRoute>
                                     <div className="h-screen w-full flex items-center justify-center bg-[#111B21] px-4">
                                         <div className="w-full max-w-md flex flex-col items-center gap-6">
