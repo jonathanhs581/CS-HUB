@@ -74,7 +74,14 @@ export function AuthProvider({ children }) {
         }
         let active = true;
         let retryTimer = null;
-        setRoleLoaded(false);
+        
+        // ⚡ CRITICAL FIX: Do NOT set roleLoaded to false if we already have a backendUser.
+        // Clerk's token refreshes every 50 seconds. If we set roleLoaded to false here,
+        // it triggers the global loading screen and unmounts the entire React app
+        // (causing a "sudden refresh" and wiping out typed messages).
+        if (!backendUser) {
+            setRoleLoaded(false);
+        }
 
         async function fetchMe(isRetry = false) {
             try {
