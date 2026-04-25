@@ -6,6 +6,7 @@ import { DashboardRoute } from '@/routes/dashboard-route'
 import { LoginRoute } from '@/routes/login-route'
 import { NotFoundRoute } from '@/routes/not-found-route'
 import { SignUpRoute } from '@/routes/sign-up-route'
+import { UsersRoute } from '@/routes/users-route'
 
 export function AppRouter() {
   return (
@@ -19,6 +20,10 @@ export function AppRouter() {
         <Route element={<ProtectedRoute />}>
           <Route path="/" element={<DashboardRoute />} />
           <Route path="/dashboard" element={<Navigate to="/" replace />} />
+        </Route>
+
+        <Route element={<ProtectedRoute allowedRoles={['super_admin']} />}>
+          <Route path="/users" element={<UsersRoute />} />
         </Route>
 
         <Route path="*" element={<NotFoundRoute />} />
