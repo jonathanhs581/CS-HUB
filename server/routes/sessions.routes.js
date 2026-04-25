@@ -16,7 +16,10 @@ const { uploadMedia } = require('../utils/supabaseStorage');
 
 router.get('/', authMiddleware, async (req, res) => {
     try {
-        const sessions = await prisma.session.findMany({ orderBy: { createdAt: 'asc' } });
+        const sessions = await prisma.session.findMany({
+            select: { id: true, name: true, status: true, createdAt: true },
+            orderBy: { createdAt: 'asc' }
+        });
         res.json(sessions);
     } catch (err) {
         console.error('[Route] Error:', err.message);
@@ -47,14 +50,32 @@ router.get('/assigned', authMiddleware, async (req, res) => {
             if (sessionId && sessionId !== 'all') whereClause.sessionId = sessionId;
         }
 
-        const total = await prisma.contact.count({ where: whereClause });
-        const contacts = await prisma.contact.findMany({
-            where: whereClause,
-            include: { session: { select: { name: true } } },
-            orderBy: { lastTimestamp: 'desc' },
-            take: limit,
-            skip: offset
-        });
+        const [total, contacts] = await Promise.all([
+            prisma.contact.count({ where: whereClause }),
+            prisma.contact.findMany({
+                where: whereClause,
+                select: {
+                    id: true,
+                    sessionId: true,
+                    jid: true,
+                    name: true,
+                    lastMessage: true,
+                    lastTimestamp: true,
+                    unreadCount: true,
+                    assignedTo: true,
+                    tag: true,
+                    priority: true,
+                    assignedAt: true,
+                    ticketStatus: true,
+                    ticketNumber: true,
+                    ticketOpenedAt: true,
+                    session: { select: { name: true } },
+                },
+                orderBy: { lastTimestamp: 'desc' },
+                take: limit,
+                skip: offset
+            })
+        ]);
 
         const formattedContacts = contacts.map(c => mapContact(c));
 
@@ -347,9 +368,13 @@ router.get('/:id/messages/:jid', authMiddleware, async (req, res) => {
     try {
         const sessionId = req.params.id;
         const jid = req.params.jid;
+        let contact = null;
 
         if (req.user.role === 'agent') {
-            const contact = await prisma.contact.findUnique({ where: { sessionId_jid: { sessionId, jid } } });
+            contact = await prisma.contact.findUnique({
+                where: { sessionId_jid: { sessionId, jid } },
+                select: { assignedTo: true }
+            });
             if (!contact || contact.assignedTo !== req.user.userId) return res.status(403).json({ error: 'You are not assigned to this contact' });
         }
         const limit = parseInt(req.query.limit) || 200;
@@ -371,21 +396,29 @@ router.get('/:id/messages/:jid', authMiddleware, async (req, res) => {
         }
         messages = messages.reverse();
 
-        // Use updateMany instead of update to avoid crash when contact doesn't exist
-        await prisma.contact.updateMany({
-            where: { sessionId, jid },
-            data: { unreadCount: 0 }
-        });
+        res.json(messages.map(m => mapMessage(m)));
 
         const io = req.app.get('io');
-        if (io) {
-            const assignedContact = await prisma.contact.findUnique({ where: { sessionId_jid: { sessionId, jid } } });
-            if (assignedContact) {
-                emitToAssignedAndAdmins(io, assignedContact.assignedTo, 'unread-update', { sessionId, remoteJid: jid, unreadCount: 0 });
-            }
-        }
+        setImmediate(async () => {
+            try {
+                await prisma.contact.updateMany({
+                    where: { sessionId, jid },
+                    data: { unreadCount: 0 }
+                });
 
-        res.json(messages.map(m => mapMessage(m)));
+                if (io) {
+                    const assignedContact = contact || await prisma.contact.findUnique({
+                        where: { sessionId_jid: { sessionId, jid } },
+                        select: { assignedTo: true }
+                    });
+                    if (assignedContact) {
+                        emitToAssignedAndAdmins(io, assignedContact.assignedTo, 'unread-update', { sessionId, remoteJid: jid, unreadCount: 0 });
+                    }
+                }
+            } catch (err) {
+                console.error('[Route] Async read receipt error:', err.message);
+            }
+        });
     } catch (err) {
         console.error('[Route] Error:', err.message);
         res.status(500).json({ error: 'Internal server error' });

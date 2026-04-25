@@ -48,6 +48,8 @@ model Contact {
   @@index([ticketStatus])
   @@index([lastTimestamp])
   @@index([assignedTo, ticketStatus])
+  @@index([sessionId, ticketStatus, lastTimestamp])
+  @@index([assignedTo, sessionId, ticketStatus, lastTimestamp])
   @@index([ticketNumber])
   @@map("contacts")
 }

@@ -160,16 +160,23 @@ async function migrateLegacyUserId(tx, legacyUser, clerkUserId) {
  * Local app IDs stay stable even if Clerk IDs or auth strategies change.
  */
 async function findOrCreateUser(payload) {
-    const { clerkUserId, email, name, suggestedRole } = await resolveIdentity(payload);
+    const clerkUserId = payload.sub;
     if (!clerkUserId) {
         throw new Error('Missing Clerk subject');
     }
 
-    let roleHint = suggestedRole;
     let user = await prisma.user.findUnique({
         where: { clerkUserId },
         select: USER_SELECT,
     });
+
+    // Hot path: existing users should resolve from the local DB only.
+    // Calling Clerk on every authenticated API request makes chat/session loads
+    // depend on an external network round trip.
+    if (user) return user;
+
+    const { email, name, suggestedRole } = await resolveIdentity(payload);
+    let roleHint = suggestedRole;
 
     if (!user) {
         roleHint = roleHint || await fetchSuggestedRoleFromClerk(clerkUserId);
