@@ -485,8 +485,8 @@ export default function App() {
     useEffect(() => {
         if (!user) return;
         authFetch(`${API}/sessions`)
-            .then(r => r?.json())
-            .then(data => { if (Array.isArray(data)) setSessions(data.filter(s => s.status !== 'scanning')); })
+            .then(r => (r?.ok ? r.json() : []))
+            .then(data => { if (Array.isArray(data)) setSessions(data); })
             .catch(console.error);
     }, [user, authFetch]);
 
