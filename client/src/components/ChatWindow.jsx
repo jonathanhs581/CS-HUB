@@ -10,7 +10,6 @@ const API = API_URL;
 
 const getFileUrl = (url) => {
     if (!url) return '';
-    console.log("RAW URL FROM DB:", url);
     if (url.startsWith('http')) return url;
     return `${API_BASE}${url}`;
 };
@@ -784,7 +783,6 @@ export default function ChatWindow({ messages, contact, onSendMessage, onBack, u
 
                                     {/* Media Renderer */}
                                     {msg.media_url && (() => {
-                                        console.log("DEBUG MEDIA URL:", msg.media_url);
                                         return (
                                         <div style={{ marginBottom: 4, marginTop: showSenderName ? 4 : 0 }}>
                                             {(msg.media_type?.includes('image') || msg.media_url?.match(/\.(jpg|jpeg|png|gif)$/i)) ? (

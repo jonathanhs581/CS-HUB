@@ -60,7 +60,7 @@ ReactDOM.createRoot(document.getElementById('root')).render(
                                                 appearance={clerkAppearance}
                                                 routing="path"
                                                 path="/login"
-                                                signUpUrl={undefined}
+                                                signUpUrl="/sign-up"
                                             />
                                         </div>
                                     </div>
