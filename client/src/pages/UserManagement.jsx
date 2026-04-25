@@ -2,15 +2,16 @@ import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useRole } from '../hooks/useRole';
-import { io } from 'socket.io-client';
+
 import { HiOutlinePencilSquare, HiOutlineTrash, HiOutlineXMark } from 'react-icons/hi2';
 import { BsPersonPlus } from 'react-icons/bs';
 import PageHeader from '../components/PageHeader';
-import { API_URL, API_BASE } from '../config';
+import { API_URL } from '../config';
 
 const API = API_URL;
 
 const ROLE_CONFIG = {
+    unset: { label: 'Pending', bg: '#78350f', color: '#fbbf24', border: '#92400e' },
     super_admin: { label: 'Super Admin', bg: '#78350f', color: '#fcd34d', border: '#92400e' },
     supervisor: { label: 'Supervisor', bg: '#1e3a5f', color: '#60a5fa', border: '#1e40af' },
     agent: { label: 'Agent', bg: '#1f2c33', color: '#8696a0', border: '#2a3942' },
@@ -219,22 +220,6 @@ export default function UserManagement() {
 
     useEffect(() => { if (roleLoaded) fetchUsers(); }, [fetchUsers, roleLoaded]);
 
-    useEffect(() => {
-        if (!token || user?.role !== 'super_admin') return;
-
-        const socket = io(API_BASE, {
-            transports: ['websocket', 'polling'],
-            auth: { token },
-        });
-
-        socket.on('user-login-sync', () => {
-            fetchUsers();
-        });
-
-        return () => {
-            socket.disconnect();
-        };
-    }, [token, user?.role, fetchUsers]);
 
     if (!roleLoaded) {
         return (

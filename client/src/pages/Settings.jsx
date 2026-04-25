@@ -65,7 +65,7 @@ export default function Settings() {
 
     const fetchWorkload = useCallback(async () => {
         try {
-            const res = await authFetch(`${API}/agents/workload`, { headers: { Authorization: `Bearer ${token}` } });
+            const res = await authFetch(`${API}/settings/agents/workload`, { headers: { Authorization: `Bearer ${token}` } });
             if (res.ok) {
                 const data = await res.json();
                 setWorkload(data);

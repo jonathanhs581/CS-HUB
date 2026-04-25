@@ -3,6 +3,7 @@
  */
 
 const ROLES = {
+    UNSET: 'unset',
     SUPER_ADMIN: 'super_admin',
     SUPERVISOR: 'supervisor',
     AGENT: 'agent'

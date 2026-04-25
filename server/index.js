@@ -14,7 +14,7 @@ const { initDB, prisma } = require('./db');
 const { sendMessage, restoreAllSessions } = require('./sessionManager');
 const { verifyToken } = require('@clerk/backend');
 const { logAudit } = require('./utils/auditLogger');
-const { clerkWebhookHandler } = require('./routes/clerk.webhooks.routes');
+const { findOrCreateUser } = require('./middleware/authMiddleware');
 
 // ──────────── STARTUP READINESS FLAG ────────────
 // Prevents Socket.IO auth and routes from hitting uninitialized DB
@@ -41,7 +41,6 @@ app.use(helmet({
 }));
 app.use(compression());
 app.use(cors({ origin: allowedOrigins }));
-app.post('/api/webhooks/clerk', express.raw({ type: 'application/json' }), clerkWebhookHandler);
 app.use(express.json());
 
 // ──────────── RATE LIMITING (C-2 Security Fix) ────────────
@@ -110,29 +109,33 @@ const { ROLES } = require('./utils/constants');
 
 // Clerk token authentication middleware for Socket.IO
 io.use(async (socket, next) => {
-    // Guard: reject connections if DB is not yet initialized
     if (!isReady) {
         console.warn('[SocketAuth] ⚠️  Rejected connection — server not ready yet');
         return next(new Error('Server starting up, please retry'));
     }
+
     const token = socket.handshake.auth?.token;
     if (!token) return next(new Error('Unauthorized'));
+
     try {
         const payload = await verifyToken(token, {
             secretKey: process.env.CLERK_SECRET_KEY,
-            // Validate token audience — same as HTTP authMiddleware
             authorizedParties: allowedOrigins,
         });
-        const clerkUserId = payload.sub;
-        if (!clerkUserId) return next(new Error('Unauthorized'));
 
-        const userRow = await prisma.user.findUnique({ where: { id: clerkUserId } });
-        if (!userRow) return next(new Error('Forbidden'));
+        if (!payload.sub) return next(new Error('Unauthorized'));
+
+        const user = await findOrCreateUser(payload);
+
+        // Block unset users from establishing socket connections
+        if (user.role === ROLES.UNSET) {
+            return next(new Error('Account pending approval'));
+        }
 
         socket.user = {
-            userId: userRow.id,
-            role: userRow.role,
-            name: userRow.name || 'Unknown',
+            userId: user.id,
+            role: user.role,
+            name: user.name || 'Unknown',
         };
         next();
     } catch (err) {

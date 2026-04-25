@@ -147,6 +147,53 @@ export default function ProtectedRoute({ children, allowedRoles }) {
         return <Navigate to="/login" replace={true} />;
     }
 
+    // ── Pending Approval Screen ──
+    // Users with role 'unset' are authenticated but not yet approved.
+    // They can only wait for a super_admin to assign them a real role.
+    if (user?.role === 'unset') {
+        return (
+            <div style={{
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                height: '100vh', background: '#111B21', flexDirection: 'column', gap: 20,
+                fontFamily: "'Inter', sans-serif",
+            }}>
+                <div style={{
+                    width: 56, height: 56, borderRadius: 16,
+                    background: 'linear-gradient(135deg, rgba(251,191,36,0.2), rgba(251,191,36,0.05))',
+                    display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    fontSize: 28,
+                }}>
+                    ⏳
+                </div>
+                <div style={{ textAlign: 'center', maxWidth: 360 }}>
+                    <p style={{ color: '#e9edef', fontSize: 16, fontWeight: 600, marginBottom: 8 }}>
+                        Menunggu Persetujuan
+                    </p>
+                    <p style={{ color: '#8696a0', fontSize: 13, lineHeight: 1.5 }}>
+                        Akun Anda telah terdaftar. Silakan tunggu admin untuk mengaktifkan akses Anda.
+                    </p>
+                </div>
+                <button
+                    onClick={async () => {
+                        try { await logout(); } catch (_) {}
+                        window.location.href = '/login';
+                    }}
+                    style={{
+                        padding: '10px 28px', borderRadius: 10, border: 'none',
+                        background: 'linear-gradient(135deg, #8696a0, #6b7b86)',
+                        color: '#fff', fontSize: 14, fontWeight: 600, cursor: 'pointer',
+                        boxShadow: '0 4px 12px rgba(0,0,0,0.3)',
+                        transition: 'transform 0.15s, box-shadow 0.15s',
+                    }}
+                    onMouseEnter={e => { e.currentTarget.style.transform = 'scale(1.03)'; }}
+                    onMouseLeave={e => { e.currentTarget.style.transform = 'scale(1)'; }}
+                >
+                    Logout
+                </button>
+            </div>
+        );
+    }
+
     if (allowedRoles && !allowedRoles.includes(user?.role)) {
         return <Navigate to="/" replace={true} />;
     }

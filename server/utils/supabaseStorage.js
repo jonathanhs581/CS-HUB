@@ -26,7 +26,7 @@ async function uploadMedia(buffer, fileName, mimeType) {
         .from('whatsapp-media')
         .upload(fileName, buffer, {
             contentType: mimeType,
-            upsert: false // Don't overwrite by default (since we use random prefixes)
+            upsert: false
         });
 
     if (error) {

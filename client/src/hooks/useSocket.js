@@ -1,6 +1,6 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { io } from 'socket.io-client';
-import { getMemoryToken } from '../context/AuthContext';
+import { useAuth as useClerkAuth } from '@clerk/clerk-react';
 import { API_BASE } from '../config';
 
 const SOCKET_URL = API_BASE;
@@ -23,13 +23,9 @@ export default function useSocket({
     onTicketReopened,
 }) {
     const socketRef = useRef(null);
+    const { getToken, isSignedIn } = useClerkAuth();
 
-    // Only track whether we HAVE a token, not its value.
-    // This prevents the socket from disconnecting and reconnecting
-    // every time the token refreshes (~50s interval). The backend
-    // only verifies the token during the handshake, so the socket
-    // remains valid for the entire session.
-    const hasToken = !!token;
+    const canConnect = isSignedIn && !!token;
 
     // Use refs to always call the LATEST callback, avoiding stale closures
     const callbackRefs = useRef({});
@@ -51,14 +47,19 @@ export default function useSocket({
     };
 
     useEffect(() => {
-        if (!hasToken) return; // Don't connect without a token
-
-        // Use the latest memory token at connection time
-        const currentToken = getMemoryToken() || token;
+        if (!canConnect) return;
 
         const socket = io(SOCKET_URL, {
             transports: ['websocket', 'polling'],
-            auth: { token: currentToken },
+            auth: async (callback) => {
+                try {
+                    const freshToken = await getToken();
+                    callback({ token: freshToken });
+                } catch (err) {
+                    console.error('Failed to get socket auth token:', err.message);
+                    callback({});
+                }
+            },
         });
         socketRef.current = socket;
 
@@ -91,7 +92,7 @@ export default function useSocket({
         return () => {
             socket.disconnect();
         };
-    }, [hasToken]); // Only reconnect on sign-in/sign-out, NOT token rotation
+    }, [canConnect, getToken]);
 
     const sendMessage = useCallback((sessionId, jid, text) => {
         if (socketRef.current) {

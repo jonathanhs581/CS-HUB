@@ -76,12 +76,13 @@ model Message {
 }
 
 model User {
-  id           String @id
+  id           String  @id @default(uuid())
+  clerkUserId  String? @unique @map("clerk_user_id")
   name         String
-  email        String @unique
-  role         String @default("agent")
-  status       String @default("offline")
-  createdAt    Int    @map("created_at")
+  email        String  @unique
+  role         String  @default("unset")
+  status       String  @default("offline")
+  createdAt    Int     @map("created_at")
 
   contacts Contact[] @relation("AssignedContacts")
 

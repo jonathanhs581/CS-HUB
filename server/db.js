@@ -81,28 +81,14 @@ async function seedDefaultAdmin() {
   const existing = await prisma.user.findFirst();
   if (existing) return; // already seeded
 
-  const bootstrapId = process.env.CLERK_BOOTSTRAP_SUPER_ADMIN_ID;
   const bootstrapEmail = process.env.CLERK_BOOTSTRAP_SUPER_ADMIN_EMAIL;
-  if (!bootstrapId || !bootstrapEmail) {
+  if (!bootstrapEmail) {
     console.warn('[SETUP] ⚠️  No users exist and no Clerk bootstrap admin envs were provided.');
-    console.warn('[SETUP] Set CLERK_BOOTSTRAP_SUPER_ADMIN_ID and CLERK_BOOTSTRAP_SUPER_ADMIN_EMAIL once.');
+    console.warn('[SETUP] Set CLERK_BOOTSTRAP_SUPER_ADMIN_EMAIL so the first matching Clerk login becomes super_admin.');
     return;
   }
 
-  const now = Math.floor(Date.now() / 1000);
-
-  await prisma.user.create({
-    data: {
-      id: bootstrapId,
-      name: 'Super Admin',
-      email: bootstrapEmail.toLowerCase().trim(),
-      role: 'super_admin',
-      status: 'offline',
-      createdAt: now
-    }
-  });
-
-  console.log(`\n[SETUP] ✅ Bootstrap Clerk super admin synced: ${bootstrapEmail}\n`);
+  console.log(`\n[SETUP] ℹ️  Waiting for first Clerk login from ${bootstrapEmail.toLowerCase().trim()} to create the bootstrap super admin.\n`);
 }
 
 // Ensure Prisma disconnects cleanly when the process shuts down

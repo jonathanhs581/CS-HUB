@@ -619,4 +619,3 @@ router.get('/tickets/search', authMiddleware, async (req, res) => {
 });
 
 module.exports = router;
-

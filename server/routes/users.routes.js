@@ -12,7 +12,7 @@ const clerkClient = createClerkClient({
 
 router.get('/', authMiddleware, requireRole('super_admin'), asyncHandler(async (req, res) => {
     const users = await prisma.user.findMany({
-        select: { id: true, name: true, email: true, role: true, status: true, createdAt: true },
+        select: { id: true, clerkUserId: true, name: true, email: true, role: true, status: true, createdAt: true },
         orderBy: { createdAt: 'asc' }
     });
     res.json(users);
@@ -46,11 +46,7 @@ router.post('/', authMiddleware, requireRole('super_admin'), asyncHandler(async 
         return res.status(409).json({ error: 'Email sudah terdaftar' });
     }
 
-    // --- Send Clerk Invitation ---
-    // The role and name are stored in publicMetadata so that when the user
-    // accepts the invite and signs up (via Google SSO or Magic Link),
-    // our Clerk webhook (user.created) can read the metadata and assign
-    // the correct role in our local database.
+    // Invitation metadata stays on Clerk. Local role assignment remains in our DB.
     try {
         const invitation = await clerkClient.invitations.createInvitation({
             emailAddress: cleanEmail,
@@ -111,7 +107,7 @@ router.patch('/:id', authMiddleware, requireRole('super_admin'), asyncHandler(as
         const user = await prisma.user.update({
             where: { id },
             data,
-            select: { id: true, name: true, email: true, role: true, status: true, createdAt: true }
+            select: { id: true, clerkUserId: true, name: true, email: true, role: true, status: true, createdAt: true }
         });
 
         const changedKeys = [];
@@ -146,7 +142,10 @@ router.delete('/:id', authMiddleware, requireRole('super_admin'), asyncHandler(a
     }
 
     try {
-        await clerkClient.users.deleteUser(id);
+        const clerkTargetId = target.clerkUserId || target.id;
+        if (clerkTargetId) {
+            await clerkClient.users.deleteUser(clerkTargetId);
+        }
     } catch (err) {
         // Clerk returns a 404 if the user doesn't exist, which is fine, we still want to delete from Prisma.
         if (err.status !== 404) {

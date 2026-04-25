@@ -1,6 +1,6 @@
+const crypto = require('crypto');
 const { verifyToken, createClerkClient } = require('@clerk/backend');
 const { prisma } = require('../db');
-const { emitToSuperAdmins } = require('../utils/socketRoomManager');
 
 const clerkClient = createClerkClient({
     secretKey: process.env.CLERK_SECRET_KEY,
@@ -13,148 +13,275 @@ const authorizedParties = (process.env.CORS_ORIGIN || 'http://localhost:5173,htt
     .split(',')
     .map(s => s.trim());
 
+const USER_SELECT = {
+    id: true,
+    clerkUserId: true,
+    name: true,
+    email: true,
+    role: true,
+    status: true,
+};
+
+const USER_SELECT_WITH_CREATED_AT = {
+    ...USER_SELECT,
+    createdAt: true,
+};
+const VALID_APP_ROLES = new Set(['unset', 'super_admin', 'supervisor', 'agent']);
+
+function normalizeEmail(value) {
+    return (value || '').toLowerCase().trim();
+}
+
 function pickPrimaryEmail(clerkUser) {
     const primary = clerkUser.emailAddresses?.find(
         (item) => item.id === clerkUser.primaryEmailAddressId
     );
-    return (primary?.emailAddress || clerkUser.emailAddresses?.[0]?.emailAddress || '').toLowerCase().trim();
+    return normalizeEmail(primary?.emailAddress || clerkUser.emailAddresses?.[0]?.emailAddress);
+}
+
+async function fetchSuggestedRoleFromClerk(clerkUserId) {
+    if (!clerkUserId) return null;
+
+    try {
+        const clerkUser = await clerkClient.users.getUser(clerkUserId);
+        const metadataRole = typeof clerkUser.publicMetadata?.role === 'string'
+            ? clerkUser.publicMetadata.role
+            : null;
+        return VALID_APP_ROLES.has(metadataRole) ? metadataRole : null;
+    } catch (err) {
+        console.warn(`[Auth] Failed to read Clerk metadata for ${clerkUserId}:`, err.message);
+        return null;
+    }
+}
+
+async function resolveIdentity(payload) {
+    const clerkUserId = payload.sub;
+    let email = normalizeEmail(payload.email || payload.email_address);
+    let name = (payload.name || '').trim();
+    let suggestedRole = null;
+
+    if ((!email || !name) && clerkUserId) {
+        try {
+            const clerkUser = await clerkClient.users.getUser(clerkUserId);
+            email = email || pickPrimaryEmail(clerkUser);
+            const invitedName = typeof clerkUser.publicMetadata?.invitedName === 'string'
+                ? clerkUser.publicMetadata.invitedName.trim()
+                : '';
+            const metadataRole = typeof clerkUser.publicMetadata?.role === 'string'
+                ? clerkUser.publicMetadata.role
+                : null;
+            suggestedRole = VALID_APP_ROLES.has(metadataRole) ? metadataRole : null;
+            name = name
+                || invitedName
+                || [clerkUser.firstName, clerkUser.lastName].filter(Boolean).join(' ').trim()
+                || clerkUser.username
+                || email
+                || 'Unknown';
+        } catch (err) {
+            console.warn(`[Auth] Failed to hydrate Clerk profile for ${clerkUserId}:`, err.message);
+        }
+    }
+
+    return {
+        clerkUserId,
+        email,
+        name: name || email || 'Unknown',
+        suggestedRole,
+    };
+}
+
+async function migrateLegacyUserId(tx, legacyUser, clerkUserId) {
+    const newLocalUserId = crypto.randomUUID();
+
+    await tx.user.create({
+        data: {
+            id: newLocalUserId,
+            clerkUserId,
+            name: legacyUser.name,
+            email: legacyUser.email,
+            role: legacyUser.role,
+            status: legacyUser.status,
+            createdAt: legacyUser.createdAt,
+        },
+    });
+
+    await tx.contact.updateMany({
+        where: { assignedTo: legacyUser.id },
+        data: { assignedTo: newLocalUserId },
+    });
+
+    await tx.internalNote.updateMany({
+        where: { createdById: legacyUser.id },
+        data: { createdById: newLocalUserId },
+    });
+
+    await tx.auditLog.updateMany({
+        where: { userId: legacyUser.id },
+        data: { userId: newLocalUserId },
+    });
+
+    await tx.cannedResponse.updateMany({
+        where: { createdById: legacyUser.id },
+        data: { createdById: newLocalUserId },
+    });
+
+    await tx.systemSetting.updateMany({
+        where: { updatedBy: legacyUser.id },
+        data: { updatedBy: newLocalUserId },
+    });
+
+    await tx.ticketHistory.updateMany({
+        where: { assignedTo: legacyUser.id },
+        data: { assignedTo: newLocalUserId },
+    });
+
+    await tx.ticketHistory.updateMany({
+        where: { closedBy: legacyUser.id },
+        data: { closedBy: newLocalUserId },
+    });
+
+    await tx.agentStateLog.updateMany({
+        where: { userId: legacyUser.id },
+        data: { userId: newLocalUserId },
+    });
+
+    await tx.user.delete({
+        where: { id: legacyUser.id },
+    });
+
+    return tx.user.findUnique({
+        where: { id: newLocalUserId },
+        select: USER_SELECT,
+    });
 }
 
 /**
- * Self-healing identity sync.
- *
- * Scenario: Admin creates user with clerkUserId_A (password-based).
- * User later logs in via "Continue with Google" and Clerk assigns clerkUserId_B.
- * The DB has user under clerkUserId_A, so findUnique(clerkUserId_B) returns null.
- *
- * Fix: Fetch the user's email from Clerk, then look up Prisma by email.
- * If a row exists under a DIFFERENT Clerk ID, migrate the row's primary key
- * to the new clerkUserId_B so subsequent requests resolve instantly.
+ * Finds or creates the local app user for a Clerk identity.
+ * Local app IDs stay stable even if Clerk IDs or auth strategies change.
  */
-async function syncUserFromClerk(clerkUserId) {
-    const clerkUser = await clerkClient.users.getUser(clerkUserId);
-    const email = pickPrimaryEmail(clerkUser);
-    if (!email) {
-        throw new Error('Missing primary email in Clerk user');
+async function findOrCreateUser(payload) {
+    const { clerkUserId, email, name, suggestedRole } = await resolveIdentity(payload);
+    if (!clerkUserId) {
+        throw new Error('Missing Clerk subject');
     }
 
-    const fullName = `${clerkUser.firstName || ''} ${clerkUser.lastName || ''}`.trim();
-    const name = fullName || clerkUser.username || email;
-    const now = Math.floor(Date.now() / 1000);
-    const bootstrapEmail = (process.env.CLERK_BOOTSTRAP_SUPER_ADMIN_EMAIL || '').toLowerCase().trim();
-
-    // ── Self-Healing: check if a row exists under a DIFFERENT Clerk ID ──
-    const existingByEmail = await prisma.user.findUnique({
-        where: { email },
-        select: { id: true, name: true, email: true, role: true, status: true },
+    let roleHint = suggestedRole;
+    let user = await prisma.user.findUnique({
+        where: { clerkUserId },
+        select: USER_SELECT,
     });
 
-    if (existingByEmail && existingByEmail.id !== clerkUserId) {
-        // The same person, different Clerk ID (e.g. Google OAuth vs password).
-        // Migrate the primary key: delete old row → create new row with same data.
-        // We use a transaction to ensure atomicity.
-        const oldId = existingByEmail.id;
-        console.warn(`[SelfHeal] 🔄 Identity mismatch detected: email=${email}, oldId=${oldId}, newId=${clerkUserId}. Migrating…`);
+    if (!user) {
+        roleHint = roleHint || await fetchSuggestedRoleFromClerk(clerkUserId);
+        const existingByEmail = email
+            ? await prisma.user.findUnique({
+                where: { email },
+                select: USER_SELECT_WITH_CREATED_AT,
+            })
+            : null;
 
-        const migrated = await prisma.$transaction(async (tx) => {
-            // Preserve all fields from the existing record
-            const oldRecord = await tx.user.findUnique({ where: { id: oldId } });
+        if (existingByEmail) {
+            if (existingByEmail.id === clerkUserId) {
+                user = await prisma.$transaction((tx) => migrateLegacyUserId(tx, existingByEmail, clerkUserId));
+                console.log(`[Auth] ✅ Migrated legacy user id for ${email}: ${existingByEmail.id} -> ${user.id}`);
+            } else {
+                user = await prisma.user.update({
+                    where: { id: existingByEmail.id },
+                    data: {
+                        clerkUserId,
+                        email,
+                        name: existingByEmail.name || name,
+                        role: existingByEmail.role === 'unset' && roleHint ? roleHint : existingByEmail.role,
+                    },
+                    select: USER_SELECT,
+                });
+            }
+        }
+    }
 
-            await tx.user.delete({ where: { id: oldId } });
-
-            return tx.user.create({
-                data: {
-                    id: clerkUserId,
-                    name: name || oldRecord.name,
-                    email,
-                    role: oldRecord.role,       // Preserve the admin-assigned role
-                    status: oldRecord.status,   // Preserve current status
-                    createdAt: oldRecord.createdAt,
-                },
-                select: { id: true, name: true, email: true, role: true, status: true },
-            });
+    if (!user) {
+        const legacyById = await prisma.user.findUnique({
+            where: { id: clerkUserId },
+            select: USER_SELECT_WITH_CREATED_AT,
         });
 
-        console.warn(`[SelfHeal] ✅ Migrated user ${email} from ${oldId} → ${clerkUserId}`);
-        return { user: migrated, healed: true };
+        if (legacyById && !legacyById.clerkUserId) {
+            user = await prisma.$transaction((tx) => migrateLegacyUserId(tx, legacyById, clerkUserId));
+            console.log(`[Auth] ✅ Backfilled local user id for legacy Clerk-linked user ${clerkUserId}`);
+        }
     }
 
-    // ── Normal path: upsert as before ──
-    const role = bootstrapEmail && email === bootstrapEmail ? 'super_admin' : 'agent';
+    if (!user) {
+        if (!email) {
+            throw new Error(`Unable to resolve email for Clerk user ${clerkUserId}`);
+        }
 
-    const synced = await prisma.user.upsert({
-        where: { id: clerkUserId },
-        update: { email, name },
-        create: {
-            id: clerkUserId,
-            email,
-            name,
-            role,
-            status: 'offline',
-            createdAt: now,
-        },
-        select: { id: true, name: true, email: true, role: true, status: true },
-    });
+        const bootstrapEmail = normalizeEmail(process.env.CLERK_BOOTSTRAP_SUPER_ADMIN_EMAIL);
+        roleHint = roleHint || await fetchSuggestedRoleFromClerk(clerkUserId);
+        const role = (bootstrapEmail && email === bootstrapEmail) ? 'super_admin' : (roleHint || 'unset');
 
-    return { user: synced };
+        user = await prisma.user.create({
+            data: {
+                id: crypto.randomUUID(),
+                clerkUserId,
+                email,
+                name,
+                role,
+                status: 'offline',
+                createdAt: Math.floor(Date.now() / 1000),
+            },
+            select: USER_SELECT,
+        });
+
+        console.log(`[Auth] ✅ First-touch: created local user ${user.id} for Clerk user ${clerkUserId} (${user.email}) role=${user.role}`);
+    }
+
+    const bootstrapEmail = normalizeEmail(process.env.CLERK_BOOTSTRAP_SUPER_ADMIN_EMAIL);
+    if (bootstrapEmail && user.email === bootstrapEmail && user.role !== 'super_admin') {
+        user = await prisma.user.update({
+            where: { id: user.id },
+            data: { role: 'super_admin' },
+            select: USER_SELECT,
+        });
+    }
+
+    return user;
 }
 
 async function authMiddleware(req, res, next) {
     const authHeader = req.headers['authorization'];
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    
+    if (!authHeader.startsWith('Bearer ')) {
         return res.status(401).json({ error: 'Unauthorized' });
     }
 
     const token = authHeader.slice(7);
+
     try {
         const payload = await verifyToken(token, {
             secretKey: process.env.CLERK_SECRET_KEY,
-            // Validate the token's audience (azp claim) to ensure it was
-            // issued for THIS application, not a different Clerk app.
             authorizedParties,
         });
-        const clerkUserId = payload.sub;
-        if (!clerkUserId) {
+        
+
+        if (!payload.sub) {
             return res.status(401).json({ error: 'Unauthorized' });
         }
 
-        let userRow = await prisma.user.findUnique({
-            where: { id: clerkUserId },
-            select: { id: true, name: true, email: true, role: true, status: true }
-        });
-        if (!userRow) {
-            try {
-                const syncResult = await syncUserFromClerk(clerkUserId);
-                userRow = syncResult.user;
-                const io = req.app.get('io');
-                if (io) {
-                    emitToSuperAdmins(io, 'user-login-sync', {
-                        user: {
-                            id: userRow.id,
-                            name: userRow.name,
-                            email: userRow.email,
-                            role: userRow.role,
-                            status: userRow.status,
-                        },
-                        source: syncResult.healed ? 'self-heal' : 'lazy-sync',
-                        at: Date.now(),
-                    });
-                }
-            } catch (syncErr) {
-                console.error('[AuthMiddleware] syncUserFromClerk failed:', syncErr.message);
-                return res.status(404).json({ error: 'User not found and sync failed' });
-            }
-        }
-
+        const user = await findOrCreateUser(payload);
         req.user = {
-            ...userRow,
-            userId: userRow.id,
-            name: userRow.name || 'Unknown',
+            ...user,
+            userId: user.id,
+            clerkUserId: user.clerkUserId,
+            name: user.name || 'Unknown',
         };
         next();
     } catch (err) {
+        console.log(err)
         return res.status(401).json({ error: 'Unauthorized' });
     }
 }
 
 module.exports = authMiddleware;
+module.exports.USER_SELECT = USER_SELECT;
+module.exports.findOrCreateUser = findOrCreateUser;
