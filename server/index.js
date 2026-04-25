@@ -50,6 +50,9 @@ const globalLimiter = rateLimit({
     standardHeaders: true,
     legacyHeaders: false,
     message: { error: 'Too many requests, please try again later' },
+    // /auth/me is the client bootstrap identity check. Blocking it because
+    // unrelated polling hit the shared IP limit causes false sync failures.
+    skip: (req) => req.method === 'GET' && req.path === '/auth/me',
 });
 app.use('/api/', globalLimiter);
 

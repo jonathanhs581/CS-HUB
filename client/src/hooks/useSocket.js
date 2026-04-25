@@ -6,7 +6,6 @@ import { API_BASE } from '../config';
 const SOCKET_URL = API_BASE;
 
 export default function useSocket({
-    token,
     onQR,
     onConnectionStatus,
     onNewMessage,
@@ -24,8 +23,6 @@ export default function useSocket({
 }) {
     const socketRef = useRef(null);
     const { getToken, isSignedIn } = useClerkAuth();
-
-    const canConnect = isSignedIn && !!token;
 
     // Use refs to always call the LATEST callback, avoiding stale closures
     const callbackRefs = useRef({});
@@ -47,7 +44,7 @@ export default function useSocket({
     };
 
     useEffect(() => {
-        if (!canConnect) return;
+        if (!isSignedIn) return;
 
         const socket = io(SOCKET_URL, {
             transports: ['websocket', 'polling'],
@@ -92,7 +89,7 @@ export default function useSocket({
         return () => {
             socket.disconnect();
         };
-    }, [canConnect, getToken]);
+    }, [isSignedIn, getToken]);
 
     const sendMessage = useCallback((sessionId, jid, text) => {
         if (socketRef.current) {

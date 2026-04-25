@@ -30,7 +30,7 @@ function ProgressBar({ value, max }) {
 }
 
 export default function Settings() {
-    const { token, authFetch } = useAuth();
+    const { authFetch } = useAuth();
     const { isSuperAdmin } = useRole();
 
     const [settings, setSettings] = useState({ auto_assign_enabled: true, max_tickets_per_agent: 20 });
@@ -52,7 +52,7 @@ export default function Settings() {
 
     const fetchSettings = useCallback(async () => {
         try {
-            const res = await authFetch(`${API}/settings`, { headers: { Authorization: `Bearer ${token}` } });
+            const res = await authFetch(`${API}/settings`);
             if (res.ok) {
                 const data = await res.json();
                 setSettings(data);
@@ -61,11 +61,11 @@ export default function Settings() {
                 if (data.sla_red_mins !== undefined) setSlaRed(String(data.sla_red_mins));
             }
         } catch (_) { }
-    }, [token]);
+    }, [authFetch]);
 
     const fetchWorkload = useCallback(async () => {
         try {
-            const res = await authFetch(`${API}/settings/agents/workload`, { headers: { Authorization: `Bearer ${token}` } });
+            const res = await authFetch(`${API}/settings/agents/workload`);
             if (res.ok) {
                 const data = await res.json();
                 setWorkload(data);
@@ -73,7 +73,7 @@ export default function Settings() {
                 setSecondsAgo(0);
             }
         } catch (_) { }
-    }, [token]);
+    }, [authFetch]);
 
     useEffect(() => {
         fetchSettings();
@@ -92,7 +92,7 @@ export default function Settings() {
         setSettings(s => ({ ...s, auto_assign_enabled: newVal }));
         await authFetch(`${API}/settings`, {
             method: 'PATCH',
-            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+            headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ auto_assign_enabled: newVal }),
         });
     };
@@ -104,7 +104,7 @@ export default function Settings() {
         try {
             const res = await authFetch(`${API}/settings`, {
                 method: 'PATCH',
-                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ max_tickets_per_agent: v }),
             });
             if (res.ok) {
@@ -266,7 +266,7 @@ export default function Settings() {
                                 try {
                                     const res = await authFetch(`${API}/settings`, {
                                         method: 'PATCH',
-                                        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                                        headers: { 'Content-Type': 'application/json' },
                                         body: JSON.stringify({ sla_yellow_mins: y, sla_red_mins: r }),
                                     });
                                     if (res.ok) {

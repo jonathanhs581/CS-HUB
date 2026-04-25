@@ -3,13 +3,10 @@ import { useAuth } from '../context/AuthContext';
 import { Navigate } from 'react-router-dom';
 
 export default function ProtectedRoute({ children, allowedRoles }) {
-    const { user, token, isLoading, isSignedIn, roleLoaded, logout } = useAuth();
+    const { user, isLoading, isSignedIn, roleLoaded, logout } = useAuth();
     const [syncTimedOut, setSyncTimedOut] = useState(false);
 
-    // Wait for BOTH Clerk to finish loading AND the first token to be fetched.
-    // AuthContext now sets isLoading to true until roleLoaded is also true.
-    // We only wait for a token if the user is actually signed in.
-    const isStillLoading = isLoading || (isSignedIn && !token);
+    const isStillLoading = isLoading;
 
     // ── Timeout Safety Net ──
     // If we've been loading for more than 5 seconds (e.g. backend sync hung),
@@ -60,7 +57,6 @@ export default function ProtectedRoute({ children, allowedRoles }) {
                             roleLoaded,
                             isSignedIn,
                             hasUser: !!user,
-                            hasToken: !!token,
                         }, null, 2)}
                     </pre>
                 </div>

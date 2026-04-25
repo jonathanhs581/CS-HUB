@@ -157,7 +157,7 @@ function DeleteModal({ item, onConfirm, onClose }) {
 }
 
 export default function CannedResponses() {
-    const { token, authFetch } = useAuth();
+    const { authFetch } = useAuth();
     const { isSuperAdmin, isSupervisor } = useRole();
     const canManage = isSuperAdmin || isSupervisor;
 
@@ -172,13 +172,13 @@ export default function CannedResponses() {
 
     useEffect(() => {
         if (!canManage) return;
-        authFetch(`${API}/canned-responses`, { headers: { Authorization: `Bearer ${token}` } })
+        authFetch(`${API}/canned-responses`)
             .then(res => res.json()).then(data => { if (Array.isArray(data)) setResponses(data); })
             .catch(console.error);
-        authFetch(`${API}/sessions`, { headers: { Authorization: `Bearer ${token}` } })
+        authFetch(`${API}/sessions`)
             .then(res => res.json()).then(data => { if (Array.isArray(data)) setSessions(data); })
             .catch(console.error);
-    }, [canManage, token]);
+    }, [canManage, authFetch]);
 
     if (!canManage) return <Navigate to="/dashboard" replace />;
 
@@ -197,7 +197,7 @@ export default function CannedResponses() {
         try {
             const url = editTarget ? `${API}/canned-responses/${editTarget.id}` : `${API}/canned-responses`;
             const method = editTarget ? 'PATCH' : 'POST';
-            const res = await authFetch(url, { method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
+            const res = await authFetch(url, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
             const data = await res.json();
             if (!res.ok) return setModalError(data.error || 'Gagal menyimpan');
             if (editTarget) {
@@ -214,7 +214,7 @@ export default function CannedResponses() {
     const handleDelete = async () => {
         if (!deleteTarget) return;
         try {
-            await authFetch(`${API}/canned-responses/${deleteTarget.id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
+            await authFetch(`${API}/canned-responses/${deleteTarget.id}`, { method: 'DELETE' });
             setResponses(prev => prev.filter(r => r.id !== deleteTarget.id));
             setDeleteTarget(null);
         } catch (_) { /* silently fail */ }

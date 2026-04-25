@@ -56,7 +56,7 @@ function getSenderColor(name) {
 }
 
 export default function ChatWindow({ messages, contact, onSendMessage, onBack, usersMap, cannedResponses = [], selectedSessionId, onTransferred, setSelectedContact, slaSettings, onTicketClosed, onTicketReopened, showToast }) {
-    const { token, user, authFetch } = useAuth();
+    const { user, authFetch } = useAuth();
     const { canDo, isSuperAdmin } = useRole();
     const [text, setText] = useState('');
     const messagesEndRef = useRef(null);
@@ -145,9 +145,7 @@ export default function ChatWindow({ messages, contact, onSendMessage, onBack, u
     const handleOpenTransfer = async () => {
         if (isClosed) return; // Cannot transfer closed tickets
         try {
-            const res = await authFetch(`${API}/users/agents`, {
-                headers: { Authorization: `Bearer ${token}` }
-            });
+            const res = await authFetch(`${API}/users/agents`);
             if (res.ok) {
                 let list = await res.json();
                 list = list.filter(a => a.id !== user?.id); // exclude self
@@ -160,14 +158,12 @@ export default function ChatWindow({ messages, contact, onSendMessage, onBack, u
     };
 
     const fetchNotes = useCallback(async () => {
-        if (!contact || !token) return;
+        if (!contact) return;
         try {
-            const res = await authFetch(`${API}/sessions/${contact.session_id}/contacts/${encodeURIComponent(contact.jid)}/notes`, {
-                headers: { Authorization: `Bearer ${token}` }
-            });
+            const res = await authFetch(`${API}/sessions/${contact.session_id}/contacts/${encodeURIComponent(contact.jid)}/notes`);
             if (res.ok) setNotes(await res.json());
         } catch (err) { console.error(err); }
-    }, [contact, token]);
+    }, [authFetch, contact]);
 
     useEffect(() => {
         if (contact && showPanel) {
@@ -181,7 +177,7 @@ export default function ChatWindow({ messages, contact, onSendMessage, onBack, u
         try {
             const res = await authFetch(`${API}/sessions/${contact.session_id}/contacts/${encodeURIComponent(contact.jid)}/notes`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ note: newNote })
             });
             if (res.ok) {
@@ -202,7 +198,6 @@ export default function ChatWindow({ messages, contact, onSendMessage, onBack, u
         try {
             const res = await authFetch(`${API}/sessions/${contact.session_id}/contacts/${encodeURIComponent(contact.jid)}/notes/${noteId}`, {
                 method: 'DELETE',
-                headers: { Authorization: `Bearer ${token}` }
             });
             if (res.ok) {
                 setNotes(notes.filter(n => n.id !== noteId));
@@ -219,9 +214,9 @@ export default function ChatWindow({ messages, contact, onSendMessage, onBack, u
     const handleSetTag = async (tag) => {
         // Tag is updated optimistically via App.js socket handler when server emits
         try {
-            await authFetch(`${API}/sessions/${contact.session_id}/contacts/${encodeURIComponent(contact.jid)}/tag`, {
+            const res = await authFetch(`${API}/sessions/${contact.session_id}/contacts/${encodeURIComponent(contact.jid)}/tag`, {
                 method: 'PATCH',
-                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ tag })
             });
             if (!res.ok) {
@@ -315,7 +310,6 @@ export default function ChatWindow({ messages, contact, onSendMessage, onBack, u
         try {
             const res = await authFetch(`${API}/sessions/${contact.session_id}/send-media`, {
                 method: 'POST',
-                headers: { Authorization: `Bearer ${token}` },
                 body: formData
             });
 
@@ -517,7 +511,6 @@ export default function ChatWindow({ messages, contact, onSendMessage, onBack, u
                             try {
                                 const res = await authFetch(`${API}/sessions/${contact.session_id}/contacts/${encodeURIComponent(contact.jid)}/close`, {
                                     method: 'POST',
-                                    headers: { Authorization: `Bearer ${token}` }
                                 });
                                 if (res.ok) {
                                     onTicketClosed?.(contact);
@@ -590,7 +583,6 @@ export default function ChatWindow({ messages, contact, onSendMessage, onBack, u
                         if (setSelectedContact) setSelectedContact(null);
                         else if (onTransferred) onTransferred(contact);
                     }}
-                    token={token}
                 />
             )}
 

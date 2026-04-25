@@ -134,7 +134,7 @@ export default function Sidebar({
     sessions, contacts, selectedSession, onSelectSession,
     onAddSession, onDeleteSession, onReconnect, onNewQR, onRename,
     notificationsEnabled, onToggleNotifications,
-    token, onLogout,
+    onLogout,
 }) {
     const [openDropdown, setOpenDropdown] = useState(null);
     const [renamingSession, setRenamingSession] = useState(null);
@@ -170,7 +170,7 @@ export default function Sidebar({
         try {
             await authFetch(`${API_URL}/auth/status`, {
                 method: 'PATCH',
-                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ status: newStatus }),
             });
         } catch (err) {

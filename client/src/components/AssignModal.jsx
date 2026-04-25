@@ -13,7 +13,7 @@ const STATUS_CONFIG = {
     offline: { color: '#6B7280', label: 'Offline' },
 };
 
-export default function AssignModal({ contact, sessionId, agents, onClose, onAssigned, token }) {
+export default function AssignModal({ contact, sessionId, agents, onClose, onAssigned }) {
     const { logout, user, authFetch } = useAuth();
     const [loading, setLoading] = useState(null); // userId being assigned
 

@@ -77,7 +77,7 @@ function StatCard({ icon: Icon, title, value, subtext, alertBg }) {
 }
 
 export default function MonitoringPanel() {
-    const { token, user, authFetch } = useAuth();
+    const { user, authFetch } = useAuth();
 
     const [days, setDays] = useState(30);
     const [overview, setOverview] = useState(null);
@@ -90,13 +90,11 @@ export default function MonitoringPanel() {
     const fetchWithAuth = useCallback(async (endpoint, useDays = true) => {
         try {
             const query = useDays ? `?days=${days}` : '';
-            const res = await authFetch(`${API}/monitoring/${endpoint}${query}`, {
-                headers: { Authorization: `Bearer ${token}` }
-            });
+            const res = await authFetch(`${API}/monitoring/${endpoint}${query}`);
             if (res.ok) return await res.json();
             return null;
         } catch (e) { console.error(e); return null; }
-    }, [token, days]);
+    }, [authFetch, days]);
 
     const loadData = useCallback(async () => {
         const [oData, aData, qData, actData] = await Promise.all([
@@ -137,7 +135,6 @@ export default function MonitoringPanel() {
     }, [loadOverviewOnly, loadQueue]);
 
     useSocket({
-        token,
         onUserStatusUpdate: (data) => {
             setAgents(prev => prev.map(a => a.id === data.userId ? { ...a, status: data.status } : a));
             setActivity(prev => {
@@ -208,7 +205,7 @@ export default function MonitoringPanel() {
         try {
             await authFetch(`${API}/sessions/${sessionId}/contacts/${jid}/assign`, {
                 method: 'PATCH',
-                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ assigned_to: agentId })
             });
             setAssignDropdownId(null);
@@ -221,8 +218,7 @@ export default function MonitoringPanel() {
         if (!window.confirm("Reset semua unread count ke 0? Ini tidak bisa diundo.")) return;
         try {
             await authFetch(`${API}/monitoring/reset-unread`, {
-                method: 'POST',
-                headers: { Authorization: `Bearer ${token}` }
+                method: 'POST'
             });
             loadOverviewOnly();
         } catch (e) { console.error('Reset failed', e); }

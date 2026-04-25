@@ -73,7 +73,7 @@ function TrafficTooltip({ active, payload, label }) {
 }
 
 export default function ExecutiveDashboard() {
-  const { token, authFetch } = useAuth();
+  const { authFetch } = useAuth();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [dateFilter, setDateFilter] = useState('');

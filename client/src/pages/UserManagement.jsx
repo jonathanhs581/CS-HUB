@@ -180,7 +180,7 @@ function UserFormModal({ title, onClose, onSubmit, initialData, currentUserId })
 }
 
 export default function UserManagement() {
-    const { user, token, logout, authFetch } = useAuth();
+    const { user, logout, authFetch } = useAuth();
     const { roleLoaded } = useRole();
     const navigate = useNavigate();
     const [users, setUsers] = useState([]);

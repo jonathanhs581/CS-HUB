@@ -11,7 +11,7 @@ import { API_URL } from './config';
 const API = API_URL;
 
 export default function App() {
-    const { token, logout, user, authFetch } = useAuth();
+    const { logout, user, authFetch } = useAuth();
     const { isAgent, canDo } = useRole();
     const [sessions, setSessions] = useState([]);
     const [selectedSession, setSelectedSession] = useState(null);
@@ -68,21 +68,21 @@ export default function App() {
 
     // Load canned responses once on mount
     useEffect(() => {
-        if (!token) return;
+        if (!user) return;
         authFetch(`${API}/canned-responses`)
             .then(res => res?.json())
             .then(data => { if (Array.isArray(data)) setCannedResponses(data); })
             .catch(console.error);
-    }, [token, authFetch]);
+    }, [user, authFetch]);
 
     // Load SLA settings once on mount
     useEffect(() => {
-        if (!token) return;
+        if (!user) return;
         authFetch(`${API}/settings/sla`)
             .then(res => res?.json())
             .then(data => { if (data && data.sla_yellow_mins) setSlaSettings(data); })
             .catch(console.error);
-    }, [token, authFetch]);
+    }, [user, authFetch]);
 
     // ──────────── Socket Events (use refs, NOT state) ────────────
 
@@ -432,7 +432,6 @@ export default function App() {
     }, [user?.id, isAgent, selectedContact, selectedSession?.id]);
 
     const { sendMessage } = useSocket({
-        token,
         onQR: handleQR,
         onConnectionStatus: handleConnectionStatus,
         onNewMessage: handleNewMessage,
@@ -462,30 +461,30 @@ export default function App() {
 
     // Fetch sessions
     useEffect(() => {
-        if (!token) return;
+        if (!user) return;
         authFetch(`${API}/sessions`)
             .then(r => r?.json())
             .then(data => { if (data) setSessions(data.filter(s => s.status !== 'scanning')); })
             .catch(console.error);
-    }, [token, authFetch]);
+    }, [user, authFetch]);
 
     // Fetch users list (super_admin + supervisor, for usersMap — read-only display)
     useEffect(() => {
-        if (!token || !canDo('view_all_chats')) return;
+        if (!user || !canDo('view_all_chats')) return;
         authFetch(`${API}/users`)
             .then(r => r?.json())
             .then(data => { if (data) setUsers(data.filter(u => u.role === 'agent')); })
             .catch(console.error);
-    }, [token, canDo, authFetch]);
+    }, [user, canDo, authFetch]);
 
     // Fetch agents list for transfer dropdown (all roles)
     useEffect(() => {
-        if (!token) return;
+        if (!user) return;
         authFetch(`${API}/users/agents`)
             .then(r => r?.json())
             .then(data => { if (Array.isArray(data)) setAgentList(data); })
             .catch(console.error);
-    }, [token, authFetch]);
+    }, [user, authFetch]);
 
     // Re-fetch contacts when session or ticket status filter changes
     useEffect(() => {
@@ -664,7 +663,6 @@ export default function App() {
                     onRename={handleRename}
                     notificationsEnabled={notificationsEnabled}
                     onToggleNotifications={handleToggleNotifications}
-                    token={token}
                     onLogout={logout}
                 />
             </div>
@@ -676,7 +674,6 @@ export default function App() {
                     sessionName={selectedSession?.name}
                     usersMap={usersMap}
                     agentList={agentList}
-                    token={token}
                     onTransferred={handleTransferred}
                     ticketStatusFilter={ticketStatusFilter}
                     onTicketStatusFilterChange={setTicketStatusFilter}

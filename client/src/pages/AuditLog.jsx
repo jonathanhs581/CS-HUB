@@ -41,7 +41,7 @@ const ACTION_COLORS = {
 };
 
 export default function AuditLog() {
-    const { token, authFetch } = useAuth();
+    const { authFetch } = useAuth();
     const { isSuperAdmin, roleLoaded } = useRole();
 
     const [logs, setLogs] = useState([]);
@@ -78,9 +78,7 @@ export default function AuditLog() {
                 query.append('to', toDate.getTime());
             }
 
-            const res = await authFetch(`${API}/audit-logs?${query.toString()}`, {
-                headers: { Authorization: `Bearer ${token}` }
-            });
+            const res = await authFetch(`${API}/audit-logs?${query.toString()}`);
             if (res.ok) {
                 const data = await res.json();
                 setLogs(Array.isArray(data.logs) ? data.logs : []);
@@ -97,25 +95,25 @@ export default function AuditLog() {
         } finally {
             setIsLoading(false);
         }
-    }, [token, page, actionFilter, userFilter, dateFrom, dateTo]);
+    }, [authFetch, page, actionFilter, userFilter, dateFrom, dateTo]);
 
     // Initial load + filter options
     useEffect(() => {
         if (!isSuperAdmin || !roleLoaded) return;
 
         // Fetch action list
-        authFetch(`${API}/audit-logs/actions`, { headers: { Authorization: `Bearer ${token}` } })
+        authFetch(`${API}/audit-logs/actions`)
             .then(res => res.json())
             .then(data => setAvailableActions(Array.isArray(data) ? data : []))
             .catch(() => setAvailableActions([]));
 
         // Fetch user list for filter
-        authFetch(`${API}/users`, { headers: { Authorization: `Bearer ${token}` } })
+        authFetch(`${API}/users`)
             .then(res => res.json())
             .then(data => setAvailableUsers(Array.isArray(data) ? data : []))
             .catch(() => setAvailableUsers([]));
 
-    }, [isSuperAdmin, roleLoaded, token]);
+    }, [authFetch, isSuperAdmin, roleLoaded]);
 
     // Fetch on page/filter change
     useEffect(() => {
