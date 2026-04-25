@@ -2,6 +2,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 
 import { ProtectedRoute } from '@/features/auth/components/ProtectedRoute'
 import { PublicRoute } from '@/features/auth/components/PublicRoute'
+import { AuditLogsRoute } from '@/routes/audit-logs-route'
 import { CannedResponsesRoute } from '@/routes/canned-responses-route'
 import { DashboardRoute } from '@/routes/dashboard-route'
 import { LoginRoute } from '@/routes/login-route'
@@ -25,6 +26,7 @@ export function AppRouter() {
         </Route>
 
         <Route element={<ProtectedRoute allowedRoles={['super_admin']} />}>
+          <Route path="/audit-logs" element={<AuditLogsRoute />} />
           <Route path="/users" element={<UsersRoute />} />
           <Route path="/settings" element={<SettingsRoute />} />
         </Route>
