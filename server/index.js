@@ -55,7 +55,7 @@ const globalLimiter = rateLimit({
 app.use('/api/', globalLimiter);
 
 // Strict limiter for user management (prevents Clerk API quota burn)
-const userMgmtLimiter = rateLimit({ windowMs: 60_000, max: 10, message: { error: 'Rate limit exceeded on user management' } });
+const userMgmtLimiter = rateLimit({ windowMs: 60_000, max: 60, message: { error: 'Rate limit exceeded on user management' } });
 app.use('/api/users', userMgmtLimiter);
 
 // Media upload limiter
