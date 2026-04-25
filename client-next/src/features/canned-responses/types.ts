@@ -22,3 +22,11 @@ export type CannedResponse = {
   createdByName: string | null
   createdAt: number | null
 }
+
+export type CannedResponseInput = {
+  category: string
+  content: string
+  session_id: string | null
+  shortcut: string
+  title: string
+}

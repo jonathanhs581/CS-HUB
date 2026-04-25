@@ -2,6 +2,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 
 import { ProtectedRoute } from '@/features/auth/components/ProtectedRoute'
 import { PublicRoute } from '@/features/auth/components/PublicRoute'
+import { CannedResponsesRoute } from '@/routes/canned-responses-route'
 import { DashboardRoute } from '@/routes/dashboard-route'
 import { LoginRoute } from '@/routes/login-route'
 import { NotFoundRoute } from '@/routes/not-found-route'
@@ -24,6 +25,12 @@ export function AppRouter() {
 
         <Route element={<ProtectedRoute allowedRoles={['super_admin']} />}>
           <Route path="/users" element={<UsersRoute />} />
+        </Route>
+
+        <Route
+          element={<ProtectedRoute allowedRoles={['super_admin', 'supervisor']} />}
+        >
+          <Route path="/canned-responses" element={<CannedResponsesRoute />} />
         </Route>
 
         <Route path="*" element={<NotFoundRoute />} />
