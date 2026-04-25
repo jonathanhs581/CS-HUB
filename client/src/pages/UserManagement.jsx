@@ -210,7 +210,19 @@ export default function UserManagement() {
         setLoading(true);
         try {
             const r = await authFetch(`${API}/users`);
-            if (r) setUsers(await r.json());
+            if (r) {
+                const data = await r.json();
+                if (r.ok) {
+                    setUsers(data);
+                } else {
+                    console.error('Failed to fetch users:', data.error);
+                    showToast(data.error || 'Failed to load users', 'error');
+                    setUsers([]);
+                }
+            }
+        } catch (err) {
+            console.error('Error fetching users:', err);
+            setUsers([]);
         } finally {
             setLoading(false);
         }
