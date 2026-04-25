@@ -6,7 +6,10 @@
   "scripts": {
     "start": "node index.js",
     "dev": "node --watch index.js",
-    "studio": "npx prisma studio"
+    "studio": "npx prisma studio",
+    "migrate:dev": "npx prisma migrate dev",
+    "migrate:deploy": "npx prisma migrate deploy",
+    "db:push": "npx prisma db push"
   },
   "dependencies": {
     "@clerk/backend": "^1.22.0",
