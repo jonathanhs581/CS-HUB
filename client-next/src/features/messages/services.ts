@@ -27,3 +27,33 @@ export async function listMessages({
 
   return Array.isArray(response.data) ? response.data : []
 }
+
+export async function sendMediaMessage({
+  caption,
+  file,
+  jid,
+  sessionId,
+}: {
+  caption?: string
+  file: File
+  jid: string
+  sessionId: string
+}) {
+  const formData = new FormData()
+  formData.append('file', file)
+  formData.append('jid', jid)
+  formData.append('caption', caption ?? '')
+
+  const response = await apiClient.post<{
+    is_from_me: 1
+    media_filename: string
+    media_size: number
+    media_type: string
+    media_url: string
+    messageId: string
+    message_text: string
+    timestamp: number
+  }>(`/sessions/${sessionId}/send-media`, formData)
+
+  return response.data
+}
