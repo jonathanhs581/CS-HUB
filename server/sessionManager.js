@@ -13,15 +13,17 @@ const { generateTicketNumber, deriveChannelPrefix } = require('./utils/ticketGen
 // Store active sockets
 const activeSessions = new Map();
 
-// Track reconnect attempts per session (prevent infinite loops)
+// Track reconnect attempts per session (for exponential backoff, NOT for giving up)
 const reconnectAttempts = new Map();
-const MAX_RECONNECT_ATTEMPTS = 3;
 
 // Track participantNames per session for cleanup (prevent memory leak)
 const sessionParticipantNames = new Map();
 
 // Track force deleted sessions to prevent zombie reconnects
 const forceDeletedSessions = new Set();
+
+// Store io reference for health check
+let _ioRef = null;
 
 const AUTH_DIR = path.join(__dirname, 'auth_sessions');
 if (!fs.existsSync(AUTH_DIR)) {
@@ -139,13 +141,19 @@ async function createSession(sessionId, sessionName, io) {
 
     activeSessions.set(sessionId, sock);
 
+    // Detect if this is a restore (has valid creds with me.id) or fresh session (needs QR)
+    // Note: Baileys v6 may set registered=false even for valid sessions, so we check me.id instead
+    const hasExistingCreds = !!(state.creds?.me?.id);
+    const initialStatus = hasExistingCreds ? 'connecting' : 'scanning';
+
     // Upsert session in DB
     const existingSession = await prisma.session.findUnique({ where: { id: sessionId } });
     if (existingSession) {
-        await prisma.session.update({ where: { id: sessionId }, data: { status: 'scanning' } });
+        await prisma.session.update({ where: { id: sessionId }, data: { status: initialStatus } });
     } else {
-        await prisma.session.create({ data: { id: sessionId, name: sessionName, status: 'scanning' } });
+        await prisma.session.create({ data: { id: sessionId, name: sessionName, status: initialStatus } });
     }
+    emitGlobal(io, 'connection-status', { sessionId, status: initialStatus });
 
     const participantNames = new Map();
     sessionParticipantNames.set(sessionId, participantNames);
@@ -458,7 +466,13 @@ async function createSession(sessionId, sessionName, io) {
             console.log(`[${sessionId}] Connection closed. Code: ${statusCode}, Reason: ${reason}, ForceDeleted: ${isForceDeleted}`);
 
             const shouldReconnect = !isForceDeleted && statusCode !== DisconnectReason.loggedOut;
-            await prisma.session.updateMany({ where: { id: sessionId }, data: { status: 'disconnected' } });
+
+            // Update DB status — wrapped in try/catch so a database hiccup doesn't kill the reconnect logic
+            try {
+                await prisma.session.updateMany({ where: { id: sessionId }, data: { status: 'disconnected' } });
+            } catch (dbErr) {
+                console.error(`[${sessionId}] DB update failed during disconnect (non-fatal):`, dbErr.message);
+            }
             emitGlobal(io, 'connection-status', { sessionId, status: 'disconnected' });
             activeSessions.delete(sessionId);
 
@@ -469,18 +483,18 @@ async function createSession(sessionId, sessionName, io) {
             }
 
             if (shouldReconnect) {
+                // ── PERSISTENT RECONNECT: Never give up ──
+                // Uses exponential backoff: 5s, 10s, 20s, 40s, capped at 60s
                 const attempts = (reconnectAttempts.get(sessionId) || 0) + 1;
                 reconnectAttempts.set(sessionId, attempts);
-                if (attempts <= MAX_RECONNECT_ATTEMPTS) {
-                    const delay = Math.min(attempts * 5000, 15000);
-                    setTimeout(() => {
-                        createSession(sessionId, sessionName, io).catch((err) => {
-                            console.error(`[${sessionId}] Reconnect failed:`, err.message);
-                        });
-                    }, delay);
-                } else {
-                    console.log(`[${sessionId}] Max reconnect attempts reached.`);
-                }
+                const delay = Math.min(5000 * Math.pow(2, attempts - 1), 60000);
+                console.log(`[${sessionId}] 🔄 Reconnecting in ${delay / 1000}s (attempt #${attempts})...`);
+                setTimeout(() => {
+                    createSession(sessionId, sessionName, io).catch((err) => {
+                        console.error(`[${sessionId}] Reconnect attempt #${attempts} failed:`, err.message);
+                        // The health check will pick this up and retry later
+                    });
+                }, delay);
             } else {
                 console.log(`[${sessionId}] Logged out or force deleted. Cleaning auth.`);
                 if (fs.existsSync(sessionDir)) fs.rmSync(sessionDir, { recursive: true, force: true });
@@ -488,10 +502,14 @@ async function createSession(sessionId, sessionName, io) {
             }
         }
 
-        if (connection === 'open') {
-            console.log(`[${sessionId}] ✅ Connected to WhatsApp!`);
-            reconnectAttempts.delete(sessionId);
-            await prisma.session.updateMany({ where: { id: sessionId }, data: { status: 'connected' } });
+        if (connection === 'open' || update.isOnline === true) {
+            console.log(`[${sessionId}] ✅ Connected to WhatsApp! (connection: ${connection}, isOnline: ${update.isOnline})`);
+            reconnectAttempts.delete(sessionId); // Reset backoff on successful connection
+            try {
+                await prisma.session.updateMany({ where: { id: sessionId }, data: { status: 'connected' } });
+            } catch (dbErr) {
+                console.error(`[${sessionId}] DB update failed during connect (non-fatal):`, dbErr.message);
+            }
             emitGlobal(io, 'connection-status', { sessionId, status: 'connected' });
         }
     });
@@ -500,6 +518,19 @@ async function createSession(sessionId, sessionName, io) {
 
     sock.ev.on('messages.upsert', async ({ messages: msgs, type }) => {
         const isRealTime = type === 'notify';
+        
+        // Aggressive self-healing: If we are receiving real-time messages, the socket IS connected.
+        // Force the status to 'connected' just in case the connection event was missed.
+        if (isRealTime) {
+            try {
+                const currentSession = await prisma.session.findUnique({ where: { id: sessionId }, select: { status: true } });
+                if (currentSession && currentSession.status !== 'connected') {
+                    console.log(`[${sessionId}] 🩹 Self-healing status to 'connected' (message received while ${currentSession.status})`);
+                    await prisma.session.updateMany({ where: { id: sessionId }, data: { status: 'connected' } });
+                    emitGlobal(io, 'connection-status', { sessionId, status: 'connected' });
+                }
+            } catch (err) { }
+        }
         if (!isRealTime) return;
 
         for (const msg of msgs) {
@@ -682,11 +713,40 @@ async function deleteSession(sessionId) {
 }
 
 async function restoreAllSessions(io) {
+    _ioRef = io; // Store for health check
     const sessions = await prisma.session.findMany({ select: { id: true, name: true } });
-    for (const session of sessions) {
-        try { await createSession(session.id, session.name, io); } 
-        catch (err) { console.error(`[Startup] Failed to restore ${session.id}:`, err.message); }
+    console.log(`[Startup] Restoring ${sessions.length} WA sessions (staggered, 3s apart)...`);
+
+    for (let i = 0; i < sessions.length; i++) {
+        const session = sessions[i];
+        
+        // Skip ghost sessions (no auth files)
+        const sessionDir = path.join(AUTH_DIR, session.id);
+        const hasAuthFiles = fs.existsSync(sessionDir) && fs.readdirSync(sessionDir).length > 0;
+        
+        if (!hasAuthFiles) {
+            console.log(`[Startup] Skipping ghost session ${session.id} (no auth files). Marking disconnected.`);
+            try {
+                await prisma.session.update({ where: { id: session.id }, data: { status: 'disconnected' } });
+            } catch (dbErr) { }
+            continue;
+        }
+
+        try {
+            await createSession(session.id, session.name, io);
+        } catch (err) {
+            console.error(`[Startup] Failed to restore ${session.id}:`, err.message);
+        }
+        // Stagger: wait 3 seconds between sessions to avoid overwhelming WhatsApp servers
+        if (i < sessions.length - 1) {
+            await new Promise(r => setTimeout(r, 3000));
+        }
     }
+
+    console.log(`[Startup] ✅ All ${sessions.length} sessions restore initiated.`);
+
+    // Start periodic health check
+    startHealthCheck(io);
 }
 
 async function restoreSession(sessionId, io) {
@@ -713,6 +773,58 @@ async function newQRSession(sessionId, io) {
     return restoreSession(sessionId, io); // implementation identical
 }
 
+// ──────────── PERIODIC HEALTH CHECK ────────────
+// Every 2 minutes, scans for sessions in DB that should be connected
+// but don't have an active Baileys socket. Automatically revives them.
+let healthCheckInterval = null;
+
+function startHealthCheck(io) {
+    if (healthCheckInterval) clearInterval(healthCheckInterval);
+
+    const HEALTH_CHECK_INTERVAL_MS = 2 * 60 * 1000; // Every 2 minutes
+
+    healthCheckInterval = setInterval(async () => {
+        try {
+            const dbSessions = await prisma.session.findMany({ select: { id: true, name: true, status: true } });
+            let revived = 0;
+
+            for (const session of dbSessions) {
+                const hasActiveSocket = activeSessions.has(session.id);
+                const isForceDeleted = forceDeletedSessions.has(session.id);
+                const authDir = path.join(AUTH_DIR, session.id);
+                const hasAuthFiles = fs.existsSync(authDir);
+
+                // Skip sessions that were explicitly deleted or have no auth data
+                if (isForceDeleted || !hasAuthFiles) continue;
+
+                // If session has auth files but no active socket → revive it
+                if (!hasActiveSocket) {
+                    console.log(`[HealthCheck] 🩺 Session ${session.id} (${session.name}) has no active socket. Reviving...`);
+                    reconnectAttempts.delete(session.id); // Reset backoff for a fresh start
+                    try {
+                        await createSession(session.id, session.name, io);
+                        revived++;
+                    } catch (err) {
+                        console.error(`[HealthCheck] Failed to revive ${session.id}:`, err.message);
+                    }
+                    // Stagger revivals
+                    await new Promise(r => setTimeout(r, 3000));
+                }
+            }
+
+            if (revived > 0) {
+                console.log(`[HealthCheck] ✅ Revived ${revived} dead session(s).`);
+            }
+        } catch (err) {
+            console.error('[HealthCheck] Error during health check:', err.message);
+        }
+    }, HEALTH_CHECK_INTERVAL_MS);
+
+    // Don't let the interval prevent Node.js from exiting during graceful shutdown
+    healthCheckInterval.unref();
+    console.log(`[HealthCheck] 🩺 Started. Checking every ${HEALTH_CHECK_INTERVAL_MS / 1000}s for dead sessions.`);
+}
+
 module.exports = {
     createSession,
     sendMessage,
@@ -721,4 +833,5 @@ module.exports = {
     restoreAllSessions,
     restoreSession,
     newQRSession,
+    startHealthCheck,
 };

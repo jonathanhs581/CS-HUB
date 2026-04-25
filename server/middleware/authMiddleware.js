@@ -93,6 +93,64 @@ async function resolveIdentity(payload) {
 async function migrateLegacyUserId(tx, legacyUser, clerkUserId) {
     const newLocalUserId = crypto.randomUUID();
 
+    // ── Step 1: Capture contact IDs assigned to this legacy user ──
+    // Contacts have a FK to User, so we cannot use a sentinel string.
+    // We null them temporarily and track which ones to re-assign.
+    const affectedContacts = await tx.contact.findMany({
+        where: { assignedTo: legacyUser.id },
+        select: { id: true },
+    });
+    const affectedContactIds = affectedContacts.map(c => c.id);
+
+    if (affectedContactIds.length > 0) {
+        await tx.contact.updateMany({
+            where: { id: { in: affectedContactIds } },
+            data: { assignedTo: null },
+        });
+    }
+
+    // ── Step 2: Detach non-FK references using sentinel markers ──
+    await tx.internalNote.updateMany({
+        where: { createdById: legacyUser.id },
+        data: { createdById: '__migrating__' },
+    });
+
+    await tx.auditLog.updateMany({
+        where: { userId: legacyUser.id },
+        data: { userId: '__migrating__' },
+    });
+
+    await tx.cannedResponse.updateMany({
+        where: { createdById: legacyUser.id },
+        data: { createdById: '__migrating__' },
+    });
+
+    await tx.systemSetting.updateMany({
+        where: { updatedBy: legacyUser.id },
+        data: { updatedBy: '__migrating__' },
+    });
+
+    await tx.ticketHistory.updateMany({
+        where: { assignedTo: legacyUser.id },
+        data: { assignedTo: '__migrating__' },
+    });
+
+    await tx.ticketHistory.updateMany({
+        where: { closedBy: legacyUser.id },
+        data: { closedBy: '__migrating__' },
+    });
+
+    await tx.agentStateLog.updateMany({
+        where: { userId: legacyUser.id },
+        data: { userId: '__migrating__' },
+    });
+
+    // ── Step 3: Delete the legacy user (frees email + clerkUserId unique constraints) ──
+    await tx.user.delete({
+        where: { id: legacyUser.id },
+    });
+
+    // ── Step 4: Create the new user with a proper UUID ──
     await tx.user.create({
         data: {
             id: newLocalUserId,
@@ -105,48 +163,47 @@ async function migrateLegacyUserId(tx, legacyUser, clerkUserId) {
         },
     });
 
-    await tx.contact.updateMany({
-        where: { assignedTo: legacyUser.id },
-        data: { assignedTo: newLocalUserId },
-    });
+    // ── Step 5: Re-point all references to the new user ID ──
+    if (affectedContactIds.length > 0) {
+        await tx.contact.updateMany({
+            where: { id: { in: affectedContactIds } },
+            data: { assignedTo: newLocalUserId },
+        });
+    }
 
     await tx.internalNote.updateMany({
-        where: { createdById: legacyUser.id },
+        where: { createdById: '__migrating__' },
         data: { createdById: newLocalUserId },
     });
 
     await tx.auditLog.updateMany({
-        where: { userId: legacyUser.id },
+        where: { userId: '__migrating__' },
         data: { userId: newLocalUserId },
     });
 
     await tx.cannedResponse.updateMany({
-        where: { createdById: legacyUser.id },
+        where: { createdById: '__migrating__' },
         data: { createdById: newLocalUserId },
     });
 
     await tx.systemSetting.updateMany({
-        where: { updatedBy: legacyUser.id },
+        where: { updatedBy: '__migrating__' },
         data: { updatedBy: newLocalUserId },
     });
 
     await tx.ticketHistory.updateMany({
-        where: { assignedTo: legacyUser.id },
+        where: { assignedTo: '__migrating__' },
         data: { assignedTo: newLocalUserId },
     });
 
     await tx.ticketHistory.updateMany({
-        where: { closedBy: legacyUser.id },
+        where: { closedBy: '__migrating__' },
         data: { closedBy: newLocalUserId },
     });
 
     await tx.agentStateLog.updateMany({
-        where: { userId: legacyUser.id },
+        where: { userId: '__migrating__' },
         data: { userId: newLocalUserId },
-    });
-
-    await tx.user.delete({
-        where: { id: legacyUser.id },
     });
 
     return tx.user.findUnique({
@@ -284,7 +341,9 @@ async function authMiddleware(req, res, next) {
         };
         next();
     } catch (err) {
-        console.log(err)
+        console.error(`[AuthMiddleware] ❌ Auth failed for ${req.method} ${req.originalUrl}:`, err.message || err);
+        if (err.reason) console.error(`[AuthMiddleware]    Reason:`, err.reason);
+        if (err.code) console.error(`[AuthMiddleware]    Code:`, err.code);
         return res.status(401).json({ error: 'Unauthorized' });
     }
 }

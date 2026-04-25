@@ -104,10 +104,15 @@ export default function App() {
 
     const handleConnectionStatus = useCallback(({ sessionId, status }) => {
         console.log('[Connection status]', sessionId, status);
-        // Update existing sessions
-        setSessions((prev) =>
-            prev.map((s) => (s.id === sessionId ? { ...s, status } : s))
-        );
+        // Update existing sessions, or ADD if not in state yet (e.g. server restarted)
+        setSessions((prev) => {
+            const exists = prev.find((s) => s.id === sessionId);
+            if (exists) {
+                return prev.map((s) => (s.id === sessionId ? { ...s, status } : s));
+            }
+            // Session not in state — add it so it appears in the sidebar
+            return [...prev, { id: sessionId, name: sessionId, status }];
+        });
 
         const pending = pendingSessionIdRef.current;
         if (pending === sessionId && status === 'connected') {
@@ -483,7 +488,7 @@ export default function App() {
         if (!user) return;
         authFetch(`${API}/sessions`)
             .then(r => r?.json())
-            .then(data => { if (data) setSessions(data.filter(s => s.status !== 'scanning')); })
+            .then(data => { if (data) setSessions(data); })
             .catch(console.error);
     }, [user, authFetch]);
 

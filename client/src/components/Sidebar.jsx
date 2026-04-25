@@ -16,7 +16,8 @@ const USER_STATUSES = [
 
 const STATUS_CONFIG = {
     connected: { color: '#00A884', label: 'Connected', pulse: true },
-    scanning: { color: '#F59E0B', label: 'Scanning...', pulse: false },
+    connecting: { color: '#3B82F6', label: 'Connecting...', pulse: true },
+    scanning: { color: '#F59E0B', label: 'Scanning QR...', pulse: false },
     disconnected: { color: '#EF4444', label: 'Disconnected', pulse: false },
 };
 
