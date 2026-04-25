@@ -6,6 +6,7 @@ import { CannedResponsesRoute } from '@/routes/canned-responses-route'
 import { DashboardRoute } from '@/routes/dashboard-route'
 import { LoginRoute } from '@/routes/login-route'
 import { NotFoundRoute } from '@/routes/not-found-route'
+import { SettingsRoute } from '@/routes/settings-route'
 import { SignUpRoute } from '@/routes/sign-up-route'
 import { UsersRoute } from '@/routes/users-route'
 
@@ -25,6 +26,7 @@ export function AppRouter() {
 
         <Route element={<ProtectedRoute allowedRoles={['super_admin']} />}>
           <Route path="/users" element={<UsersRoute />} />
+          <Route path="/settings" element={<SettingsRoute />} />
         </Route>
 
         <Route
