@@ -35,7 +35,16 @@ const clerkAppearance = {
 
 ReactDOM.createRoot(document.getElementById('root')).render(
     <React.StrictMode>
-        <ClerkProvider publishableKey={clerkPubKey}>
+        <ClerkProvider
+            publishableKey={clerkPubKey}
+            afterSignInUrl="/"
+            afterSignUpUrl="/"
+            signInUrl="/login"
+            signUpUrl="/sign-up"
+            appearance={{
+                organizationSwitcher: { hidePersonal: true },
+            }}
+        >
             <BrowserRouter>
                 <AuthProvider>
                     <ErrorBoundary>
