@@ -50,11 +50,14 @@ export default function App() {
     const pendingSessionNameRef = useRef('');
     const showQRModalRef = useRef(false);
     const pendingContactRef = useRef(null);
+    const selectedSessionIdRef = useRef(null);
+    const historySyncTimerRef = useRef(null);
 
     // Keep refs in sync with state
     useEffect(() => { pendingSessionIdRef.current = pendingSessionId; }, [pendingSessionId]);
     useEffect(() => { pendingSessionNameRef.current = pendingSessionName; }, [pendingSessionName]);
     useEffect(() => { showQRModalRef.current = showQRModal; }, [showQRModal]);
+    useEffect(() => { selectedSessionIdRef.current = selectedSession?.id || null; }, [selectedSession?.id]);
 
     useEffect(() => {
         localStorage.setItem('notif_enabled', notificationsEnabled);
@@ -383,6 +386,16 @@ export default function App() {
         }
     }, [authFetch, isAgent, ticketStatusFilter]);
 
+    const handleHistorySync = useCallback(({ sessionId } = {}) => {
+        const activeSessionId = selectedSessionIdRef.current;
+        if (!activeSessionId || (sessionId && sessionId !== activeSessionId)) return;
+
+        if (historySyncTimerRef.current) clearTimeout(historySyncTimerRef.current);
+        historySyncTimerRef.current = setTimeout(() => {
+            fetchContacts(activeSessionId);
+        }, 250);
+    }, [fetchContacts]);
+
     const handleContactAssigned = useCallback((data) => {
         console.log('[Socket] contact-assigned received!', data);
         const { sessionId, jid, assignedTo, fullContact } = data;
@@ -438,7 +451,7 @@ export default function App() {
         onMessageSent: handleMessageSent,
         onMessageError: (err) => console.error('Socket error:', err),
         onSessionDeleted: handleSessionDeleted,
-        onHistorySync: () => fetchContacts(selectedSession?.id),
+        onHistorySync: handleHistorySync,
         onUnreadUpdate: handleUnreadUpdate,
         onUnauthorized: logout,
         onContactAssigned: handleContactAssigned,
@@ -456,6 +469,12 @@ export default function App() {
             document.title = 'WA Dashboard';
         }
     }, [contacts]);
+
+    useEffect(() => {
+        return () => {
+            if (historySyncTimerRef.current) clearTimeout(historySyncTimerRef.current);
+        };
+    }, []);
 
     // ──────────── Fetch Data ────────────
 
