@@ -1,7 +1,7 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
-import { ClerkProvider, SignIn } from '@clerk/clerk-react';
+import { ClerkProvider, SignIn, SignUp } from '@clerk/clerk-react';
 import { AuthProvider } from './context/AuthContext.jsx';
 import ProtectedRoute from './components/ProtectedRoute.jsx';
 import PublicRoute from './components/PublicRoute.jsx';
@@ -52,6 +52,27 @@ ReactDOM.createRoot(document.getElementById('root')).render(
                                                 routing="path"
                                                 path="/login"
                                                 signUpUrl={undefined}
+                                            />
+                                        </div>
+                                    </div>
+                                </PublicRoute>
+                            } />
+                            <Route path="/sign-up/*" element={
+                                <PublicRoute>
+                                    <div className="h-screen w-full flex items-center justify-center bg-[#111B21] px-4">
+                                        <div className="w-full max-w-md flex flex-col items-center gap-6">
+                                            <h1 className="text-3xl font-bold text-[#E9EDEF] text-center">
+                                                Join CS HUB
+                                            </h1>
+                                            <p className="text-sm text-[#8696a0] text-center">
+                                                Anda telah diundang. Silakan daftar untuk melanjutkan.
+                                            </p>
+                                            <SignUp
+                                                appearance={clerkAppearance}
+                                                routing="path"
+                                                path="/sign-up"
+                                                signInUrl="/login"
+                                                afterSignUpUrl="/"
                                             />
                                         </div>
                                     </div>

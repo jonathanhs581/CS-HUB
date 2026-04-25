@@ -55,7 +55,7 @@ router.post('/', authMiddleware, requireRole('super_admin'), asyncHandler(async 
         const invitation = await clerkClient.invitations.createInvitation({
             emailAddress: cleanEmail,
             publicMetadata: { role, invitedName: trimmedName },
-            redirectUrl: process.env.CLERK_INVITE_REDIRECT_URL || process.env.CORS_ORIGIN?.split(',')[0] || 'http://localhost:5173',
+            redirectUrl: (process.env.CLERK_INVITE_REDIRECT_URL || process.env.CORS_ORIGIN?.split(',')[0] || 'http://localhost:5173') + '/sign-up',
             ignoreExisting: false,
         });
 
