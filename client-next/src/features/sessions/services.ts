@@ -1,6 +1,12 @@
 import { apiClient } from '@/lib/api-client'
 
-import type { Contact, PaginatedResponse, Session, TicketStatus } from './types'
+import type {
+  Contact,
+  ContactTag,
+  PaginatedResponse,
+  Session,
+  TicketStatus,
+} from './types'
 
 type ListAssignedContactsParams = {
   sessionId?: string
@@ -59,4 +65,37 @@ export async function listAssignedContacts({
   )
 
   return normalizeContactsResponse(response.data)
+}
+
+export async function setContactTag({
+  jid,
+  sessionId,
+  tag,
+}: {
+  jid: string
+  sessionId: string
+  tag: ContactTag | null
+}) {
+  const response = await apiClient.patch<{ success: true }>(
+    `/sessions/${sessionId}/contacts/${encodeURIComponent(jid)}/tag`,
+    { tag },
+  )
+
+  return response.data
+}
+
+export async function closeTicket({
+  jid,
+  sessionId,
+}: {
+  jid: string
+  sessionId: string
+}) {
+  const response = await apiClient.post<{
+    message: string
+    success: true
+    ticketNumber?: string | null
+  }>(`/sessions/${sessionId}/contacts/${encodeURIComponent(jid)}/close`)
+
+  return response.data
 }

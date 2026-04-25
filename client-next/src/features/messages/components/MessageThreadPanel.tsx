@@ -14,6 +14,7 @@ import type { Contact } from '@/features/sessions/types'
 import { formatContactDisplayName } from '@/features/sessions/utils'
 import { cn } from '@/lib/utils'
 
+import { ChatActionsSheet } from './ChatActionsSheet'
 import { MessageComposer } from './MessageComposer'
 import { useMessagesQuery } from '../queries'
 import type { Message } from '../types'
@@ -132,10 +133,13 @@ function ThreadHeader({
           <Badge variant="outline">{contact.ticket_number}</Badge>
         ) : null}
         {contact.ticket_status ? (
-          <Badge variant={contact.ticket_status === 'closed' ? 'secondary' : 'default'}>
+          <Badge
+            variant={contact.ticket_status === 'closed' ? 'secondary' : 'default'}
+          >
             {contact.ticket_status}
           </Badge>
         ) : null}
+        <ChatActionsSheet contact={contact} />
       </div>
     </div>
   )
