@@ -1,10 +1,34 @@
-import axios from 'axios'
+import axios, { AxiosHeaders } from 'axios'
 
 import { API_URL } from '@/config/env'
 
+type AccessTokenGetter = () => Promise<string | null>
+
+let accessTokenGetter: AccessTokenGetter | null = null
+
+export function setAccessTokenGetter(getter: AccessTokenGetter | null) {
+  accessTokenGetter = getter
+}
+
 export const apiClient = axios.create({
   baseURL: API_URL,
-  headers: {
-    'Content-Type': 'application/json',
-  },
+})
+
+apiClient.interceptors.request.use(async (config) => {
+  const headers = AxiosHeaders.from(config.headers)
+  const accessToken = accessTokenGetter ? await accessTokenGetter() : null
+
+  if (accessToken) {
+    headers.set('Authorization', `Bearer ${accessToken}`)
+  }
+
+  if (config.data instanceof FormData) {
+    headers.delete('Content-Type')
+  } else if (config.data !== undefined && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json')
+  }
+
+  config.headers = headers
+
+  return config
 })
