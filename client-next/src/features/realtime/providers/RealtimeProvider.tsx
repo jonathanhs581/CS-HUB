@@ -1,0 +1,223 @@
+import type { ReactNode } from 'react'
+import { createContext, useContext, useEffect, useMemo, useRef } from 'react'
+import { useAuth as useClerkAuth } from '@clerk/clerk-react'
+import { useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { io, type Socket } from 'socket.io-client'
+import { toast } from 'sonner'
+
+import { API_BASE } from '@/config/env'
+import {
+  messagesQueryKey,
+  type MessagesQueryKeyParams,
+} from '@/features/messages/queries'
+import type { Message } from '@/features/messages/types'
+
+import type {
+  ConnectionStatusEvent,
+  ContactAssignedEvent,
+  ContactTaggedEvent,
+  HistorySyncEvent,
+  MessageErrorEvent,
+  MessageSentEvent,
+  NewMessageEvent,
+  TicketClosedEvent,
+  UnreadUpdateEvent,
+} from '../types'
+import {
+  appendMessageOnce,
+  mapMessageSentEventToMessage,
+  mapNewMessageEventToMessage,
+} from '../utils'
+
+type RealtimeContextValue = {
+  isConnected: boolean
+  sendMessage: (payload: { jid: string; sessionId: string; text: string }) => void
+}
+
+type RealtimeProviderProps = {
+  children: ReactNode
+}
+
+const RealtimeContext = createContext<RealtimeContextValue | null>(null)
+
+export function RealtimeProvider({ children }: RealtimeProviderProps) {
+  const { getToken, isLoaded, isSignedIn, signOut } = useClerkAuth()
+  const queryClient = useQueryClient()
+  const queryClientRef = useRef(queryClient)
+  const socketRef = useRef<Socket | null>(null)
+  const connectedRef = useRef(false)
+
+  queryClientRef.current = queryClient
+
+  useEffect(() => {
+    if (!isLoaded || !isSignedIn) {
+      socketRef.current?.disconnect()
+      socketRef.current = null
+      connectedRef.current = false
+
+      return
+    }
+
+    const socket = io(API_BASE, {
+      auth: async (callback) => {
+        try {
+          const token = await getToken()
+          callback({ token })
+        } catch {
+          callback({})
+        }
+      },
+      transports: ['websocket', 'polling'],
+    })
+
+    socketRef.current = socket
+
+    socket.on('connect', () => {
+      connectedRef.current = true
+    })
+
+    socket.on('disconnect', () => {
+      connectedRef.current = false
+    })
+
+    socket.on('connect_error', (error) => {
+      connectedRef.current = false
+
+      if (error.message === 'Unauthorized') {
+        void signOut()
+      }
+    })
+
+    socket.on('new-message', (event: NewMessageEvent) => {
+      const message = mapNewMessageEventToMessage(event)
+      appendMessageToCache(queryClientRef.current, {
+        jid: event.remoteJid,
+        message,
+        sessionId: event.sessionId,
+      })
+      void invalidateAssignedContacts(queryClientRef.current, event.sessionId)
+    })
+
+    socket.on('message-sent', (event: MessageSentEvent) => {
+      const message = mapMessageSentEventToMessage(event)
+      appendMessageToCache(queryClientRef.current, {
+        jid: event.remoteJid,
+        message,
+        sessionId: event.sessionId,
+      })
+      void invalidateAssignedContacts(queryClientRef.current, event.sessionId)
+    })
+
+    socket.on('message-error', (event: MessageErrorEvent) => {
+      toast.error(event.error ?? 'Failed to send message')
+    })
+
+    socket.on('connection-status', (event: ConnectionStatusEvent) => {
+      queryClientRef.current.setQueryData(
+        ['sessions'],
+        (
+          sessions:
+            | Array<{ id: string; name: string; status: string; createdAt?: string }>
+            | undefined,
+        ) =>
+          sessions?.map((session) =>
+            session.id === event.sessionId
+              ? { ...session, status: event.status }
+              : session,
+          ),
+      )
+    })
+
+    socket.on('history-sync', (event: HistorySyncEvent) => {
+      if (event.sessionId) {
+        void invalidateAssignedContacts(queryClientRef.current, event.sessionId)
+      }
+    })
+
+    socket.on('unread-update', (event: UnreadUpdateEvent) => {
+      if (event?.sessionId) {
+        void invalidateAssignedContacts(queryClientRef.current, event.sessionId)
+      }
+    })
+
+    socket.on('contact-assigned', (event: ContactAssignedEvent) => {
+      void invalidateAssignedContacts(queryClientRef.current, event.sessionId)
+    })
+
+    socket.on('contact-tagged', (event: ContactTaggedEvent) => {
+      void invalidateAssignedContacts(queryClientRef.current, event.sessionId)
+    })
+
+    socket.on('ticket-closed', (event: TicketClosedEvent) => {
+      void invalidateAssignedContacts(queryClientRef.current, event.sessionId)
+    })
+
+    socket.on('session-deleted', () => {
+      void queryClientRef.current.invalidateQueries({ queryKey: ['sessions'] })
+      void queryClientRef.current.invalidateQueries({
+        queryKey: ['sessions'],
+        exact: false,
+      })
+    })
+
+    return () => {
+      socket.disconnect()
+      socketRef.current = null
+      connectedRef.current = false
+    }
+  }, [getToken, isLoaded, isSignedIn, signOut])
+
+  const value = useMemo<RealtimeContextValue>(
+    () => ({
+      get isConnected() {
+        return connectedRef.current
+      },
+      sendMessage: ({ jid, sessionId, text }) => {
+        socketRef.current?.emit('send-message', { jid, sessionId, text })
+      },
+    }),
+    [],
+  )
+
+  return (
+    <RealtimeContext.Provider value={value}>{children}</RealtimeContext.Provider>
+  )
+}
+
+export function useRealtime() {
+  const context = useContext(RealtimeContext)
+
+  if (!context) {
+    throw new Error('useRealtime must be used inside RealtimeProvider')
+  }
+
+  return context
+}
+
+function appendMessageToCache(
+  queryClient: QueryClient,
+  {
+    jid,
+    message,
+    sessionId,
+  }: MessagesQueryKeyParams & {
+    message: Message
+  },
+) {
+  queryClient.setQueryData<Message[]>(
+    messagesQueryKey({ jid, sessionId }),
+    (messages) => appendMessageOnce(messages, message),
+  )
+}
+
+function invalidateAssignedContacts(
+  queryClient: QueryClient,
+  sessionId: string,
+) {
+  return queryClient.invalidateQueries({
+    predicate: (query) =>
+      query.queryKey[0] === 'sessions' &&
+      query.queryKey[1] === sessionId &&
+      query.queryKey[2] === 'assigned-contacts',
+  })
+}

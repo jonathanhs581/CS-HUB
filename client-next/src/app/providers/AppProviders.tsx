@@ -4,6 +4,7 @@ import { ThemeProvider } from 'next-themes'
 
 import { Toaster } from '@/components/ui/sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { RealtimeProvider } from '@/features/realtime/providers/RealtimeProvider'
 import { queryClient } from '@/lib/query-client'
 
 import { ClerkAppProvider } from './ClerkAppProvider'
@@ -23,7 +24,9 @@ export function AppProviders({ children }: AppProvidersProps) {
         forcedTheme="dark"
       >
         <QueryClientProvider client={queryClient}>
-          <TooltipProvider delay={150}>{children}</TooltipProvider>
+          <RealtimeProvider>
+            <TooltipProvider delay={150}>{children}</TooltipProvider>
+          </RealtimeProvider>
           <Toaster position="top-right" richColors />
         </QueryClientProvider>
       </ThemeProvider>

@@ -36,11 +36,12 @@ export function SessionListPanel() {
   )
   const sessionsQuery = useSessionsQuery()
   const sessions = sessionsQuery.data ?? []
+  const firstSessionId = sessions[0]?.id ?? null
 
   useEffect(() => {
-    if (selectedSessionId || sessions.length === 0) return
-    setSelectedSessionId(sessions[0].id)
-  }, [selectedSessionId, sessions, setSelectedSessionId])
+    if (selectedSessionId || !firstSessionId) return
+    setSelectedSessionId(firstSessionId)
+  }, [firstSessionId, selectedSessionId, setSelectedSessionId])
 
   return (
     <div className="grid gap-0">

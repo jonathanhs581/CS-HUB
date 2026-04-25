@@ -10,6 +10,11 @@ export const messagesQueryKey = ({
   sessionId?: string
 }) => ['messages', sessionId ?? 'none', jid ?? 'none'] as const
 
+export type MessagesQueryKeyParams = {
+  jid: string
+  sessionId: string
+}
+
 export function useMessagesQuery({
   jid,
   sessionId,

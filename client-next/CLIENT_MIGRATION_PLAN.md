@@ -520,6 +520,34 @@ src/
 - app-wide shared types only
 - prefer feature-local types first
 
+### Component props rule
+
+Use named props types for React components instead of inline object types in the function signature.
+
+Preferred:
+
+```tsx
+type MessageComposerProps = {
+  contact: Contact
+}
+
+export function MessageComposer({ contact }: MessageComposerProps) {
+  // ...
+}
+```
+
+Avoid:
+
+```tsx
+export function MessageComposer({ contact }: { contact: Contact }) {
+  // ...
+}
+```
+
+### Naming rule
+
+Do not use underscore-prefixed local variable names. Prefer explicit names, or avoid binding a value when it is not needed.
+
 ## Import Direction Rules
 
 The project should follow this direction:

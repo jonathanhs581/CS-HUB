@@ -2,21 +2,19 @@ import { useEffect, useRef } from 'react'
 import {
   AlertTriangleIcon,
   FileTextIcon,
-  LoaderCircleIcon,
   MessageSquareMoreIcon,
   RefreshCwIcon,
-  SendIcon,
 } from 'lucide-react'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Textarea } from '@/components/ui/textarea'
 import type { Contact } from '@/features/sessions/types'
 import { formatContactDisplayName } from '@/features/sessions/utils'
 import { cn } from '@/lib/utils'
 
+import { MessageComposer } from './MessageComposer'
 import { useMessagesQuery } from '../queries'
 import type { Message } from '../types'
 import {
@@ -33,6 +31,31 @@ import {
 type MessageThreadPanelProps = {
   contact?: Contact | null
   sessionName?: string | null
+}
+
+type ThreadHeaderProps = {
+  contact: Contact
+  sessionName?: string | null
+}
+
+type MessageListProps = {
+  messages: Message[]
+}
+
+type DateSeparatorProps = {
+  label: string
+}
+
+type MessageBubbleProps = {
+  message: Message
+}
+
+type MediaPreviewProps = {
+  message: Message
+}
+
+type ThreadErrorProps = {
+  onRetry: () => void
 }
 
 export function MessageThreadPanel({
@@ -84,7 +107,7 @@ export function MessageThreadPanel({
       </div>
 
       <Separator />
-      <ThreadComposerPlaceholder />
+      <MessageComposer contact={contact} />
     </div>
   )
 }
@@ -92,10 +115,7 @@ export function MessageThreadPanel({
 function ThreadHeader({
   contact,
   sessionName,
-}: {
-  contact: Contact
-  sessionName?: string | null
-}) {
+}: ThreadHeaderProps) {
   return (
     <div className="flex min-h-16 items-center justify-between gap-4 px-4 py-3 sm:px-6">
       <div className="min-w-0">
@@ -121,7 +141,7 @@ function ThreadHeader({
   )
 }
 
-function MessageList({ messages }: { messages: Message[] }) {
+function MessageList({ messages }: MessageListProps) {
   let lastDate = ''
 
   return (
@@ -142,7 +162,7 @@ function MessageList({ messages }: { messages: Message[] }) {
   )
 }
 
-function DateSeparator({ label }: { label: string }) {
+function DateSeparator({ label }: DateSeparatorProps) {
   return (
     <div className="my-3 flex justify-center">
       <span className="rounded-md border border-border bg-card px-2.5 py-1 text-xs text-muted-foreground">
@@ -152,7 +172,7 @@ function DateSeparator({ label }: { label: string }) {
   )
 }
 
-function MessageBubble({ message }: { message: Message }) {
+function MessageBubble({ message }: MessageBubbleProps) {
   const isMine = isOwnMessage(message)
 
   if (isSystemMessage(message)) {
@@ -200,7 +220,7 @@ function MessageBubble({ message }: { message: Message }) {
   )
 }
 
-function MediaPreview({ message }: { message: Message }) {
+function MediaPreview({ message }: MediaPreviewProps) {
   const url = getMediaUrl(message.media_url)
   const mediaType = message.media_type ?? ''
 
@@ -284,7 +304,7 @@ function ThreadLoading() {
   )
 }
 
-function ThreadError({ onRetry }: { onRetry: () => void }) {
+function ThreadError({ onRetry }: ThreadErrorProps) {
   return (
     <div className="grid h-full place-items-center text-center">
       <div className="grid max-w-72 gap-3">
@@ -301,28 +321,6 @@ function ThreadError({ onRetry }: { onRetry: () => void }) {
           <RefreshCwIcon className="size-4" />
           Retry
         </Button>
-      </div>
-    </div>
-  )
-}
-
-function ThreadComposerPlaceholder() {
-  return (
-    <div className="grid gap-2 bg-background px-4 py-3 sm:px-6">
-      <div className="flex items-end gap-2">
-        <Textarea
-          className="max-h-28 min-h-10 resize-none"
-          disabled
-          placeholder="Message sending will be added with the socket slice"
-          rows={1}
-        />
-        <Button disabled size="icon-lg">
-          <SendIcon className="size-4" />
-        </Button>
-      </div>
-      <div className="flex items-center gap-2 text-xs text-muted-foreground">
-        <LoaderCircleIcon className="size-3 animate-spin" />
-        <span>Read-only message history</span>
       </div>
     </div>
   )
