@@ -139,6 +139,11 @@ async function markUserOnline(io, userId) {
             data: { status: USER_STATUS.ONLINE }
         });
 
+        // Log state transition for dashboard analytics
+        prisma.agentStateLog.create({
+            data: { userId, state: USER_STATUS.ONLINE, changedAt: Math.floor(Date.now() / 1000) }
+        }).catch(err => console.error('[SocketManager] AgentStateLog write failed:', err.message));
+
         emitToSuperAdmins(io, 'user-status-update', {
             userId: user.id,
             name: user.name,
@@ -165,6 +170,11 @@ async function markUserOffline(io, userId) {
             where: { id: userId },
             data: { status: USER_STATUS.OFFLINE }
         });
+
+        // Log state transition for dashboard analytics
+        prisma.agentStateLog.create({
+            data: { userId, state: USER_STATUS.OFFLINE, changedAt: Math.floor(Date.now() / 1000) }
+        }).catch(err => console.error('[SocketManager] AgentStateLog write failed:', err.message));
 
         emitToSuperAdmins(io, 'user-status-update', {
             userId: user.id,

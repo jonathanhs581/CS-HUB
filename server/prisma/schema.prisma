@@ -36,6 +36,8 @@ model Contact {
   ticketStatus   String? @default("open") @map("ticket_status")
   ticketNumber   String? @unique @map("ticket_number")
   ticketOpenedAt Int?    @map("ticket_opened_at")
+  firstRespondedAt Int?  @map("first_responded_at")
+  channel        String? @default("whatsapp")
 
   session      Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   assignedUser User?   @relation("AssignedContacts", fields: [assignedTo], references: [id], onDelete: SetNull)
@@ -162,4 +164,14 @@ model TicketHistory {
   @@index([sessionId, jid])
   @@index([closedAt])
   @@map("ticket_history")
+}
+
+model AgentStateLog {
+  id        String @id @default(uuid())
+  userId    String @map("user_id")
+  state     String
+  changedAt Int    @map("changed_at")
+
+  @@index([userId, changedAt])
+  @@map("agent_state_logs")
 }

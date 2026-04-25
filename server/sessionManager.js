@@ -619,6 +619,16 @@ async function sendMessage(sessionId, jid, text) {
             create: { sessionId, jid, name: jid.split('@')[0], lastMessage: text, lastTimestamp: timestamp },
             update: { lastMessage: text, lastTimestamp: timestamp }
         });
+
+        // ── FRT Tracking: Record first agent response time ──
+        // Only fires once per ticket (firstRespondedAt is null) and only for open tickets.
+        if (existing && existing.ticketStatus === 'open' && !existing.firstRespondedAt) {
+            await prisma.contact.update({
+                where: { sessionId_jid: { sessionId, jid } },
+                data: { firstRespondedAt: timestamp }
+            });
+            console.log(`[FRT] ✅ First response recorded for ${jid} at ${timestamp}`);
+        }
     } catch (e) { }
 
     return { messageId, timestamp };

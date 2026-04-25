@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { HiOutlinePlus, HiOutlineTrash, HiOutlineArrowPath, HiOutlineQrCode, HiOutlineEllipsisVertical, HiOutlinePencilSquare, HiOutlineArrowRightOnRectangle, HiOutlineUsers, HiOutlineShieldCheck, HiOutlineBolt, HiOutlineCog6Tooth, HiOutlineChartBar, HiOutlineArrowLeft } from 'react-icons/hi2';
+import { HiOutlinePlus, HiOutlineTrash, HiOutlineArrowPath, HiOutlineQrCode, HiOutlineEllipsisVertical, HiOutlinePencilSquare, HiOutlineArrowRightOnRectangle, HiOutlineUsers, HiOutlineShieldCheck, HiOutlineBolt, HiOutlineCog6Tooth, HiOutlineChartBar, HiOutlineArrowLeft, HiOutlinePresentationChartBar } from 'react-icons/hi2';
 import { BsWhatsapp, BsBell, BsBellSlash } from 'react-icons/bs';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
@@ -290,6 +290,24 @@ export default function Sidebar({
                             onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = window.location.pathname === '/monitoring' ? '#10b981' : 'var(--text-secondary)'; }}
                         >
                             <HiOutlineChartBar size={18} />
+                        </button>
+                    )}
+                    {/* 📊 Executive Dashboard (super_admin + supervisor) */}
+                    {(user?.role === 'super_admin' || user?.role === 'supervisor') && (
+                        <button
+                            onClick={() => navigate('/executive-dashboard')}
+                            title="Executive Dashboard"
+                            style={{
+                                background: 'transparent', border: 'none',
+                                color: window.location.pathname === '/executive-dashboard' ? '#3b82f6' : 'var(--text-secondary)',
+                                cursor: 'pointer',
+                                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                                padding: 6, borderRadius: '50%', transition: 'all 0.2s',
+                            }}
+                            onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--bg-contact-hover)'; e.currentTarget.style.color = '#3b82f6'; }}
+                            onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = window.location.pathname === '/executive-dashboard' ? '#3b82f6' : 'var(--text-secondary)'; }}
+                        >
+                            <HiOutlinePresentationChartBar size={18} />
                         </button>
                     )}
                     {/* ⚡ Canned Responses (super_admin + supervisor) */}

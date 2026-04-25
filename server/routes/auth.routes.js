@@ -138,6 +138,11 @@ router.patch('/status', authMiddleware, asyncHandler(async (req, res) => {
         action: 'user_status', detail: `${oldStatus} → ${status}`, ipAddress: getClientIp(req)
     }).catch(() => {});
 
+    // Log state transition for dashboard analytics
+    prisma.agentStateLog.create({
+        data: { userId: req.user.userId, state: status, changedAt: Math.floor(Date.now() / 1000) }
+    }).catch(() => {});
+
     const user = await prisma.user.findUnique({
         where: { id: req.user.userId },
         select: { id: true, name: true, email: true, role: true, status: true }
