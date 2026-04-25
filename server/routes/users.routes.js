@@ -28,9 +28,9 @@ router.get('/agents', authMiddleware, requireRole('super_admin', 'supervisor', '
 }));
 
 router.post('/', authMiddleware, requireRole('super_admin'), asyncHandler(async (req, res) => {
-    const { name, email, password, role } = req.body;
-    if (!name || !email || !password || !role) {
-        return res.status(400).json({ error: 'name, email, password, and role are required' });
+    const { name, email, role } = req.body;
+    if (!name || !email || !role) {
+        return res.status(400).json({ error: 'name, email, and role are required' });
     }
     const validRoles = ['super_admin', 'supervisor', 'agent'];
     if (!validRoles.includes(role)) {
@@ -40,78 +40,47 @@ router.post('/', authMiddleware, requireRole('super_admin'), asyncHandler(async 
     const cleanEmail = email.toLowerCase().trim();
     const trimmedName = name.trim();
 
-    // --- Step 1: Create the user in Clerk ---
-    let clerkUser;
+    // Check if user already exists in local DB
+    const existingUser = await prisma.user.findFirst({ where: { email: cleanEmail } });
+    if (existingUser) {
+        return res.status(409).json({ error: 'Email sudah terdaftar' });
+    }
+
+    // --- Send Clerk Invitation ---
+    // The role and name are stored in publicMetadata so that when the user
+    // accepts the invite and signs up (via Google SSO or Magic Link),
+    // our Clerk webhook (user.created) can read the metadata and assign
+    // the correct role in our local database.
     try {
-        clerkUser = await clerkClient.users.createUser({
-            emailAddress: [cleanEmail],
-            password,
-            firstName: trimmedName,
-            publicMetadata: { role },
+        const invitation = await clerkClient.invitations.createInvitation({
+            emailAddress: cleanEmail,
+            publicMetadata: { role, invitedName: trimmedName },
+            redirectUrl: process.env.CLERK_INVITE_REDIRECT_URL || process.env.CORS_ORIGIN?.split(',')[0] || 'http://localhost:5173',
+            ignoreExisting: false,
+        });
+
+        logAudit({
+            userId: req.user.userId, userName: req.user.name, userRole: req.user.role,
+            action: 'user_invited', targetType: 'user', targetId: cleanEmail,
+            targetLabel: trimmedName, detail: `role=${role}`,
+            ipAddress: req.headers['x-forwarded-for'] || req.ip
+        });
+
+        res.json({
+            success: true,
+            name: trimmedName,
+            email: cleanEmail,
+            role,
+            status: 'invited',
+            invitationId: invitation.id,
         });
     } catch (clerkErr) {
         const msg = clerkErr?.errors?.[0]?.longMessage
             || clerkErr?.errors?.[0]?.message
             || clerkErr.message
-            || 'Failed to create user in Clerk';
-        console.error('[CreateUser] Clerk error:', msg);
+            || 'Failed to send invitation';
+        console.error('[InviteUser] Clerk error:', msg);
         return res.status(422).json({ error: msg });
-    }
-
-    const clerkUserId = clerkUser.id;
-
-    // --- Step 1b: Force-verify the email address ---
-    // Without this, Clerk will intercept the agent's first login to request
-    // OTP email verification, causing an infinite redirect loop because our
-    // custom frontend doesn't handle the OTP flow.
-    try {
-        const emailId = clerkUser.primaryEmailAddressId
-            || clerkUser.emailAddresses?.[0]?.id;
-        if (emailId) {
-            await clerkClient.emailAddresses.updateEmailAddress(emailId, {
-                verified: true,
-            });
-            console.log(`[CreateUser] ✅ Email verified for ${cleanEmail} (${emailId})`);
-        } else {
-            console.warn(`[CreateUser] ⚠️ No emailAddressId found to verify for ${clerkUserId}`);
-        }
-    } catch (verifyErr) {
-        // Non-blocking: log the error but continue with Prisma save.
-        // The user can still be verified manually from Clerk dashboard.
-        console.error(`[CreateUser] ⚠️ Failed to auto-verify email for ${clerkUserId}:`, verifyErr.message);
-    }
-
-    // --- Step 2: Save to Prisma ---
-    const now = Math.floor(Date.now() / 1000);
-    try {
-        const user = await prisma.user.create({
-            data: {
-                id: clerkUserId,
-                name: trimmedName,
-                email: cleanEmail,
-                role,
-                status: 'offline',
-                createdAt: now
-            },
-            select: { id: true, name: true, email: true, role: true, status: true, createdAt: true }
-        });
-
-        logAudit({ userId: req.user.userId, userName: req.user.name, userRole: req.user.role, action: 'user_created', targetType: 'user', targetId: clerkUserId, targetLabel: trimmedName, ipAddress: req.headers['x-forwarded-for'] || req.ip });
-
-        res.json(user);
-    } catch (e) {
-        // --- Rollback: delete the Clerk user to prevent ghost accounts ---
-        try {
-            await clerkClient.users.deleteUser(clerkUserId);
-            console.warn(`[CreateUser] Rolled back Clerk user ${clerkUserId} after Prisma failure`);
-        } catch (rollbackErr) {
-            console.error(`[CreateUser] CRITICAL: Failed to rollback Clerk user ${clerkUserId}:`, rollbackErr.message);
-        }
-
-        if (e.code === 'P2002') {
-            return res.status(409).json({ error: 'Email already taken' });
-        }
-        throw e;
     }
 }));
 

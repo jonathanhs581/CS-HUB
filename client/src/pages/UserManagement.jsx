@@ -95,7 +95,6 @@ function UserFormModal({ title, onClose, onSubmit, initialData, currentUserId })
         name: initialData?.name || '',
         email: initialData?.email || '',
         role: initialData?.role || 'agent',
-        password: '',
     });
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(false);
@@ -105,13 +104,10 @@ function UserFormModal({ title, onClose, onSubmit, initialData, currentUserId })
     const handleSubmit = async () => {
         if (!form.name.trim()) return setError('Nama tidak boleh kosong');
         if (!form.email.trim()) return setError('Email tidak boleh kosong');
-        if (!isEdit && !form.password.trim()) return setError('Password tidak boleh kosong');
         setError('');
         setLoading(true);
         try {
             const payload = { name: form.name, email: form.email, role: form.role };
-            if (form.password) payload.password = form.password;
-            if (!isEdit) payload.password = form.password;
             const err = await onSubmit(payload);
             if (err) setError(err);
         } finally {
@@ -162,13 +158,6 @@ function UserFormModal({ title, onClose, onSubmit, initialData, currentUserId })
                 </select>
                 {isSelf && <p style={{ color: '#8696a0', fontSize: 11, marginTop: 4 }}>Tidak bisa ubah role sendiri</p>}
             </FormField>
-            <FormField label={isEdit ? 'Password Baru (kosongkan jika tidak diubah)' : 'Password'}>
-                <input style={inputStyle} type="password" value={form.password} onChange={e => field('password', e.target.value)}
-                    placeholder={isEdit ? '(biarkan kosong)' : '••••••••'}
-                    onFocus={e => e.target.style.borderColor = '#00a884'}
-                    onBlur={e => e.target.style.borderColor = '#2a3942'}
-                />
-            </FormField>
             <div style={{ display: 'flex', gap: 10, marginTop: 6 }}>
                 <button onClick={onClose} style={{
                     flex: 1, padding: '10px', borderRadius: 8, border: '1px solid #2a3942',
@@ -182,7 +171,7 @@ function UserFormModal({ title, onClose, onSubmit, initialData, currentUserId })
                     color: loading ? '#8696a0' : '#fff', cursor: loading ? 'not-allowed' : 'pointer',
                     fontSize: 14, fontWeight: 600,
                 }}>
-                    {loading ? 'Menyimpan…' : (isEdit ? 'Simpan Perubahan' : 'Tambah User')}
+                    {loading ? 'Mengirim…' : (isEdit ? 'Simpan Perubahan' : 'Kirim Undangan')}
                 </button>
             </div>
         </Modal>
@@ -277,7 +266,7 @@ export default function UserManagement() {
         if (!r.ok) return data.error || 'Gagal menambah user';
         setShowAdd(false);
         fetchUsers();
-        showToast(`User ${data.name} berhasil ditambah`);
+        showToast(`Undangan terkirim ke ${data.email}`);
         return null;
     };
 
@@ -338,7 +327,7 @@ export default function UserManagement() {
                         }}
                     >
                         <BsPersonPlus size={16} />
-                        Tambah Agent
+                        Undang Agent
                     </button>
                 }
             />
@@ -456,7 +445,7 @@ export default function UserManagement() {
             {/* Add Modal */}
             {showAdd && (
                 <UserFormModal
-                    title="Tambah User Baru"
+                    title="Undang User Baru"
                     onClose={() => setShowAdd(false)}
                     onSubmit={handleAdd}
                     currentUserId={user.id}

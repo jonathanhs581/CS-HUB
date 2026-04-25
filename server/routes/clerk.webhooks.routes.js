@@ -44,10 +44,18 @@ async function clerkWebhookHandler(req, res) {
     }
 
     const fallbackName = [data.first_name, data.last_name].filter(Boolean).join(' ').trim();
-    const name = fallbackName || data.username || primaryEmail;
+    const publicMeta = data.public_metadata || {};
+    const name = publicMeta.invitedName || fallbackName || data.username || primaryEmail;
     const now = Math.floor(Date.now() / 1000);
     const bootstrapEmail = (process.env.CLERK_BOOTSTRAP_SUPER_ADMIN_EMAIL || '').toLowerCase().trim();
-    const role = bootstrapEmail && primaryEmail.toLowerCase().trim() === bootstrapEmail ? 'super_admin' : 'agent';
+    
+    // Role priority: 1) publicMetadata from invitation, 2) bootstrap super admin email, 3) default 'agent'
+    let role = 'agent';
+    if (publicMeta.role && ['super_admin', 'supervisor', 'agent'].includes(publicMeta.role)) {
+        role = publicMeta.role;
+    } else if (bootstrapEmail && primaryEmail.toLowerCase().trim() === bootstrapEmail) {
+        role = 'super_admin';
+    }
 
     try {
         const user = await prisma.user.upsert({
