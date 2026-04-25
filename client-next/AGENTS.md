@@ -29,10 +29,12 @@ This folder is the new migration client for Power AI. Keep the existing `../clie
 - This project uses shadcn with Base UI, not Radix UI.
 - New shadcn components should be generated through the shadcn CLI and should continue using the Base UI setup.
 - Prefer imports from `@/components/ui/*` for shadcn components and `@/lib/utils` for class utilities.
+- Use existing shadcn components when they fit the interaction: buttons, inputs, dialogs, sheets, tabs, tables, dropdowns, badges, alerts, skeletons, and similar primitives should usually come from `src/components/ui`.
 - `src/components/ui` is for shadcn-generated components only. Do not place custom app components there.
 - Do not manually edit files inside `src/components/ui`. Treat that folder as vendor-generated code.
 - If a shadcn primitive needs different behavior or presentation, create a wrapper or composed component outside `src/components/ui`.
 - If a generated primitive truly needs to change at the source level, prefer regenerating it through the shadcn CLI or replacing it deliberately instead of patching the generated file in place.
+- Custom components are allowed when they express product-specific composition or behavior. Put them outside `src/components/ui` and style them with Tailwind using shadcn tokens such as `bg-background`, `bg-card`, `text-muted-foreground`, `border-border`, `ring-ring`, and semantic variants.
 - If custom reusable UI is needed, choose a deliberate location based on ownership: `components/layout`, a feature-local `components` folder, or a purpose-named folder such as `components/feedback` or `components/data-display`.
 
 ## Project Structure
@@ -61,12 +63,12 @@ src/
 - `src/components/ui`: generated shadcn/ui components only.
 - `src/components/layout`: shell components such as sidebar, topbar, page header, and protected layout.
 - `src/config`: environment-driven runtime configuration.
-- `src/features`: feature-owned UI, hooks, queries, mutations, and types.
+- `src/features`: feature-owned UI, hooks, queries, mutations, stores, and types.
 - `src/hooks`: generic reusable hooks only.
 - `src/lib`: low-level utilities, API client, query client, and `cn`.
 - `src/routes`: thin route-level page entries.
 - `src/services`: raw backend calls through Axios. Do not put React hooks here.
-- `src/stores`: Zustand stores for client-side interactive state only.
+- `src/stores`: app-wide Zustand stores for client-side interactive state only. Feature-specific stores should live inside the owning feature.
 - `src/types`: app-wide TypeScript types. Prefer feature-local types when possible.
 
 Add new feature folders only when a feature has enough code to justify ownership boundaries.
