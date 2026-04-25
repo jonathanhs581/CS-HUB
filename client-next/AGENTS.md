@@ -1,0 +1,90 @@
+# Client Migration Guidance
+
+This folder is the new migration client for Power AI. Keep the existing `../client` and `../server` folders unchanged unless the user explicitly asks otherwise.
+
+## Package Manager
+
+- Use Bun for package management and scripts.
+- Prefer `bun add`, `bun remove`, `bunx`, and `bun run`.
+- Do not start a dev server unless the user explicitly asks.
+
+## Routing
+
+- Use `react-router-dom` for client-side routing.
+- Keep route definitions easy to find from `src/app/router.tsx` once the app folder is introduced.
+- Prefer route modules under `src/routes` for page-level components and layouts.
+
+## Server State And API
+
+- Use TanStack Query for server state.
+- Use Axios through `src/lib/api-client.ts` for HTTP calls.
+- The backend API URL comes from `VITE_API_URL`.
+- Match the old client fallback: `http://localhost:3001/api`.
+- Keep API and query helpers centralized before using them in routes or feature components.
+
+## Styling
+
+- Use Tailwind CSS for styling.
+- Use shadcn/ui components for reusable UI primitives.
+- This project uses shadcn with Base UI, not Radix UI.
+- New shadcn components should be generated through the shadcn CLI and should continue using the Base UI setup.
+- Prefer imports from `@/components/ui/*` for shadcn components and `@/lib/utils` for class utilities.
+- `src/components/ui` is for shadcn-generated components only. Do not place custom app components there.
+- If custom reusable UI is needed, choose a deliberate location based on ownership: `components/layout`, a feature-local `components` folder, or a purpose-named folder such as `components/feedback` or `components/data-display`.
+
+## Project Structure
+
+Use this structure as the migration grows:
+
+```txt
+src/
+  app/
+  assets/
+  components/
+    ui/
+    layout/
+  config/
+  features/
+  hooks/
+  lib/
+  routes/
+  services/
+  stores/
+  types/
+```
+
+- `src/app`: root app composition, router setup, and app-wide providers.
+- `src/assets`: static assets imported by React code.
+- `src/components/ui`: generated shadcn/ui components only.
+- `src/components/layout`: shell components such as sidebar, topbar, page header, and protected layout.
+- `src/config`: environment-driven runtime configuration.
+- `src/features`: feature-owned UI, hooks, queries, mutations, and types.
+- `src/hooks`: generic reusable hooks only.
+- `src/lib`: low-level utilities, API client, query client, and `cn`.
+- `src/routes`: thin route-level page entries.
+- `src/services`: raw backend calls through Axios. Do not put React hooks here.
+- `src/stores`: Zustand stores for client-side interactive state only.
+- `src/types`: app-wide TypeScript types. Prefer feature-local types when possible.
+
+Add new feature folders only when a feature has enough code to justify ownership boundaries.
+
+## Dependency Direction
+
+Follow one-way imports to avoid cyclic dependencies:
+
+```txt
+app -> routes -> features -> services/lib/components
+```
+
+- `app` can import routes, providers, config, and lib.
+- `routes` can import features, layout components, and stores.
+- `features` can import `components/ui`, purpose-named component folders, services, lib, stores, and types.
+- Purpose-named component folders can import `components/ui`, lib, and types.
+- `services` can import `lib/api-client`, feature types, and app-wide types.
+- `stores` should import types and small lib helpers only.
+- `lib` should not import app, routes, features, services, or stores.
+- `components/ui` should import only `@/lib/utils` and external packages.
+
+Do not import backward across the dependency direction. For example, services must not import UI, lib must not import feature code, and purpose-named component folders must not import routes.
+
+Avoid barrel files such as `index.ts` early in the migration. Prefer direct imports until the ownership boundaries are stable.
