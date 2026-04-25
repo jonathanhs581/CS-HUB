@@ -12,7 +12,7 @@ const API = API_URL;
 
 export default function App() {
     const { logout, user, authFetch } = useAuth();
-    const { isAgent, canDo } = useRole();
+    const { isAgent } = useRole();
     const [sessions, setSessions] = useState([]);
     const [selectedSession, setSelectedSession] = useState(null);
     const [contacts, setContacts] = useState([]);
@@ -43,7 +43,10 @@ export default function App() {
     });
 
     // Map userId → user for quick lookup
-    const usersMap = useMemo(() => Object.fromEntries(users.map(u => [u.id, u])), [users]);
+    const usersMap = useMemo(() => {
+        const allUsers = [...agentList, ...users];
+        return Object.fromEntries(allUsers.map(u => [u.id, u]));
+    }, [agentList, users]);
 
     // ──────────── REFS for race-condition-free socket handlers ────────────
     const pendingSessionIdRef = useRef(null);
@@ -483,18 +486,18 @@ export default function App() {
         if (!user) return;
         authFetch(`${API}/sessions`)
             .then(r => r?.json())
-            .then(data => { if (data) setSessions(data.filter(s => s.status !== 'scanning')); })
+            .then(data => { if (Array.isArray(data)) setSessions(data.filter(s => s.status !== 'scanning')); })
             .catch(console.error);
     }, [user, authFetch]);
 
-    // Fetch users list (super_admin + supervisor, for usersMap — read-only display)
+    // Fetch full users list only where the API allows it. Agents still come from /users/agents below.
     useEffect(() => {
-        if (!user || !canDo('view_all_chats')) return;
+        if (!user || user.role !== 'super_admin') return;
         authFetch(`${API}/users`)
-            .then(r => r?.json())
-            .then(data => { if (data) setUsers(data.filter(u => u.role === 'agent')); })
+            .then(r => (r?.ok ? r.json() : []))
+            .then(data => { if (Array.isArray(data)) setUsers(data.filter(u => u.role === 'agent')); })
             .catch(console.error);
-    }, [user, canDo, authFetch]);
+    }, [user, authFetch]);
 
     // Fetch agents list for transfer dropdown (all roles)
     useEffect(() => {
