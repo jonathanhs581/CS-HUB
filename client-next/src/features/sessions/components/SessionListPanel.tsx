@@ -1,20 +1,43 @@
 import {
   LoaderCircleIcon,
+  PencilIcon,
   PlusIcon,
   QrCodeIcon,
   RefreshCwIcon,
+  Trash2Icon,
   WifiIcon,
 } from 'lucide-react'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useAppAuth } from '@/features/auth/hooks/useAppAuth'
 
+import {
+  useDeleteSessionMutation,
+  useReconnectSessionMutation,
+  useRenameSessionMutation,
+  useRequestNewSessionQrMutation,
+} from '../mutations'
 import { useSessionsQuery } from '../queries'
 import { useDashboardStore } from '../stores/dashboard.store'
 import type { Session } from '../types'
+import { SessionQrDialog } from './SessionQrDialog'
+
+type RenameDialogState = {
+  name: string
+  sessionId: string
+} | null
 
 function getStatusVariant(status: Session['status']) {
   return status === 'connected' ? 'default' : 'outline'
@@ -30,6 +53,14 @@ function getStatusLabel(status: Session['status']) {
 }
 
 export function SessionListPanel() {
+  const [renameDialog, setRenameDialog] = useState<RenameDialogState>(null)
+  const { user } = useAppAuth()
+  const canManageSessions = user?.role === 'super_admin'
+  const deleteSessionMutation = useDeleteSessionMutation()
+  const reconnectSessionMutation = useReconnectSessionMutation()
+  const renameSessionMutation = useRenameSessionMutation()
+  const requestNewSessionQrMutation = useRequestNewSessionQrMutation()
+  const openQrDialog = useDashboardStore((state) => state.openQrDialog)
   const selectedSessionId = useDashboardStore((state) => state.selectedSessionId)
   const setSelectedSessionId = useDashboardStore(
     (state) => state.setSelectedSessionId,
@@ -52,14 +83,13 @@ export function SessionListPanel() {
             {sessions.length} configured session{sessions.length === 1 ? '' : 's'}
           </p>
         </div>
-        <div className="flex items-center gap-2">
-          <Button disabled size="icon-sm" variant="outline">
-            <QrCodeIcon className="size-4" />
-          </Button>
-          <Button disabled size="icon-sm">
-            <PlusIcon className="size-4" />
-          </Button>
-        </div>
+        {canManageSessions ? (
+          <div className="flex items-center gap-2">
+            <Button onClick={() => openQrDialog(null)} size="icon-sm">
+              <PlusIcon className="size-4" />
+            </Button>
+          </div>
+        ) : null}
       </div>
 
       <Separator />
@@ -98,27 +128,132 @@ export function SessionListPanel() {
           const isSelected = session.id === selectedSessionId
 
           return (
-            <button
+            <div
               key={session.id}
-              className="flex min-h-16 items-center justify-between gap-3 border-b border-border/80 px-4 py-4 text-left transition-colors hover:bg-muted/40 data-[active=true]:bg-muted/60 sm:px-5"
+              className="flex min-h-16 items-center justify-between gap-3 border-b border-border/80 px-4 py-4 transition-colors hover:bg-muted/40 data-[active=true]:bg-muted/60 sm:px-5"
               data-active={isSelected}
-              onClick={() => setSelectedSessionId(session.id)}
-              type="button"
             >
-              <div className="min-w-0">
+              <button
+                className="min-w-0 flex-1 text-left"
+                onClick={() => setSelectedSessionId(session.id)}
+                type="button"
+              >
                 <p className="truncate text-sm font-medium">{session.name}</p>
                 <p className="mt-1 truncate text-xs text-muted-foreground">
                   {session.id}
                 </p>
-              </div>
+              </button>
 
-              <Badge variant={getStatusVariant(session.status)}>
-                {getStatusLabel(session.status)}
-              </Badge>
-            </button>
+              <div className="flex shrink-0 items-center gap-2">
+                <Badge variant={getStatusVariant(session.status)}>
+                  {getStatusLabel(session.status)}
+                </Badge>
+                {canManageSessions ? (
+                  <div className="flex items-center gap-1">
+                    <Button
+                      disabled={reconnectSessionMutation.isPending}
+                      onClick={() =>
+                        reconnectSessionMutation.mutate({ sessionId: session.id })
+                      }
+                      size="icon-xs"
+                      type="button"
+                      variant="ghost"
+                    >
+                      <RefreshCwIcon className="size-3" />
+                    </Button>
+                    <Button
+                      disabled={requestNewSessionQrMutation.isPending}
+                      onClick={() => {
+                        openQrDialog(session.id)
+                        requestNewSessionQrMutation.mutate({
+                          sessionId: session.id,
+                        })
+                      }}
+                      size="icon-xs"
+                      type="button"
+                      variant="ghost"
+                    >
+                      <QrCodeIcon className="size-3" />
+                    </Button>
+                    <Button
+                      onClick={() =>
+                        setRenameDialog({
+                          name: session.name,
+                          sessionId: session.id,
+                        })
+                      }
+                      size="icon-xs"
+                      type="button"
+                      variant="ghost"
+                    >
+                      <PencilIcon className="size-3" />
+                    </Button>
+                    <Button
+                      disabled={deleteSessionMutation.isPending}
+                      onClick={() =>
+                        deleteSessionMutation.mutate({ sessionId: session.id })
+                      }
+                      size="icon-xs"
+                      type="button"
+                      variant="ghost"
+                    >
+                      <Trash2Icon className="size-3" />
+                    </Button>
+                  </div>
+                ) : null}
+              </div>
+            </div>
           )
         })
       )}
+      <SessionQrDialog />
+      <Dialog
+        onOpenChange={(open) => !open && setRenameDialog(null)}
+        open={Boolean(renameDialog)}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Rename session</DialogTitle>
+          </DialogHeader>
+          <Input
+            onChange={(event) =>
+              setRenameDialog((current) =>
+                current ? { ...current, name: event.target.value } : current,
+              )
+            }
+            value={renameDialog?.name ?? ''}
+          />
+          <DialogFooter>
+            <Button
+              onClick={() => setRenameDialog(null)}
+              type="button"
+              variant="outline"
+            >
+              Cancel
+            </Button>
+            <Button
+              disabled={
+                !renameDialog?.name.trim() || renameSessionMutation.isPending
+              }
+              onClick={() => {
+                if (!renameDialog) return
+                renameSessionMutation.mutate(
+                  {
+                    name: renameDialog.name.trim(),
+                    sessionId: renameDialog.sessionId,
+                  },
+                  {
+                    onSuccess: () => setRenameDialog(null),
+                  },
+                )
+              }}
+              type="button"
+            >
+              Save
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

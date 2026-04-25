@@ -39,6 +39,53 @@ export async function listSessions(): Promise<Session[]> {
   return Array.isArray(response.data) ? response.data : []
 }
 
+export async function createSession({ name }: { name: string }): Promise<Session> {
+  const response = await apiClient.post<Session>('/sessions', { name })
+
+  return response.data
+}
+
+export async function deleteSession({ sessionId }: { sessionId: string }) {
+  const response = await apiClient.delete<{ success: true }>(
+    `/sessions/${sessionId}`,
+  )
+
+  return response.data
+}
+
+export async function reconnectSession({ sessionId }: { sessionId: string }) {
+  const response = await apiClient.post<unknown>(`/sessions/${sessionId}/reconnect`)
+
+  return response.data
+}
+
+export async function requestNewSessionQr({
+  sessionId,
+}: {
+  sessionId: string
+}): Promise<Partial<Session>> {
+  const response = await apiClient.post<Partial<Session>>(
+    `/sessions/${sessionId}/new-qr`,
+  )
+
+  return response.data
+}
+
+export async function renameSession({
+  name,
+  sessionId,
+}: {
+  name: string
+  sessionId: string
+}) {
+  const response = await apiClient.patch<{ name: string; success: true }>(
+    `/sessions/${sessionId}/rename`,
+    { name },
+  )
+
+  return response.data
+}
+
 export async function listAssignedContacts({
   sessionId,
   status = 'open',

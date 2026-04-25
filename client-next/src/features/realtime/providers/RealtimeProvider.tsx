@@ -11,6 +11,7 @@ import {
   type MessagesQueryKeyParams,
 } from '@/features/messages/queries'
 import type { Message } from '@/features/messages/types'
+import { useDashboardStore } from '@/features/sessions/stores/dashboard.store'
 
 import type {
   ConnectionStatusEvent,
@@ -20,6 +21,7 @@ import type {
   MessageErrorEvent,
   MessageSentEvent,
   NewMessageEvent,
+  QrEvent,
   TicketClosedEvent,
   UnreadUpdateEvent,
 } from '../types'
@@ -112,6 +114,15 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
       toast.error(event.error ?? 'Failed to send message')
     })
 
+    socket.on('qr', (event: QrEvent) => {
+      const dashboardState = useDashboardStore.getState()
+
+      if (!dashboardState.qrSessionId || dashboardState.qrSessionId === event.sessionId) {
+        dashboardState.openQrDialog(event.sessionId)
+        dashboardState.setQrCode(event.qr)
+      }
+    })
+
     socket.on('connection-status', (event: ConnectionStatusEvent) => {
       queryClientRef.current.setQueryData(
         ['sessions'],
@@ -126,6 +137,14 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
               : session,
           ),
       )
+
+      const dashboardState = useDashboardStore.getState()
+      if (
+        event.status === 'connected' &&
+        dashboardState.qrSessionId === event.sessionId
+      ) {
+        dashboardState.setQrStatus('connected')
+      }
     })
 
     socket.on('history-sync', (event: HistorySyncEvent) => {

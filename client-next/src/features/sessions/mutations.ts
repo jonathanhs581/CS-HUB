@@ -3,9 +3,18 @@ import { toast } from 'sonner'
 
 import { messagesQueryKey } from '@/features/messages/queries'
 
-import { closeTicket, setContactTag } from './services'
-import { assignedContactsQueryKey } from './queries'
-import type { ContactTag } from './types'
+import {
+  closeTicket,
+  createSession,
+  deleteSession,
+  reconnectSession,
+  renameSession,
+  requestNewSessionQr,
+  setContactTag,
+} from './services'
+import { assignedContactsQueryKey, sessionsQueryKey } from './queries'
+import { useDashboardStore } from './stores/dashboard.store'
+import type { ContactTag, Session } from './types'
 
 type SetContactTagVariables = {
   jid: string
@@ -16,6 +25,109 @@ type SetContactTagVariables = {
 type CloseTicketVariables = {
   jid: string
   sessionId: string
+}
+
+type CreateSessionVariables = {
+  name: string
+}
+
+type SessionIdVariables = {
+  sessionId: string
+}
+
+type RenameSessionVariables = SessionIdVariables & {
+  name: string
+}
+
+export function useCreateSessionMutation() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: createSession,
+    onSuccess: (session, variables: CreateSessionVariables) => {
+      if (!session.id) return
+
+      queryClient.setQueryData<Session[]>(sessionsQueryKey, (sessions) => [
+        ...(sessions ?? []),
+        session,
+      ])
+      toast.success(`${variables.name} created`)
+    },
+    onError: () => {
+      toast.error('Failed to create session')
+    },
+  })
+}
+
+export function useDeleteSessionMutation() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: deleteSession,
+    onSuccess: (result, variables: SessionIdVariables) => {
+      if (!result.success) return
+
+      queryClient.setQueryData<Session[]>(sessionsQueryKey, (sessions) =>
+        sessions?.filter((session) => session.id !== variables.sessionId) ?? [],
+      )
+      const dashboardState = useDashboardStore.getState()
+      if (dashboardState.selectedSessionId === variables.sessionId) {
+        dashboardState.setSelectedSessionId(null)
+      }
+      void queryClient.invalidateQueries({ queryKey: ['sessions'] })
+      toast.success('Session deleted')
+    },
+    onError: () => {
+      toast.error('Failed to delete session')
+    },
+  })
+}
+
+export function useReconnectSessionMutation() {
+  return useMutation({
+    mutationFn: reconnectSession,
+    onSuccess: () => {
+      toast.success('Reconnect requested')
+    },
+    onError: () => {
+      toast.error('Failed to reconnect session')
+    },
+  })
+}
+
+export function useRequestNewSessionQrMutation() {
+  return useMutation({
+    mutationFn: requestNewSessionQr,
+    onSuccess: () => {
+      toast.success('QR requested')
+    },
+    onError: () => {
+      toast.error('Failed to request QR')
+    },
+  })
+}
+
+export function useRenameSessionMutation() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: renameSession,
+    onSuccess: (result, variables: RenameSessionVariables) => {
+      if (!result.success) return
+
+      queryClient.setQueryData<Session[]>(sessionsQueryKey, (sessions) =>
+        sessions?.map((session) =>
+          session.id === variables.sessionId
+            ? { ...session, name: result.name }
+            : session,
+        ) ?? [],
+      )
+      toast.success('Session renamed')
+    },
+    onError: () => {
+      toast.error('Failed to rename session')
+    },
+  })
 }
 
 export function useSetContactTagMutation() {

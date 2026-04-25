@@ -1,0 +1,119 @@
+import { useState } from 'react'
+import { CheckCircle2Icon, LoaderCircleIcon, SmartphoneIcon } from 'lucide-react'
+
+import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+
+import { useCreateSessionMutation } from '../mutations'
+import { useDashboardStore } from '../stores/dashboard.store'
+
+export function SessionQrDialog() {
+  const [name, setName] = useState('')
+  const createSessionMutation = useCreateSessionMutation()
+  const closeQrDialog = useDashboardStore((state) => state.closeQrDialog)
+  const openQrDialog = useDashboardStore((state) => state.openQrDialog)
+  const qrCode = useDashboardStore((state) => state.qrCode)
+  const qrDialogOpen = useDashboardStore((state) => state.qrDialogOpen)
+  const qrSessionId = useDashboardStore((state) => state.qrSessionId)
+  const qrStatus = useDashboardStore((state) => state.qrStatus)
+  const isExistingSessionFlow = Boolean(qrSessionId)
+  const canCreate = name.trim().length > 0 && !createSessionMutation.isPending
+
+  function createSession() {
+    const trimmedName = name.trim()
+    if (!trimmedName) return
+
+    createSessionMutation.mutate(
+      { name: trimmedName },
+      {
+        onSuccess: (session) => {
+          openQrDialog(session.id)
+          setName('')
+        },
+      },
+    )
+  }
+
+  return (
+    <Dialog onOpenChange={(value) => !value && closeQrDialog()} open={qrDialogOpen}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>
+            {qrStatus === 'connected'
+              ? 'Session connected'
+              : isExistingSessionFlow
+                ? 'Scan QR code'
+                : 'Add WhatsApp session'}
+          </DialogTitle>
+          <DialogDescription>
+            {qrStatus === 'connected'
+              ? 'The WhatsApp session is active.'
+              : 'Link a WhatsApp device to this session.'}
+          </DialogDescription>
+        </DialogHeader>
+
+        {qrStatus === 'connected' ? (
+          <div className="grid place-items-center gap-3 py-8 text-center">
+            <div className="flex size-14 items-center justify-center rounded-lg border border-primary/30 bg-primary/10 text-primary">
+              <CheckCircle2Icon className="size-6" />
+            </div>
+            <p className="text-sm text-muted-foreground">Connection confirmed.</p>
+          </div>
+        ) : qrCode ? (
+          <div className="grid place-items-center gap-4 py-4 text-center">
+            <div className="rounded-lg border border-border bg-white p-3">
+              <img alt="WhatsApp QR code" className="size-56" src={qrCode} />
+            </div>
+            <p className="text-sm text-muted-foreground">
+              Waiting for WhatsApp to confirm the device link.
+            </p>
+          </div>
+        ) : isExistingSessionFlow ? (
+          <div className="grid place-items-center gap-3 py-8 text-center">
+            <LoaderCircleIcon className="size-8 animate-spin text-muted-foreground" />
+            <p className="text-sm text-muted-foreground">Generating QR code.</p>
+          </div>
+        ) : (
+          <form
+            className="grid gap-3"
+            onSubmit={(event) => {
+              event.preventDefault()
+              createSession()
+            }}
+          >
+            <Input
+              autoFocus
+              onChange={(event) => setName(event.target.value)}
+              placeholder="Session name"
+              value={name}
+            />
+          </form>
+        )}
+
+        <DialogFooter>
+          <Button onClick={closeQrDialog} type="button" variant="outline">
+            Close
+          </Button>
+          {!isExistingSessionFlow && qrStatus !== 'connected' ? (
+            <Button disabled={!canCreate} onClick={createSession} type="button">
+              {createSessionMutation.isPending ? (
+                <LoaderCircleIcon className="size-4 animate-spin" />
+              ) : (
+                <SmartphoneIcon className="size-4" />
+              )}
+              Create
+            </Button>
+          ) : null}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
