@@ -30,6 +30,9 @@ This folder is the new migration client for Power AI. Keep the existing `../clie
 - New shadcn components should be generated through the shadcn CLI and should continue using the Base UI setup.
 - Prefer imports from `@/components/ui/*` for shadcn components and `@/lib/utils` for class utilities.
 - `src/components/ui` is for shadcn-generated components only. Do not place custom app components there.
+- Do not manually edit files inside `src/components/ui`. Treat that folder as vendor-generated code.
+- If a shadcn primitive needs different behavior or presentation, create a wrapper or composed component outside `src/components/ui`.
+- If a generated primitive truly needs to change at the source level, prefer regenerating it through the shadcn CLI or replacing it deliberately instead of patching the generated file in place.
 - If custom reusable UI is needed, choose a deliberate location based on ownership: `components/layout`, a feature-local `components` folder, or a purpose-named folder such as `components/feedback` or `components/data-display`.
 
 ## Project Structure
@@ -83,7 +86,7 @@ app -> routes -> features -> services/lib/components
 - `services` can import `lib/api-client`, feature types, and app-wide types.
 - `stores` should import types and small lib helpers only.
 - `lib` should not import app, routes, features, services, or stores.
-- `components/ui` should import only `@/lib/utils` and external packages.
+- `components/ui` should import only `@/lib/utils` and external packages, and it should not be manually patched during feature work.
 
 Do not import backward across the dependency direction. For example, services must not import UI, lib must not import feature code, and purpose-named component folders must not import routes.
 
