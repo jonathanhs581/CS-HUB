@@ -8,6 +8,7 @@ const path = require('path');
 require('dotenv').config();
 const helmet = require('helmet');
 const compression = require('compression');
+const rateLimit = require('express-rate-limit');
 
 const { initDB, prisma } = require('./db');
 const { sendMessage, restoreAllSessions } = require('./sessionManager');
@@ -42,6 +43,24 @@ app.use(compression());
 app.use(cors({ origin: allowedOrigins }));
 app.post('/api/webhooks/clerk', express.raw({ type: 'application/json' }), clerkWebhookHandler);
 app.use(express.json());
+
+// ──────────── RATE LIMITING (C-2 Security Fix) ────────────
+const globalLimiter = rateLimit({
+    windowMs: 60 * 1000,   // 1 minute window
+    max: 100,              // 100 requests per minute per IP
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Too many requests, please try again later' },
+});
+app.use('/api/', globalLimiter);
+
+// Strict limiter for user management (prevents Clerk API quota burn)
+const userMgmtLimiter = rateLimit({ windowMs: 60_000, max: 10, message: { error: 'Rate limit exceeded on user management' } });
+app.use('/api/users', userMgmtLimiter);
+
+// Media upload limiter
+const uploadLimiter = rateLimit({ windowMs: 60_000, max: 20, message: { error: 'Too many uploads, slow down' } });
+app.use('/api/sessions/:id/send-media', uploadLimiter);
 
 // ──────────── REQUEST LOGGING MIDDLEWARE ────────────
 app.use((req, res, next) => {
@@ -144,10 +163,31 @@ io.on('connection', (socket) => {
         setImmediate(() => assignPendingContactsToAgent(userId, io));
     }
 
-    // ── 4. Send-message handler ──
+    // ── 4. Send-message handler (H-2: Auth check + Socket throttle) ──
+    const msgTimestamps = [];
     socket.on('send-message', async ({ sessionId, jid, text }) => {
         console.log(`[socket] send-message from ${socket.id}: sessionId=${sessionId}, jid=${jid}, textLength=${text?.length}`);
+
+        // Socket-level rate throttle: max 30 messages per minute per connection
+        const now = Date.now();
+        msgTimestamps.push(now);
+        while (msgTimestamps.length > 0 && msgTimestamps[0] < now - 60000) msgTimestamps.shift();
+        if (msgTimestamps.length > 30) {
+            return socket.emit('message-error', { error: 'Rate limit exceeded. Max 30 messages/minute.' });
+        }
+
         try {
+            // H-2: Authorization — agents can only message contacts assigned to them
+            if (socket.user.role === ROLES.AGENT) {
+                const contact = await prisma.contact.findUnique({
+                    where: { sessionId_jid: { sessionId, jid } },
+                    select: { assignedTo: true }
+                });
+                if (!contact || contact.assignedTo !== socket.user.userId) {
+                    return socket.emit('message-error', { error: 'You are not assigned to this contact' });
+                }
+            }
+
             const result = await sendMessage(sessionId, jid, text);
             console.log(`[send-message] ✅ Sent! messageId=${result.messageId}`);
             logAudit({ userId: socket.user.userId, userName: socket.user.name, userRole: socket.user.role, action: 'message_sent', targetType: 'contact', targetId: jid, detail: (text || '').substring(0, 50), ipAddress: socket.handshake.address }).catch(() => {});
@@ -161,7 +201,7 @@ io.on('connection', (socket) => {
             });
         } catch (err) {
             console.error(`[send-message] ❌ Error:`, err.message);
-            socket.emit('message-error', { error: err.message });
+            socket.emit('message-error', { error: 'Failed to send message' });
         }
     });
 

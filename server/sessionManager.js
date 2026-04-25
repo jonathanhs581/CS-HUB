@@ -69,6 +69,21 @@ function extractMessageText(msg) {
 }
 
 /**
+ * Sanitize user-supplied text to prevent stored XSS and database bloat.
+ * Escapes HTML entities and enforces a maximum length.
+ */
+function sanitizeText(text, maxLength = 10000) {
+    if (!text || typeof text !== 'string') return text;
+    return text
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#x27;')
+        .substring(0, maxLength);
+}
+
+/**
  * Create or restore a Baileys session
  */
 async function createSession(sessionId, sessionName, io) {
@@ -205,6 +220,10 @@ async function createSession(sessionId, sessionName, io) {
             sender = msg.pushName || remoteJid.split('@')[0];
         }
 
+        // H-3: Sanitize text from WhatsApp to prevent stored XSS
+        messageText = sanitizeText(messageText);
+        sender = sanitizeText(sender, 200);
+
         const messageId = msg.key.id || `msg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
 
         if (mediaMessage) {
@@ -322,6 +341,7 @@ async function createSession(sessionId, sessionName, io) {
                         ticketOpenedAt: nowTs,
                         assignedTo: null,
                         assignedAt: null,
+                        firstRespondedAt: null,  // H-4: Reset FRT for new ticket lifecycle
                         lastMessage: messageText,
                         lastTimestamp: Math.max(timestamp, currentContact.lastTimestamp || 0),
                         unreadCount: 1
