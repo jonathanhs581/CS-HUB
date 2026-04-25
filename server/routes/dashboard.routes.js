@@ -135,14 +135,14 @@ router.get('/summary', asyncHandler(async (req, res) => {
             select: { id: true, name: true, status: true }
         }),
         
-        // Today's incoming messages (for hourly traffic chart)
-        prisma.message.findMany({
-            where: {
-                isFromMe: 0,
-                timestamp: { gte: startTs, lt: endTs }
-            },
-            select: { timestamp: true }
-        }),
+        // Today's incoming messages (for hourly traffic chart) — M-1: Use raw SQL aggregation
+        // instead of fetching all individual rows into memory
+        prisma.$queryRaw`
+            SELECT EXTRACT(HOUR FROM to_timestamp(timestamp))::int AS hour, COUNT(*)::int AS count
+            FROM messages
+            WHERE is_from_me = 0 AND timestamp >= ${startTs} AND timestamp < ${endTs}
+            GROUP BY hour ORDER BY hour
+        `,
         
         // Open tickets count
         prisma.contact.count({
@@ -197,12 +197,11 @@ router.get('/summary', asyncHandler(async (req, res) => {
         trendPercent = ((todayAvgFRT - yesterdayAvgFRT) / yesterdayAvgFRT) * 100;
     }
     
-    // ── Process: Hourly Traffic ──
+    // ── Process: Hourly Traffic (M-1: data already aggregated by SQL) ──
     const hourlyBuckets = Array.from({ length: 24 }, (_, i) => ({ hour: i, count: 0 }));
-    for (const msg of todayMessages) {
-        const d = new Date(msg.timestamp * 1000);
-        const hour = d.getHours();
-        hourlyBuckets[hour].count++;
+    for (const row of todayMessages) {
+        const h = Number(row.hour);
+        if (h >= 0 && h < 24) hourlyBuckets[h].count = row.count;
     }
     
     // ── Process: Active Agents ──

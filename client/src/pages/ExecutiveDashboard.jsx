@@ -10,6 +10,11 @@ import {
 
 const API = API_URL;
 
+// ── Singleton Supabase Client (M-2 Fix) ──
+const supabase = (SUPABASE_URL && SUPABASE_ANON_KEY) 
+  ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY) 
+  : null;
+
 // ── Skeleton Pulse Component ──
 function Skeleton({ w = '100%', h = 20, r = 6, style = {} }) {
   return (
@@ -115,9 +120,7 @@ export default function ExecutiveDashboard() {
 
   // ── Supabase Realtime Subscriptions ──
   useEffect(() => {
-    if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return;
-    
-    const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+    if (!supabase) return;
     
     const channel = supabase.channel('dashboard-metrics')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'contacts' }, debouncedFetchData)
@@ -131,7 +134,6 @@ export default function ExecutiveDashboard() {
       supabase.removeChannel(channel);
     };
   }, [debouncedFetchData]);
-
   // ── Sort leaderboard ──
   const sortedLeaderboard = useMemo(() => {
     if (!data?.agentLeaderboard) return [];

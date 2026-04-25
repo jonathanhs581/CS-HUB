@@ -19,7 +19,8 @@ router.get('/', authMiddleware, async (req, res) => {
         const sessions = await prisma.session.findMany({ orderBy: { createdAt: 'asc' } });
         res.json(sessions);
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        console.error('[Route] Error:', err.message);
+        res.status(500).json({ error: 'Internal server error' });
     }
 });
 
@@ -62,7 +63,8 @@ router.get('/assigned', authMiddleware, async (req, res) => {
             meta: { total, page, limit, totalPages: Math.ceil(total / limit) || 1 }
         });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        console.error('[Route] Error:', err.message);
+        res.status(500).json({ error: 'Internal server error' });
     }
 });
 
@@ -98,7 +100,8 @@ router.delete('/:id', authMiddleware, requireRole('super_admin'), async (req, re
         logAudit({ userId: req.user.userId, userName: req.user.name, userRole: req.user.role, action: 'session_deleted', targetType: 'session', targetLabel: target ? target.name : req.params.id, ipAddress: req.ip || req.headers['x-forwarded-for'] });
         res.json({ success: true });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        console.error('[Route] Error:', err.message);
+        res.status(500).json({ error: 'Internal server error' });
     }
 });
 
@@ -211,7 +214,8 @@ router.patch('/:id/rename', authMiddleware, requireRole('super_admin'), async (r
         });
         res.json({ success: true, name: name.trim() });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        console.error('[Route] Error:', err.message);
+        res.status(500).json({ error: 'Internal server error' });
     }
 });
 
@@ -231,7 +235,8 @@ router.get('/:id/contacts', authMiddleware, requireRole('super_admin', 'supervis
 
         res.json({ data: contacts, meta: { total, page, limit, totalPages: Math.ceil(total / limit) || 1 } });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        console.error('[Route] Error:', err.message);
+        res.status(500).json({ error: 'Internal server error' });
     }
 });
 
@@ -244,7 +249,8 @@ router.get('/:id/contacts/:jid', authMiddleware, async (req, res) => {
         if (req.user.role === 'agent' && contact.assignedTo !== req.user.userId) return res.status(403).json({ error: 'Not assigned to you' });
         res.json(contact);
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        console.error('[Route] Error:', err.message);
+        res.status(500).json({ error: 'Internal server error' });
     }
 });
 
@@ -282,7 +288,8 @@ router.patch('/:sessionId/contacts/:jid/assign', authMiddleware, requireRole('su
 
         res.json(mapContact(updated));
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        console.error('[Route] Error:', err.message);
+        res.status(500).json({ error: 'Internal server error' });
     }
 });
 
@@ -380,7 +387,8 @@ router.get('/:id/messages/:jid', authMiddleware, async (req, res) => {
 
         res.json(messages.map(m => mapMessage(m)));
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        console.error('[Route] Error:', err.message);
+        res.status(500).json({ error: 'Internal server error' });
     }
 });
 
@@ -407,7 +415,8 @@ router.post('/:id/contacts/:jid/read', authMiddleware, async (req, res) => {
 
         res.json({ success: true });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        console.error('[Route] Error:', err.message);
+        res.status(500).json({ error: 'Internal server error' });
     }
 });
 
@@ -424,7 +433,8 @@ router.get('/:sessionId/contacts/:jid/notes', authMiddleware, async (req, res) =
         });
         res.json(notes);
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        console.error('[Route] Error:', err.message);
+        res.status(500).json({ error: 'Internal server error' });
     }
 });
 
@@ -453,7 +463,8 @@ router.post('/:sessionId/contacts/:jid/notes', authMiddleware, async (req, res) 
 
         res.json(createdNote);
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        console.error('[Route] Error:', err.message);
+        res.status(500).json({ error: 'Internal server error' });
     }
 });
 
@@ -468,7 +479,8 @@ router.delete('/:sessionId/contacts/:jid/notes/:noteId', authMiddleware, async (
         logAudit({ userId: req.user.userId, userName: req.user.name, userRole: req.user.role, action: 'note_deleted', targetType: 'contact', targetId: req.params.jid, detail: note.note.substring(0, 50), ipAddress: req.ip || req.headers['x-forwarded-for'] });
         res.json({ success: true });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        console.error('[Route] Error:', err.message);
+        res.status(500).json({ error: 'Internal server error' });
     }
 });
 
@@ -493,7 +505,8 @@ router.patch('/:sessionId/contacts/:jid/tag', authMiddleware, requireRole('super
 
         res.json({ success: true });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        console.error('[Route] Error:', err.message);
+        res.status(500).json({ error: 'Internal server error' });
     }
 });
 
@@ -558,7 +571,8 @@ router.post('/:sessionId/contacts/:jid/close', authMiddleware, async (req, res) 
 
         res.json({ success: true, message: 'Ticket closed and sealed', ticketNumber: contact.ticketNumber });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        console.error('[Route] Error:', err.message);
+        res.status(500).json({ error: 'Internal server error' });
     }
 });
 
@@ -572,16 +586,24 @@ router.get('/tickets/search', authMiddleware, async (req, res) => {
 
         const query = q.trim().toUpperCase();
 
+        // M-4: Role-based scoping. Agents only see their own assigned/closed tickets.
+        let activeFilter = {};
+        let archiveFilter = {};
+        if (req.user.role === 'agent') {
+            activeFilter = { assignedTo: req.user.userId };
+            archiveFilter = { closedBy: req.user.userId };
+        }
+
         // Search active tickets
         const activeTickets = await prisma.contact.findMany({
-            where: { ticketNumber: { contains: query, mode: 'insensitive' } },
+            where: { ticketNumber: { contains: query, mode: 'insensitive' }, ...activeFilter },
             include: { session: { select: { name: true } } },
             take: 20
         });
 
         // Search archived tickets
         const archivedTickets = await prisma.ticketHistory.findMany({
-            where: { ticketNumber: { contains: query, mode: 'insensitive' } },
+            where: { ticketNumber: { contains: query, mode: 'insensitive' }, ...archiveFilter },
             orderBy: { closedAt: 'desc' },
             take: 20
         });
@@ -591,7 +613,8 @@ router.get('/tickets/search', authMiddleware, async (req, res) => {
             archived: archivedTickets.map(t => mapTicketHistory(t)),
         });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        console.error('[Route] Error:', err.message);
+        res.status(500).json({ error: 'Internal server error' });
     }
 });
 

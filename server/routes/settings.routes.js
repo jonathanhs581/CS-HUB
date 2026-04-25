@@ -14,7 +14,10 @@ router.get('/', authMiddleware, requireRole('super_admin'), async (req, res) => 
                 : isNaN(numVal) ? row.value : numVal;
         }
         res.json(result);
-    } catch (err) { res.status(500).json({ error: err.message }); }
+    } catch (err) {
+        console.error('[Route] Error:', err.message);
+        res.status(500).json({ error: 'Internal server error' });
+    }
 });
 
 // Public SLA settings — accessible to ALL authenticated users (agents need this for the timer)
@@ -26,7 +29,10 @@ router.get('/sla', authMiddleware, async (req, res) => {
             sla_yellow_mins: parseInt(yellow?.value || '15'),
             sla_red_mins: parseInt(red?.value || '60'),
         });
-    } catch (err) { res.status(500).json({ error: err.message }); }
+    } catch (err) {
+        console.error('[Route] Error:', err.message);
+        res.status(500).json({ error: 'Internal server error' });
+    }
 });
 
 router.patch('/', authMiddleware, requireRole('super_admin'), async (req, res) => {
@@ -85,7 +91,10 @@ router.patch('/', authMiddleware, requireRole('super_admin'), async (req, res) =
                 : isNaN(numVal) ? row.value : numVal;
         }
         res.json(result);
-    } catch (err) { res.status(500).json({ error: err.message }); }
+    } catch (err) {
+        console.error('[Route] Error:', err.message);
+        res.status(500).json({ error: 'Internal server error' });
+    }
 });
 
 router.get('/agents/workload', authMiddleware, requireRole('super_admin', 'supervisor'), async (req, res) => {
@@ -114,7 +123,10 @@ router.get('/agents/workload', authMiddleware, requireRole('super_admin', 'super
             })),
             unassigned_count
         });
-    } catch (err) { res.status(500).json({ error: err.message }); }
+    } catch (err) {
+        console.error('[Route] Error:', err.message);
+        res.status(500).json({ error: 'Internal server error' });
+    }
 });
 
 module.exports = router;
