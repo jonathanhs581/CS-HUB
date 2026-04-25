@@ -31,6 +31,7 @@ This folder is the new migration client for Power AI. Keep the existing `../clie
 - New shadcn components should be generated through the shadcn CLI and should continue using the Base UI setup.
 - Prefer imports from `@/components/ui/*` for shadcn components and `@/lib/utils` for class utilities.
 - Use existing shadcn components when they fit the interaction: buttons, inputs, dialogs, sheets, tabs, tables, dropdowns, badges, alerts, skeletons, and similar primitives should usually come from `src/components/ui`.
+- Avoid heavy gradient styling. Prefer restrained surfaces using shadcn tokens, borders, contrast, spacing, and state colors. Gradients should be rare and purposeful, not a default decoration.
 - `src/components/ui` is for shadcn-generated components only. Do not place custom app components there.
 - Do not manually edit files inside `src/components/ui`. Treat that folder as vendor-generated code.
 - If a shadcn primitive needs different behavior or presentation, create a wrapper or composed component outside `src/components/ui`.
