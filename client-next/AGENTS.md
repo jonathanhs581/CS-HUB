@@ -21,6 +21,7 @@ This folder is the new migration client for Power AI. Keep the existing `../clie
 - The backend API URL comes from `VITE_API_URL`.
 - Match the old client fallback: `http://localhost:3001/api`.
 - Keep API and query helpers centralized before using them in routes or feature components.
+- Prefer shared TanStack Query defaults from `src/lib/query-client.ts`. Do not add per-query cache options such as `staleTime` unless the feature has a specific reason.
 
 ## Styling
 

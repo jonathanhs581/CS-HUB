@@ -17,7 +17,6 @@ export function useSessionsQuery() {
   return useQuery({
     queryFn: listSessions,
     queryKey: sessionsQueryKey,
-    staleTime: 30_000,
   })
 }
 
@@ -32,6 +31,5 @@ export function useAssignedContactsQuery({
     enabled: Boolean(sessionId),
     queryFn: () => listAssignedContacts({ sessionId, status }),
     queryKey: assignedContactsQueryKey({ sessionId, status }),
-    staleTime: 15_000,
   })
 }
