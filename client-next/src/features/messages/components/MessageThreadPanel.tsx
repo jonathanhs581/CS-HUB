@@ -5,14 +5,17 @@ import {
   MessageSquareMoreIcon,
   RefreshCwIcon,
   TagIcon,
+  UserIcon,
 } from 'lucide-react'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useAppAuth } from '@/features/auth/hooks/useAppAuth'
 import { useSlaSettingsQuery } from '@/features/settings/queries'
 import type { Contact } from '@/features/sessions/types'
+import { useAgentsQuery } from '@/features/users/queries'
 import { runInBackground } from '@/lib/async'
 import { cn } from '@/lib/utils'
 
@@ -21,6 +24,7 @@ import { MessageComposer } from './MessageComposer'
 import { useMessagesQuery } from '../queries'
 import type { Message } from '../types'
 import {
+  decodeHtmlEntities,
   formatFileSize,
   formatMessageDate,
   formatMessageTime,
@@ -116,6 +120,12 @@ export function MessageThreadPanel({ contact }: MessageThreadPanelProps) {
 
 function ThreadHeader({ contact }: ThreadHeaderProps) {
   const isClosed = contact.ticket_status === 'closed'
+  const { user } = useAppAuth()
+  const agentsQuery = useAgentsQuery()
+  const isSuperAdmin = user?.role === 'super_admin'
+  const assignedAgent = isSuperAdmin && contact.assigned_to
+    ? (agentsQuery.data ?? []).find((a) => a.id === contact.assigned_to)
+    : null
 
   return (
     <div className="flex min-h-14 items-center justify-between gap-4 px-4 py-1 sm:px-6">
@@ -138,6 +148,12 @@ function ThreadHeader({ contact }: ThreadHeaderProps) {
           </Badge>
         ) : null}
         <SlaTimer assignedAt={contact.assigned_at} isClosed={isClosed} />
+        {assignedAgent ? (
+          <Badge variant="outline">
+            <UserIcon className="mr-1 size-3" />
+            {assignedAgent.name}
+          </Badge>
+        ) : null}
       </div>
       <div className="flex shrink-0 items-center gap-2">
         <ChatQuickActionsMenu contact={contact} />
@@ -296,7 +312,7 @@ function MessageBubble({ message }: MessageBubbleProps) {
 
         {shouldRenderMessageText(message) ? (
           <p className="whitespace-pre-wrap break-words leading-5">
-            {message.message_text}
+            {decodeHtmlEntities(message.message_text)}
           </p>
         ) : null}
 

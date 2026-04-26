@@ -55,6 +55,13 @@ export function getMediaUrl(url?: string | null) {
   return `${API_BASE}${url}`
 }
 
+export function decodeHtmlEntities(text: string | null | undefined): string {
+  if (!text) return ''
+  const textarea = document.createElement('textarea')
+  textarea.innerHTML = text
+  return textarea.value
+}
+
 export function formatFileSize(size?: number | null) {
   if (!size) return 'Download'
   if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`
