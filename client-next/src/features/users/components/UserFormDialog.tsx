@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { useForm } from '@tanstack/react-form'
 import { LoaderCircleIcon } from 'lucide-react'
+import { z } from 'zod'
 
 import { Button } from '@/components/ui/button'
 import {
@@ -23,6 +24,12 @@ type UserFormDialogProps = {
   user?: User | null
 }
 
+const userFormSchema = z.object({
+  email: z.email('Enter a valid email address'),
+  name: z.string().trim().min(1, 'Name is required'),
+  role: z.enum(['agent', 'supervisor', 'super_admin']),
+})
+
 function getUserFormValues(user?: User | null): UpsertUserInput {
   return {
     email: user?.email ?? '',
@@ -32,7 +39,7 @@ function getUserFormValues(user?: User | null): UpsertUserInput {
 }
 
 function canSubmitUserForm(value: UpsertUserInput, isPending: boolean) {
-  return Boolean(value.name.trim() && value.email.trim() && value.role && !isPending)
+  return userFormSchema.safeParse(value).success && !isPending
 }
 
 export function UserFormDialog({
@@ -50,14 +57,15 @@ export function UserFormDialog({
   const userRole = user?.role
   const form = useForm({
     defaultValues: getUserFormValues(user),
+    validators: {
+      onChange: userFormSchema,
+      onSubmit: userFormSchema,
+    },
     onSubmit: ({ value }) => {
-      if (!canSubmitUserForm(value, isPending)) return
+      const parsedResult = userFormSchema.safeParse(value)
+      if (!parsedResult.success || isPending) return
 
-      const input = {
-        email: value.email.trim(),
-        name: value.name.trim(),
-        role: value.role,
-      }
+      const input = parsedResult.data
 
       if (userId) {
         updateUserMutation.mutate(

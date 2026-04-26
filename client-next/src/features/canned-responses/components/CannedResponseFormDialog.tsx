@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { useForm } from '@tanstack/react-form'
 import { LoaderCircleIcon } from 'lucide-react'
+import { z } from 'zod'
 
 import { Button } from '@/components/ui/button'
 import {
@@ -32,6 +33,14 @@ type CannedResponseFormDialogProps = {
   response?: CannedResponse | null
 }
 
+const cannedResponseFormSchema = z.object({
+  category: z.string().trim().min(1, 'Category is required'),
+  content: z.string().trim().min(1, 'Content is required'),
+  session_id: z.string().nullable(),
+  shortcut: z.string().trim().min(1, 'Shortcut is required'),
+  title: z.string().trim().min(1, 'Title is required'),
+})
+
 function getCannedResponseFormValues(
   response?: CannedResponse | null,
 ): CannedResponseInput {
@@ -50,12 +59,7 @@ function canSubmitCannedResponseForm(
   value: CannedResponseInput,
   isPending: boolean,
 ) {
-  return Boolean(
-    value.title.trim() &&
-      value.shortcut.trim() &&
-      value.content.trim() &&
-      !isPending,
-  )
+  return cannedResponseFormSchema.safeParse(value).success && !isPending
 }
 
 export function CannedResponseFormDialog({
@@ -76,15 +80,15 @@ export function CannedResponseFormDialog({
   const responseTitle = response?.title
   const form = useForm({
     defaultValues: getCannedResponseFormValues(response),
+    validators: {
+      onChange: cannedResponseFormSchema,
+      onSubmit: cannedResponseFormSchema,
+    },
     onSubmit: ({ value }) => {
-      if (!canSubmitCannedResponseForm(value, isPending)) return
+      const parsedResult = cannedResponseFormSchema.safeParse(value)
+      if (!parsedResult.success || isPending) return
 
-      const input = {
-        ...value,
-        content: value.content.trim(),
-        shortcut: value.shortcut.trim(),
-        title: value.title.trim(),
-      }
+      const input = parsedResult.data
 
       if (responseId) {
         updateMutation.mutate(

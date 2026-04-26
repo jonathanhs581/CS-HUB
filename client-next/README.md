@@ -11,7 +11,7 @@ This is the TypeScript React migration client. It keeps the existing backend con
 - React Router DOM for routing
 - Axios for backend HTTP calls
 - TanStack Query for server state
-- TanStack Form for editable form state and submit handlers
+- TanStack Form with Zod for editable form state, validation, and submit handlers
 - Zustand with immer for client-side interaction state
 - shadcn/ui with Base UI for UI primitives
 - Tailwind CSS for styling
@@ -116,7 +116,9 @@ Current store examples:
 
 ## Forms
 
-Use TanStack Form for editable forms and submit handlers. Keep field bindings inside `form.Field`, call `form.handleSubmit()` from submit events, and use `form.Subscribe` or `useStore(form.store, ...)` when button state or previews need form values.
+Use TanStack Form with Zod schemas for editable forms and submit handlers. Keep field bindings inside `form.Field`, call `form.handleSubmit()` from submit events, and use `form.Subscribe` or `useStore(form.store, ...)` when button state or previews need form values.
+
+Parse values with the same Zod schema in `onSubmit` before sending mutation inputs. This keeps trimming and validation in one place instead of splitting it across button disabled checks and mutation handlers.
 
 Zustand can still support form-adjacent interaction state when it has a real cross-component purpose, such as preserving per-contact message drafts or template picker state.
 

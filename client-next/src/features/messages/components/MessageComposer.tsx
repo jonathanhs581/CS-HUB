@@ -2,6 +2,7 @@ import { PaperclipIcon, SendIcon, ZapIcon } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { useForm, useStore } from '@tanstack/react-form'
 import { toast } from 'sonner'
+import { z } from 'zod'
 
 import { Button } from '@/components/ui/button'
 import {
@@ -37,6 +38,9 @@ const acceptedMediaTypes =
   'image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.zip'
 
 const maxUploadSize = 16 * 1024 * 1024
+const messageComposerFormSchema = z.object({
+  text: z.string().trim().min(1, 'Message is required'),
+})
 
 export function MessageComposer({ contact }: MessageComposerProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null)
@@ -58,14 +62,18 @@ export function MessageComposer({ contact }: MessageComposerProps) {
   const isUploading = sendMediaMessageMutation.isPending
   const form = useForm({
     defaultValues: { text: draft },
+    validators: {
+      onChange: messageComposerFormSchema,
+      onSubmit: messageComposerFormSchema,
+    },
     onSubmit: ({ value }) => {
-      const trimmedText = value.text.trim()
-      if (!trimmedText || isClosed) return
+      const parsedResult = messageComposerFormSchema.safeParse(value)
+      if (!parsedResult.success || isClosed) return
 
       sendMessage({
         jid: contact.jid,
         sessionId: contact.session_id,
-        text: trimmedText,
+        text: parsedResult.data.text,
       })
       clearDraft(draftKey)
       form.reset({ text: '' })
@@ -73,7 +81,8 @@ export function MessageComposer({ contact }: MessageComposerProps) {
     },
   })
   const formValues = useStore(form.store, (state) => state.values)
-  const trimmedDraft = formValues.text.trim()
+  const parsedMessage = messageComposerFormSchema.safeParse(formValues)
+  const trimmedDraft = parsedMessage.success ? parsedMessage.data.text : ''
 
   useEffect(() => {
     form.reset({ text: draft })

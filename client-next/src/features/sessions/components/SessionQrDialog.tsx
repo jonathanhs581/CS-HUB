@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { useForm, useStore } from '@tanstack/react-form'
 import { CheckCircle2Icon, LoaderCircleIcon, SmartphoneIcon } from 'lucide-react'
+import { z } from 'zod'
 
 import { Button } from '@/components/ui/button'
 import {
@@ -16,6 +17,10 @@ import { Input } from '@/components/ui/input'
 import { useCreateSessionMutation } from '../mutations'
 import { useDashboardStore } from '../stores/dashboard.store'
 
+const sessionQrFormSchema = z.object({
+  name: z.string().trim().min(1, 'Session name is required'),
+})
+
 export function SessionQrDialog() {
   const createSessionMutation = useCreateSessionMutation()
   const closeQrDialog = useDashboardStore((state) => state.closeQrDialog)
@@ -27,12 +32,16 @@ export function SessionQrDialog() {
   const isExistingSessionFlow = Boolean(qrSessionId)
   const form = useForm({
     defaultValues: { name: '' },
+    validators: {
+      onChange: sessionQrFormSchema,
+      onSubmit: sessionQrFormSchema,
+    },
     onSubmit: ({ value }) => {
-      const trimmedName = value.name.trim()
-      if (!trimmedName) return
+      const parsedResult = sessionQrFormSchema.safeParse(value)
+      if (!parsedResult.success) return
 
       createSessionMutation.mutate(
-        { name: trimmedName },
+        { name: parsedResult.data.name },
         {
           onSuccess: (session) => {
             openQrDialog(session.id)
@@ -44,7 +53,8 @@ export function SessionQrDialog() {
   })
   const formValues = useStore(form.store, (state) => state.values)
   const canCreate =
-    formValues.name.trim().length > 0 && !createSessionMutation.isPending
+    sessionQrFormSchema.safeParse(formValues).success &&
+    !createSessionMutation.isPending
 
   useEffect(() => {
     if (qrDialogOpen) return

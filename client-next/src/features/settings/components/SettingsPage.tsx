@@ -1,6 +1,7 @@
 import { useEffect, useMemo } from 'react'
 import { formatDistanceToNow } from 'date-fns'
 import { useForm, useStore } from '@tanstack/react-form'
+import { z } from 'zod'
 import {
   LoaderCircleIcon,
   RefreshCwIcon,
@@ -54,6 +55,36 @@ type StatusMeta = {
 type AgentWorkloadRowProps = {
   agent: AgentWorkload
 }
+
+const maxTicketsFormSchema = z.object({
+  maxTicketsPerAgent: z.string().refine((value) => {
+    const parsedValue = Number.parseInt(value, 10)
+
+    return parsedValue >= 1 && parsedValue <= 100
+  }, 'Enter a value from 1 to 100.'),
+})
+
+const slaFormSchema = z
+  .object({
+    slaRedMins: z.string().refine((value) => {
+      const parsedValue = Number.parseInt(value, 10)
+
+      return parsedValue >= 1 && parsedValue <= 1440
+    }, 'Breached threshold must be 1-1440 minutes.'),
+    slaYellowMins: z.string().refine((value) => {
+      const parsedValue = Number.parseInt(value, 10)
+
+      return parsedValue >= 1 && parsedValue <= 1440
+    }, 'Warning threshold must be 1-1440 minutes.'),
+  })
+  .refine(
+    (value) =>
+      Number.parseInt(value.slaYellowMins, 10) <
+      Number.parseInt(value.slaRedMins, 10),
+    'Warning must be lower than breached.',
+  )
+
+const settingsFormSchema = maxTicketsFormSchema.and(slaFormSchema)
 
 function getSettingsFormValues({
   maxTicketsPerAgent,
@@ -127,6 +158,9 @@ export function SettingsPage() {
       slaRedMins: settings?.slaRedMins,
       slaYellowMins: settings?.slaYellowMins,
     }),
+    validators: {
+      onChange: settingsFormSchema,
+    },
   })
   const formState = useStore(settingsForm.store, (state) => state.values)
 
@@ -156,13 +190,8 @@ export function SettingsPage() {
   const parsedMaxTickets = Number.parseInt(formState.maxTicketsPerAgent, 10)
   const parsedSlaYellow = Number.parseInt(formState.slaYellowMins, 10)
   const parsedSlaRed = Number.parseInt(formState.slaRedMins, 10)
-  const maxTicketsValid = parsedMaxTickets >= 1 && parsedMaxTickets <= 100
-  const slaValid =
-    parsedSlaYellow >= 1 &&
-    parsedSlaYellow <= 1440 &&
-    parsedSlaRed >= 1 &&
-    parsedSlaRed <= 1440 &&
-    parsedSlaYellow < parsedSlaRed
+  const maxTicketsValid = maxTicketsFormSchema.safeParse(formState).success
+  const slaValid = slaFormSchema.safeParse(formState).success
 
   return (
     <main className="min-h-svh bg-background text-foreground">
