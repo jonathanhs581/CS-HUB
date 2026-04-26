@@ -12,7 +12,6 @@ export function LoginRoute() {
         forceRedirectUrl="/"
         path="/login"
         routing="path"
-        signUpUrl="/sign-up"
       />
     </AuthPageShell>
   )

@@ -51,7 +51,7 @@ function ClerkConfigurationScreen() {
             Clerk publishable key is missing
           </h1>
           <p className="text-sm leading-6 text-muted-foreground">
-            Set <code>VITE_CLERK_PUBLISHABLE_KEY</code> before running Power AI.
+            Set <code>VITE_CLERK_PUBLISHABLE_KEY</code> before running CS HUB.
             Authenticated routes cannot render without it.
           </p>
         </div>

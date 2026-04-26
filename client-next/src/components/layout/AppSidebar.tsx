@@ -120,12 +120,12 @@ export function AppSidebar() {
       <SidebarHeader>
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton size="lg" tooltip="Power AI">
+            <SidebarMenuButton size="lg" tooltip="CS HUB">
               <span className="flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
                 <MessageSquareIcon className="size-4" />
               </span>
               <span className="grid min-w-0 flex-1 text-left text-sm leading-tight">
-                <span className="truncate font-medium">Power AI</span>
+                <span className="truncate font-medium">CS HUB</span>
                 <span className="truncate text-xs">Operations console</span>
               </span>
             </SidebarMenuButton>
