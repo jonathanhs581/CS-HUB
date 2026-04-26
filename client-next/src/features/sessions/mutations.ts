@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 import { messagesQueryKey } from '@/features/messages/queries'
 
 import {
+  assignContact,
   closeTicket,
   createSession,
   deleteSession,
@@ -11,10 +12,11 @@ import {
   renameSession,
   requestNewSessionQr,
   setContactTag,
+  transferContact,
 } from './services'
 import { assignedContactsQueryKey, sessionsQueryKey } from './queries'
 import { useDashboardStore } from './stores/dashboard.store'
-import type { ContactTag, Session } from './types'
+import type { Contact, ContactTag, Session } from './types'
 
 type SetContactTagVariables = {
   jid: string
@@ -25,6 +27,18 @@ type SetContactTagVariables = {
 type CloseTicketVariables = {
   jid: string
   sessionId: string
+}
+
+type AssignContactVariables = {
+  jid: string
+  sessionId: string
+  userId: string | null
+}
+
+type TransferContactVariables = {
+  jid: string
+  sessionId: string
+  userId: string
 }
 
 type CreateSessionVariables = {
@@ -185,6 +199,83 @@ export function useCloseTicketMutation() {
       toast.error('Failed to close ticket')
     },
   })
+}
+
+export function useAssignContactMutation() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: assignContact,
+    onSuccess: (contact: Contact, variables: AssignContactVariables) => {
+      void invalidateContactLists(queryClient, variables.sessionId)
+      queryClient.setQueryData(
+        assignedContactsQueryKey({
+          sessionId: variables.sessionId,
+          status: 'open',
+        }),
+        (response) => patchAssignedContact(response, contact),
+      )
+      toast.success(variables.userId ? 'Chat assigned' : 'Assignment removed')
+    },
+    onError: () => {
+      toast.error('Failed to assign chat')
+    },
+  })
+}
+
+export function useTransferContactMutation() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: transferContact,
+    onSuccess: (result, variables: TransferContactVariables) => {
+      if (!result.success) return
+
+      void invalidateContactLists(queryClient, variables.sessionId)
+      void queryClient.invalidateQueries({
+        queryKey: messagesQueryKey({
+          jid: variables.jid,
+          sessionId: variables.sessionId,
+        }),
+      })
+      toast.success('Chat transferred')
+    },
+    onError: () => {
+      toast.error('Failed to transfer chat')
+    },
+  })
+}
+
+function invalidateContactLists(queryClient: ReturnType<typeof useQueryClient>, sessionId: string) {
+  for (const status of ['open', 'closed'] as const) {
+    void queryClient.invalidateQueries({
+      queryKey: assignedContactsQueryKey({ sessionId, status }),
+    })
+  }
+}
+
+function patchAssignedContact(response: unknown, contact: Contact) {
+  if (!isContactsResponse(response)) return response
+
+  const exists = response.data.some(
+    (item) => item.session_id === contact.session_id && item.jid === contact.jid,
+  )
+
+  if (!exists) {
+    return {
+      ...response,
+      data: [contact, ...response.data],
+    }
+  }
+
+  return {
+    ...response,
+    data: response.data.map((item) =>
+      item.session_id === contact.session_id && item.jid === contact.jid
+        ? contact
+        : item,
+    ),
+  }
 }
 
 function patchContactTag(

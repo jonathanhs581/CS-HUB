@@ -3,7 +3,9 @@ import {
   CheckCircle2Icon,
   LoaderCircleIcon,
   NotebookTabsIcon,
+  SendIcon,
   Trash2Icon,
+  UserRoundMinusIcon,
 } from 'lucide-react'
 
 import {
@@ -19,6 +21,13 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import {
   Sheet,
   SheetContent,
@@ -36,11 +45,15 @@ import { useNotesQuery } from '@/features/notes/queries'
 import type { Note } from '@/features/notes/types'
 import { formatNoteTimestamp } from '@/features/notes/utils'
 import {
+  useAssignContactMutation,
   useCloseTicketMutation,
   useSetContactTagMutation,
+  useTransferContactMutation,
 } from '@/features/sessions/mutations'
 import type { Contact, ContactTag } from '@/features/sessions/types'
 import { contactTagOptions } from '@/features/sessions/utils'
+import { useAgentsQuery } from '@/features/users/queries'
+import type { Agent } from '@/features/users/types'
 
 type ChatActionsSheetProps = {
   contact: Contact
@@ -58,6 +71,14 @@ type NoteItemProps = {
 
 type TagControlsProps = {
   contact: Contact
+}
+
+type AssignmentControlsProps = {
+  contact: Contact
+}
+
+type AgentOptionProps = {
+  agent: Agent
 }
 
 const tagOptions = contactTagOptions.filter((tag) => tag !== 'all')
@@ -83,6 +104,8 @@ export function ChatActionsSheet({ contact }: ChatActionsSheetProps) {
             <NotesSection contact={contact} />
             <Separator />
             <TagControls contact={contact} />
+            <Separator />
+            <AssignmentControls contact={contact} />
             <Separator />
             <TicketActions contact={contact} />
           </div>
@@ -272,6 +295,163 @@ function TagControls({ contact }: TagControlsProps) {
         ) : null}
       </div>
     </section>
+  )
+}
+
+function AssignmentControls({ contact }: AssignmentControlsProps) {
+  const { user } = useAppAuth()
+  const [selectedAgentId, setSelectedAgentId] = useState('')
+  const agentsQuery = useAgentsQuery()
+  const assignMutation = useAssignContactMutation()
+  const transferMutation = useTransferContactMutation()
+  const agents = agentsQuery.data ?? []
+  const isAgent = user?.role === 'agent'
+  const canAssign = user?.role === 'super_admin' || user?.role === 'supervisor'
+  const canTransfer = isAgent || canAssign
+  const isClosed = contact.ticket_status === 'closed'
+  const availableAgents = isAgent
+    ? agents.filter((agent) => agent.status === 'online' && agent.id !== user?.id)
+    : agents
+  const selectedAgent = availableAgents.find(
+    (agent) => agent.id === selectedAgentId,
+  )
+
+  if (!canTransfer || isClosed) {
+    return (
+      <section className="grid gap-3">
+        <h3 className="text-sm font-medium">Assignment</h3>
+        <p className="text-sm text-muted-foreground">
+          {contact.assigned_to
+            ? 'This ticket is currently assigned.'
+            : 'This ticket is unassigned.'}
+        </p>
+      </section>
+    )
+  }
+
+  function submitAssignment() {
+    if (!selectedAgentId) return
+
+    if (isAgent) {
+      transferMutation.mutate({
+        jid: contact.jid,
+        sessionId: contact.session_id,
+        userId: selectedAgentId,
+      })
+      return
+    }
+
+    assignMutation.mutate({
+      jid: contact.jid,
+      sessionId: contact.session_id,
+      userId: selectedAgentId,
+    })
+  }
+
+  return (
+    <section className="grid gap-3">
+      <div className="grid gap-1">
+        <h3 className="text-sm font-medium">
+          {isAgent ? 'Transfer chat' : 'Assignment'}
+        </h3>
+        <p className="text-xs text-muted-foreground">
+          {isAgent
+            ? 'Transfer this ticket to another online agent.'
+            : 'Assign this ticket to an agent, or remove the current assignment.'}
+        </p>
+      </div>
+
+      {agentsQuery.isPending ? (
+        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          <LoaderCircleIcon className="size-4 animate-spin" />
+          Loading agents
+        </div>
+      ) : agentsQuery.isError ? (
+        <p className="text-sm text-destructive">Agents could not be loaded.</p>
+      ) : availableAgents.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          No available agents for this action.
+        </p>
+      ) : (
+        <div className="grid gap-2">
+          <Select
+            onValueChange={(value) => setSelectedAgentId(value ?? '')}
+            value={selectedAgentId}
+          >
+            <SelectTrigger className="w-full">
+              <SelectValue placeholder="Select agent" />
+            </SelectTrigger>
+            <SelectContent>
+              {availableAgents.map((agent) => (
+                <SelectItem
+                  disabled={isAgent ? agent.status !== 'online' : false}
+                  key={agent.id}
+                  value={agent.id}
+                >
+                  <AgentOption agent={agent} />
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {selectedAgent ? (
+            <p className="text-xs text-muted-foreground">
+              Target: {selectedAgent.name} · {selectedAgent.status}
+            </p>
+          ) : null}
+          <div className="flex flex-wrap gap-2">
+            <Button
+              disabled={
+                !selectedAgentId ||
+                assignMutation.isPending ||
+                transferMutation.isPending
+              }
+              onClick={submitAssignment}
+              size="sm"
+              type="button"
+            >
+              {assignMutation.isPending || transferMutation.isPending ? (
+                <LoaderCircleIcon className="size-4 animate-spin" />
+              ) : (
+                <SendIcon className="size-4" />
+              )}
+              {isAgent ? 'Transfer' : 'Assign'}
+            </Button>
+            {canAssign && contact.assigned_to ? (
+              <Button
+                disabled={assignMutation.isPending}
+                onClick={() =>
+                  assignMutation.mutate({
+                    jid: contact.jid,
+                    sessionId: contact.session_id,
+                    userId: null,
+                  })
+                }
+                size="sm"
+                type="button"
+                variant="outline"
+              >
+                <UserRoundMinusIcon className="size-4" />
+                Unassign
+              </Button>
+            ) : null}
+          </div>
+        </div>
+      )}
+    </section>
+  )
+}
+
+function AgentOption({ agent }: AgentOptionProps) {
+  return (
+    <span className="inline-flex items-center gap-2">
+      <span
+        className={`size-2 rounded-full ${
+          agent.status === 'online' ? 'bg-primary' : 'bg-muted-foreground'
+        }`}
+      />
+      {agent.name}
+      <span className="text-xs text-muted-foreground">{agent.status}</span>
+    </span>
   )
 }
 

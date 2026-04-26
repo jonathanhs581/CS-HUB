@@ -146,3 +146,37 @@ export async function closeTicket({
 
   return response.data
 }
+
+export async function assignContact({
+  jid,
+  sessionId,
+  userId,
+}: {
+  jid: string
+  sessionId: string
+  userId: string | null
+}): Promise<Contact> {
+  const response = await apiClient.patch<Contact>(
+    `/sessions/${sessionId}/contacts/${encodeURIComponent(jid)}/assign`,
+    { userId },
+  )
+
+  return response.data
+}
+
+export async function transferContact({
+  jid,
+  sessionId,
+  userId,
+}: {
+  jid: string
+  sessionId: string
+  userId: string
+}) {
+  const response = await apiClient.post<{ success: true }>(
+    `/sessions/${sessionId}/contacts/${encodeURIComponent(jid)}/transfer`,
+    { userId },
+  )
+
+  return response.data
+}

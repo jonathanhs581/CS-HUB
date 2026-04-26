@@ -67,7 +67,7 @@ export async function assignQueueTicket({
 }: AssignQueueTicketInput) {
   const response = await apiClient.patch<{ success?: true }>(
     `/sessions/${sessionId}/contacts/${encodeURIComponent(jid)}/assign`,
-    { assigned_to: agentId },
+    { userId: agentId },
   )
 
   return response.data
