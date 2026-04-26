@@ -1,7 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { isAxiosError } from 'axios'
 import { toast } from 'sonner'
-
-import { runInBackground } from '@/lib/async'
 
 import { deleteUser, inviteUser, updateUser } from './services'
 import { usersQueryKey } from './queries'
@@ -15,15 +14,15 @@ export function useInviteUserMutation() {
     onSuccess: (result) => {
       if (!result.success) return
 
-      const usersInvalidation = queryClient.invalidateQueries({
-        queryKey: usersQueryKey,
-      })
+      queryClient.setQueryData<User[]>(usersQueryKey, (users) => {
+        if (!users) return [result.user]
 
-      runInBackground(usersInvalidation)
-      toast.success(`Invitation sent to ${result.email}`)
+        return [...users, result.user]
+      })
+      toast.success(`Invitation sent to ${result.user.email}`)
     },
-    onError: () => {
-      toast.error('Failed to invite user')
+    onError: (error) => {
+      toast.error(getUserMutationError(error, 'Failed to invite user'))
     },
   })
 }
@@ -45,8 +44,8 @@ export function useUpdateUserMutation() {
       })
       toast.success(`${updatedUser.name} updated`)
     },
-    onError: () => {
-      toast.error('Failed to update user')
+    onError: (error) => {
+      toast.error(getUserMutationError(error, 'Failed to update user'))
     },
   })
 }
@@ -64,8 +63,16 @@ export function useDeleteUserMutation() {
       )
       toast.success('User deleted')
     },
-    onError: () => {
-      toast.error('Failed to delete user')
+    onError: (error) => {
+      toast.error(getUserMutationError(error, 'Failed to delete user'))
     },
   })
+}
+
+function getUserMutationError(error: unknown, fallback: string) {
+  if (isAxiosError<{ error?: string }>(error)) {
+    return error.response?.data?.error ?? fallback
+  }
+
+  return fallback
 }

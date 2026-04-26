@@ -16,7 +16,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useInviteUserMutation, useUpdateUserMutation } from '../mutations'
 import type { UpsertUserInput, User, UserRole } from '../types'
-import { formatUserRole, userRoleOptions } from '../utils'
+import { formatUserRole, inviteUserRoleOptions, userRoleOptions } from '../utils'
 
 type UserFormDialogProps = {
   onOpenChange: (open: boolean) => void
@@ -55,6 +55,7 @@ export function UserFormDialog({
   const userId = user?.id
   const userName = user?.name
   const userRole = user?.role
+  const roleOptions = isEditing ? userRoleOptions : inviteUserRoleOptions
   const form = useForm({
     defaultValues: getUserFormValues(user),
     validators: {
@@ -154,7 +155,7 @@ export function UserFormDialog({
                   }
                   value={field.state.value}
                 >
-                  {userRoleOptions.map((role) => (
+                  {roleOptions.map((role) => (
                     <option key={role} value={role}>
                       {formatUserRole(role)}
                     </option>

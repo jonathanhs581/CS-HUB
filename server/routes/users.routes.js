@@ -20,7 +20,7 @@ router.get('/', authMiddleware, requireRole('super_admin'), asyncHandler(async (
 
 router.get('/agents', authMiddleware, requireRole('super_admin', 'supervisor', 'agent'), asyncHandler(async (req, res) => {
     const agents = await prisma.user.findMany({
-        where: { role: 'agent' },
+        where: { role: 'agent', status: { not: 'invited' } },
         select: { id: true, name: true, status: true },
         orderBy: { name: 'asc' }
     });
@@ -32,7 +32,7 @@ router.post('/', authMiddleware, requireRole('super_admin'), asyncHandler(async 
     if (!name || !email || !role) {
         return res.status(400).json({ error: 'name, email, and role are required' });
     }
-    const validRoles = ['super_admin', 'supervisor', 'agent'];
+    const validRoles = ['supervisor', 'agent'];
     if (!validRoles.includes(role)) {
         return res.status(400).json({ error: 'Invalid role' });
     }
@@ -46,7 +46,7 @@ router.post('/', authMiddleware, requireRole('super_admin'), asyncHandler(async 
         return res.status(409).json({ error: 'Email sudah terdaftar' });
     }
 
-    // Invitation metadata stays on Clerk. Local role assignment remains in our DB.
+    // Invitation metadata stays on Clerk. Local row makes pending access visible immediately.
     try {
         const invitation = await clerkClient.invitations.createInvitation({
             emailAddress: cleanEmail,
@@ -55,19 +55,27 @@ router.post('/', authMiddleware, requireRole('super_admin'), asyncHandler(async 
             ignoreExisting: false,
         });
 
+        const invitedUser = await prisma.user.create({
+            data: {
+                name: trimmedName,
+                email: cleanEmail,
+                role,
+                status: 'invited',
+                createdAt: Math.floor(Date.now() / 1000),
+            },
+            select: { id: true, clerkUserId: true, name: true, email: true, role: true, status: true, createdAt: true },
+        });
+
         logAudit({
             userId: req.user.userId, userName: req.user.name, userRole: req.user.role,
-            action: 'user_invited', targetType: 'user', targetId: cleanEmail,
+            action: 'user_invited', targetType: 'user', targetId: invitedUser.id,
             targetLabel: trimmedName, detail: `role=${role}`,
             ipAddress: req.headers['x-forwarded-for'] || req.ip
         });
 
         res.json({
+            user: invitedUser,
             success: true,
-            name: trimmedName,
-            email: cleanEmail,
-            role,
-            status: 'invited',
             invitationId: invitation.id,
         });
     } catch (clerkErr) {

@@ -1,6 +1,7 @@
 import type { AppUserStatus } from '@/features/auth/types'
 
 export type UserRole = 'super_admin' | 'supervisor' | 'agent'
+export type UserStatus = AppUserStatus | 'invited'
 
 export type User = {
   id: string
@@ -8,7 +9,7 @@ export type User = {
   name: string
   email: string
   role: UserRole
-  status: AppUserStatus
+  status: UserStatus
   createdAt?: number | null
 }
 

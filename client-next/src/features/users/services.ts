@@ -14,14 +14,15 @@ export async function listAgents(): Promise<Agent[]> {
   return Array.isArray(response.data) ? response.data : []
 }
 
-export async function inviteUser(input: UpsertUserInput) {
+export async function inviteUser(input: UpsertUserInput): Promise<{
+  invitationId: string
+  success: true
+  user: User
+}> {
   const response = await apiClient.post<{
-    email: string
     invitationId: string
-    name: string
-    role: string
-    status: 'invited'
     success: true
+    user: User
   }>('/users', input)
 
   return response.data

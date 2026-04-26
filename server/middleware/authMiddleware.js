@@ -199,6 +199,7 @@ async function findOrCreateUser(payload) {
                         email,
                         name: existingByEmail.name || name,
                         role: existingByEmail.role === 'unset' && roleHint ? roleHint : existingByEmail.role,
+                        status: existingByEmail.status === 'invited' ? 'offline' : existingByEmail.status,
                     },
                     select: USER_SELECT,
                 });
