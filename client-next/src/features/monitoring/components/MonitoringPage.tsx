@@ -51,6 +51,7 @@ import {
 } from '@/components/ui/table'
 import { useAppAuth } from '@/features/auth/hooks/useAppAuth'
 import { runInBackground } from '@/lib/async'
+import { cn } from '@/lib/utils'
 
 import {
   useAssignQueueTicketMutation,
@@ -114,7 +115,7 @@ function MetricCard({
   value,
 }: MetricCardProps) {
   return (
-    <Card className={alert ? 'border-destructive/40 bg-destructive/5' : ''}>
+    <Card className={cn(alert && 'border-destructive/40 bg-destructive/5')}>
       <CardContent className="grid gap-2 p-4">
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <span className="flex size-8 items-center justify-center rounded-md bg-muted text-primary">

@@ -517,7 +517,7 @@ src/
 
 `types/`
 
-- app-wide shared types only
+- app-wide cross-feature types only
 - prefer feature-local types first
 
 ### Component props rule
@@ -1534,7 +1534,7 @@ Do not add:
 - a generic CRUD framework
 - a generic event bus
 - a universal modal manager unless the app actually needs one
-- a giant `types/` directory full of prematurely shared types
+- a giant `types/` directory full of premature cross-feature types
 - a state machine library unless a specific workflow proves unstable without it
 
 Do add:

@@ -8,7 +8,14 @@ export const notesQueryKey = ({
 }: {
   jid?: string
   sessionId?: string
-}) => ['notes', { jid: jid ?? null, sessionId: sessionId ?? null }] as const
+}) => {
+  const keyParams = {
+    jid: jid ?? null,
+    sessionId: sessionId ?? null,
+  }
+
+  return ['notes', keyParams] as const
+}
 
 export function useNotesQuery({
   jid,

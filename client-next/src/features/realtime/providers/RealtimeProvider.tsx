@@ -13,7 +13,7 @@ import {
 import type { Message } from '@/features/messages/types'
 import { markContactRead } from '@/features/sessions/services'
 import { useDashboardStore } from '@/features/sessions/stores/dashboard.store'
-import { runInBackground } from '@/lib/async'
+import { runAllInBackground, runInBackground } from '@/lib/async'
 import { usePreferencesStore } from '@/stores/preferences.store'
 
 import type {
@@ -136,12 +136,15 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
           sessions:
             | Array<{ id: string; name: string; status: string; createdAt?: string }>
             | undefined,
-        ) =>
-          sessions?.map((session) =>
-            session.id === event.sessionId
-              ? { ...session, status: event.status }
-              : session,
-          ),
+        ) => {
+          if (!sessions) return sessions
+
+          return sessions.map((session) => {
+            if (session.id !== event.sessionId) return session
+
+            return { ...session, status: event.status }
+          })
+        },
       )
 
       const dashboardState = useDashboardStore.getState()
@@ -180,12 +183,10 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
     socket.on('user-status-update', (event: UserStatusUpdateEvent) => {
       if (!event.userId) return
 
-      runInBackground(
+      runAllInBackground([
         queryClientRef.current.invalidateQueries({ queryKey: ['users'] }),
-      )
-      runInBackground(
         queryClientRef.current.invalidateQueries({ queryKey: ['monitoring'] }),
-      )
+      ])
     })
 
     socket.on('session-deleted', () => {
@@ -291,12 +292,14 @@ function invalidateAssignedContacts(
   queryClient: QueryClient,
   sessionId: string,
 ) {
-  runInBackground(queryClient.invalidateQueries({
-    predicate: (query) =>
-      query.queryKey[0] === 'sessions' &&
-      query.queryKey[1] === 'assigned-contacts' &&
-      isAssignedContactsKeyParams(query.queryKey[2], sessionId),
-  }))
+  runInBackground(
+    queryClient.invalidateQueries({
+      predicate: (query) =>
+        query.queryKey[0] === 'sessions' &&
+        query.queryKey[1] === 'assigned-contacts' &&
+        isAssignedContactsKeyParams(query.queryKey[2], sessionId),
+    }),
+  )
 }
 
 function isAssignedContactsKeyParams(value: unknown, sessionId: string) {

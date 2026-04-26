@@ -8,7 +8,14 @@ export const messagesQueryKey = ({
 }: {
   jid?: string
   sessionId?: string
-}) => ['messages', { jid: jid ?? null, sessionId: sessionId ?? null }] as const
+}) => {
+  const keyParams = {
+    jid: jid ?? null,
+    sessionId: sessionId ?? null,
+  }
+
+  return ['messages', keyParams] as const
+}
 
 export type MessagesQueryKeyParams = {
   jid: string

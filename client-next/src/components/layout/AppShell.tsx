@@ -83,6 +83,13 @@ const statusOptions: AppUserStatus[] = [
   'offline',
 ]
 
+function canViewNavItem(item: NavItem, role: AppRole | undefined) {
+  if (!item.roles) return true
+  if (!role) return false
+
+  return item.roles.includes(role)
+}
+
 export function AppShell({ sidebar, contacts, conversation }: AppShellProps) {
   const { user } = useAppAuth()
   const notificationsEnabled = usePreferencesStore(
@@ -92,8 +99,8 @@ export function AppShell({ sidebar, contacts, conversation }: AppShellProps) {
     (state) => state.toggleNotifications,
   )
   const updateStatusMutation = useUpdateCurrentUserStatusMutation()
-  const visibleNavItems = navItems.filter(
-    (item) => !item.roles || (user?.role ? item.roles.includes(user.role) : false),
+  const visibleNavItems = navItems.filter((item) =>
+    canViewNavItem(item, user?.role),
   )
 
   function handleToggleNotifications() {

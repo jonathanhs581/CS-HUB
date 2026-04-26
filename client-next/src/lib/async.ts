@@ -3,3 +3,9 @@ export function runInBackground(promise: Promise<unknown>) {
     console.error('[async]', error)
   })
 }
+
+export function runAllInBackground(promises: Array<Promise<unknown>>) {
+  for (const promise of promises) {
+    runInBackground(promise)
+  }
+}

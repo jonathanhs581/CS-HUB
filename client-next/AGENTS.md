@@ -23,7 +23,7 @@ This folder is the new migration client for Power AI. Keep the existing `../clie
 - The backend API URL comes from `VITE_API_URL`.
 - Match the old client fallback: `http://localhost:3001/api`.
 - Keep API and query helpers centralized before using them in routes or feature components.
-- Prefer shared TanStack Query defaults from `src/lib/query-client.ts`. Do not add per-query cache options such as `staleTime` unless the feature has a specific reason.
+- Prefer central TanStack Query defaults from `src/lib/query-client.ts`. Do not add per-query cache options such as `staleTime` unless the feature has a specific reason.
 - Avoid object or array values as `useEffect` dependencies. Depend on stable primitives, specific functions, or derived scalar values instead. Use refs for long-lived objects such as clients when an effect should not restart because object identity changes.
 - Define named props types for React components. Prefer `type ComponentNameProps = { ... }` near the component over inline parameter object types.
 - Do not use underscore-prefixed local variable names. Choose explicit names or avoid binding unused values.

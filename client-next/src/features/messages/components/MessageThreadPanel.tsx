@@ -179,6 +179,10 @@ function DateSeparator({ label }: DateSeparatorProps) {
 
 function MessageBubble({ message }: MessageBubbleProps) {
   const isMine = isOwnMessage(message)
+  const bubbleAlignment = isMine ? 'justify-end' : 'justify-start'
+  const bubbleTone = isMine
+    ? 'border-primary/20 bg-primary text-primary-foreground'
+    : 'border-border bg-card text-card-foreground'
 
   if (isSystemMessage(message)) {
     return (
@@ -191,13 +195,11 @@ function MessageBubble({ message }: MessageBubbleProps) {
   }
 
   return (
-    <div className={cn('flex', isMine ? 'justify-end' : 'justify-start')}>
+    <div className={cn('flex', bubbleAlignment)}>
       <div
         className={cn(
           'mb-1 grid max-w-[78%] gap-1 rounded-lg border px-3 py-2 text-sm shadow-sm',
-          isMine
-            ? 'border-primary/20 bg-primary text-primary-foreground'
-            : 'border-border bg-card text-card-foreground',
+          bubbleTone,
         )}
       >
         {!isMine && message.sender ? (
@@ -295,7 +297,7 @@ function ThreadLoading() {
     <div className="grid gap-3">
       {[0, 1, 2, 3, 4].map((item) => (
         <div
-          className={cn('flex', item % 2 === 0 ? 'justify-start' : 'justify-end')}
+          className={cn('flex', getLoadingBubbleAlignment(item))}
           key={item}
         >
           <div className="grid w-72 gap-2 rounded-lg border border-border bg-card p-3">
@@ -307,6 +309,12 @@ function ThreadLoading() {
       ))}
     </div>
   )
+}
+
+function getLoadingBubbleAlignment(item: number) {
+  if (item % 2 === 0) return 'justify-start'
+
+  return 'justify-end'
 }
 
 function ThreadError({ onRetry }: ThreadErrorProps) {

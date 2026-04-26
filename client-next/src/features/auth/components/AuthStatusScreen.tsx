@@ -1,6 +1,7 @@
 import type { LucideIcon } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 
 type AuthStatusScreenProps = {
   icon: LucideIcon
@@ -23,18 +24,20 @@ export function AuthStatusScreen({
   animateIcon = false,
   tone = 'default',
 }: AuthStatusScreenProps) {
-  const iconClasses =
-    tone === 'danger'
-      ? 'border-destructive/30 bg-destructive/10 text-destructive'
-      : 'border-border bg-card text-foreground'
+  const isDangerTone = tone === 'danger'
 
   return (
     <main className="flex min-h-svh items-center justify-center bg-background px-6 py-10 text-foreground">
       <section className="grid w-full max-w-lg gap-6 rounded-lg border border-border bg-card p-8 shadow-sm">
         <div
-          className={`flex size-12 items-center justify-center rounded-lg border ${iconClasses}`}
+          className={cn(
+            'flex size-12 items-center justify-center rounded-lg border',
+            isDangerTone
+              ? 'border-destructive/30 bg-destructive/10 text-destructive'
+              : 'border-border bg-card text-foreground',
+          )}
         >
-          <Icon className={animateIcon ? 'size-5 animate-spin' : 'size-5'} />
+          <Icon className={cn('size-5', animateIcon && 'animate-spin')} />
         </div>
 
         <div className="grid gap-2">
@@ -51,7 +54,7 @@ export function AuthStatusScreen({
           <div className="flex gap-3">
             <Button
               onClick={onAction}
-              variant={tone === 'danger' ? 'destructive' : 'default'}
+              variant={isDangerTone ? 'destructive' : 'default'}
             >
               {actionLabel}
             </Button>

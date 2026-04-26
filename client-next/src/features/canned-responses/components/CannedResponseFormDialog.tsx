@@ -44,22 +44,36 @@ export function CannedResponseFormDialog({
   const isPending = createMutation.isPending || updateMutation.isPending
   const canSubmit =
     form.title.trim() && form.shortcut.trim() && form.content.trim() && !isPending
+  const responseCategory = response?.category
+  const responseContent = response?.content
+  const responseSessionId = response?.sessionId
+  const responseShortcut = response?.shortcut
+  const responseTitle = response?.title
 
   useEffect(() => {
     if (!open) return
 
-    setForm(
-      response
-        ? {
-            category: response.category ?? 'umum',
-            content: response.content,
-            session_id: response.sessionId,
-            shortcut: response.shortcut,
-            title: response.title,
-          }
-        : emptyCannedResponseInput,
-    )
-  }, [open, response])
+    if (!isEditing) {
+      setForm(emptyCannedResponseInput)
+      return
+    }
+
+    setForm({
+      category: responseCategory ?? 'umum',
+      content: responseContent ?? '',
+      session_id: responseSessionId ?? '',
+      shortcut: responseShortcut ?? '',
+      title: responseTitle ?? '',
+    })
+  }, [
+    isEditing,
+    open,
+    responseCategory,
+    responseContent,
+    responseSessionId,
+    responseShortcut,
+    responseTitle,
+  ])
 
   function submitForm() {
     if (!canSubmit) return

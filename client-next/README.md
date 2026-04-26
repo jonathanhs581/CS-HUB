@@ -90,7 +90,7 @@ Prefix invalidation is acceptable when intentionally refreshing a family of quer
 queryClient.invalidateQueries({ queryKey: ['sessions'] })
 ```
 
-Use the shared defaults in `src/lib/query-client.ts`. Do not add per-query `staleTime` unless there is a concrete reason.
+Use the central defaults in `src/lib/query-client.ts`. Do not add per-query `staleTime` unless there is a concrete reason.
 
 ## Client State
 

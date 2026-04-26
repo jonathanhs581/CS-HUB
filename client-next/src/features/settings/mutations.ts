@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 
-import { runInBackground } from '@/lib/async'
+import { runAllInBackground } from '@/lib/async'
 
 import { updateSystemSettings } from './services'
 import {
@@ -18,8 +18,10 @@ export function useUpdateSystemSettingsMutation() {
     mutationFn: updateSystemSettings,
     onSuccess: (settings: SystemSettings) => {
       queryClient.setQueryData(systemSettingsQueryKey, settings)
-      runInBackground(queryClient.invalidateQueries({ queryKey: slaSettingsQueryKey }))
-      runInBackground(queryClient.invalidateQueries({ queryKey: agentWorkloadQueryKey }))
+      runAllInBackground([
+        queryClient.invalidateQueries({ queryKey: slaSettingsQueryKey }),
+        queryClient.invalidateQueries({ queryKey: agentWorkloadQueryKey }),
+      ])
       toast.success('Settings saved')
     },
     onError: () => {

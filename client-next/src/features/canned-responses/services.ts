@@ -11,8 +11,13 @@ export async function listCannedResponses({
 }: {
   sessionId?: string
 }): Promise<CannedResponse[]> {
+  const params: { sessionId?: string } = {}
+  if (sessionId) {
+    params.sessionId = sessionId
+  }
+
   const response = await apiClient.get<ApiCannedResponse[]>('/canned-responses', {
-    params: sessionId ? { sessionId } : undefined,
+    params,
   })
 
   return Array.isArray(response.data) ? response.data.map(mapCannedResponse) : []

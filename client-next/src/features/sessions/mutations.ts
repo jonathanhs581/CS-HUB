@@ -2,7 +2,7 @@ import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-q
 import { toast } from 'sonner'
 
 import { messagesQueryKey } from '@/features/messages/queries'
-import { runInBackground } from '@/lib/async'
+import { runAllInBackground, runInBackground } from '@/lib/async'
 
 import {
   assignContact,
@@ -89,7 +89,11 @@ export function useDeleteSessionMutation() {
       if (dashboardState.selectedSessionId === variables.sessionId) {
         dashboardState.setSelectedSessionId(null)
       }
-      runInBackground(queryClient.invalidateQueries({ queryKey: ['sessions'] }))
+      const sessionsInvalidation = queryClient.invalidateQueries({
+        queryKey: ['sessions'],
+      })
+
+      runInBackground(sessionsInvalidation)
       toast.success('Session deleted')
     },
     onError: () => {
@@ -130,13 +134,15 @@ export function useRenameSessionMutation() {
     onSuccess: (result, variables: RenameSessionVariables) => {
       if (!result.success) return
 
-      queryClient.setQueryData<Session[]>(sessionsQueryKey, (sessions) =>
-        sessions?.map((session) =>
-          session.id === variables.sessionId
-            ? { ...session, name: result.name }
-            : session,
-        ) ?? [],
-      )
+      queryClient.setQueryData<Session[]>(sessionsQueryKey, (sessions) => {
+        if (!sessions) return []
+
+        return sessions.map((session) => {
+          if (session.id !== variables.sessionId) return session
+
+          return { ...session, name: result.name }
+        })
+      })
       toast.success('Session renamed')
     },
     onError: () => {
@@ -176,24 +182,26 @@ export function useCloseTicketMutation() {
     onSuccess: (result, variables: CloseTicketVariables) => {
       if (!result.success) return
 
-      runInBackground(queryClient.invalidateQueries({
-        queryKey: assignedContactsQueryKey({
-          sessionId: variables.sessionId,
-          status: 'open',
+      runAllInBackground([
+        queryClient.invalidateQueries({
+          queryKey: assignedContactsQueryKey({
+            sessionId: variables.sessionId,
+            status: 'open',
+          }),
         }),
-      }))
-      runInBackground(queryClient.invalidateQueries({
-        queryKey: assignedContactsQueryKey({
-          sessionId: variables.sessionId,
-          status: 'closed',
+        queryClient.invalidateQueries({
+          queryKey: assignedContactsQueryKey({
+            sessionId: variables.sessionId,
+            status: 'closed',
+          }),
         }),
-      }))
-      runInBackground(queryClient.invalidateQueries({
-        queryKey: messagesQueryKey({
-          jid: variables.jid,
-          sessionId: variables.sessionId,
+        queryClient.invalidateQueries({
+          queryKey: messagesQueryKey({
+            jid: variables.jid,
+            sessionId: variables.sessionId,
+          }),
         }),
-      }))
+      ])
       toast.success('Ticket closed')
     },
     onError: () => {
@@ -233,12 +241,14 @@ export function useTransferContactMutation() {
       if (!result.success) return
 
       invalidateContactLists(queryClient, variables.sessionId)
-      runInBackground(queryClient.invalidateQueries({
-        queryKey: messagesQueryKey({
-          jid: variables.jid,
-          sessionId: variables.sessionId,
+      runInBackground(
+        queryClient.invalidateQueries({
+          queryKey: messagesQueryKey({
+            jid: variables.jid,
+            sessionId: variables.sessionId,
+          }),
         }),
-      }))
+      )
       toast.success('Chat transferred')
     },
     onError: () => {
@@ -248,11 +258,13 @@ export function useTransferContactMutation() {
 }
 
 function invalidateContactLists(queryClient: QueryClient, sessionId: string) {
-  for (const status of ['open', 'closed'] as const) {
-    runInBackground(queryClient.invalidateQueries({
+  const invalidations = (['open', 'closed'] as const).map((status) =>
+    queryClient.invalidateQueries({
       queryKey: assignedContactsQueryKey({ sessionId, status }),
-    }))
-  }
+    }),
+  )
+
+  runAllInBackground(invalidations)
 }
 
 function patchAssignedContact(response: unknown, contact: Contact) {
@@ -271,11 +283,14 @@ function patchAssignedContact(response: unknown, contact: Contact) {
 
   return {
     ...response,
-    data: response.data.map((item) =>
-      item.session_id === contact.session_id && item.jid === contact.jid
-        ? contact
-        : item,
-    ),
+    data: response.data.map((item) => {
+      const isMatchingContact =
+        item.session_id === contact.session_id && item.jid === contact.jid
+
+      if (!isMatchingContact) return item
+
+      return contact
+    }),
   }
 }
 
@@ -287,11 +302,14 @@ function patchContactTag(
 
   return {
     ...response,
-    data: response.data.map((contact) =>
-      contact.session_id === variables.sessionId && contact.jid === variables.jid
-        ? { ...contact, tag: variables.tag }
-        : contact,
-    ),
+    data: response.data.map((contact) => {
+      const isMatchingContact =
+        contact.session_id === variables.sessionId && contact.jid === variables.jid
+
+      if (!isMatchingContact) return contact
+
+      return { ...contact, tag: variables.tag }
+    }),
   }
 }
 

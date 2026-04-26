@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 
 import { runInBackground } from '@/lib/async'
@@ -18,9 +18,7 @@ export function useCreateCannedResponseMutation() {
   return useMutation({
     mutationFn: createCannedResponse,
     onSuccess: () => {
-      runInBackground(queryClient.invalidateQueries({
-        queryKey: allCannedResponsesQueryKey,
-      }))
+      invalidateCannedResponses(queryClient)
       toast.success('Template created')
     },
     onError: () => {
@@ -35,9 +33,7 @@ export function useUpdateCannedResponseMutation() {
   return useMutation({
     mutationFn: updateCannedResponse,
     onSuccess: () => {
-      runInBackground(queryClient.invalidateQueries({
-        queryKey: allCannedResponsesQueryKey,
-      }))
+      invalidateCannedResponses(queryClient)
       toast.success('Template updated')
     },
     onError: () => {
@@ -54,13 +50,19 @@ export function useDeleteCannedResponseMutation() {
     onSuccess: (result) => {
       if (!result.success) return
 
-      runInBackground(queryClient.invalidateQueries({
-        queryKey: allCannedResponsesQueryKey,
-      }))
+      invalidateCannedResponses(queryClient)
       toast.success('Template deleted')
     },
     onError: () => {
       toast.error('Failed to delete template')
     },
   })
+}
+
+function invalidateCannedResponses(queryClient: QueryClient) {
+  const cannedResponsesInvalidation = queryClient.invalidateQueries({
+    queryKey: allCannedResponsesQueryKey,
+  })
+
+  runInBackground(cannedResponsesInvalidation)
 }

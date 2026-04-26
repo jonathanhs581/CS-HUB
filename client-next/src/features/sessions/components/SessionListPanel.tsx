@@ -70,6 +70,14 @@ export function SessionListPanel() {
   const sessions = sessionsQuery.data ?? []
   const firstSessionId = sessions[0]?.id ?? null
 
+  function handleRenameInputChange(name: string) {
+    setRenameDialog((current) => {
+      if (!current) return current
+
+      return { ...current, name }
+    })
+  }
+
   useEffect(() => {
     if (selectedSessionId || !firstSessionId) return
     setSelectedSessionId(firstSessionId)
@@ -217,11 +225,7 @@ export function SessionListPanel() {
             <DialogTitle>Rename session</DialogTitle>
           </DialogHeader>
           <Input
-            onChange={(event) =>
-              setRenameDialog((current) =>
-                current ? { ...current, name: event.target.value } : current,
-              )
-            }
+            onChange={(event) => handleRenameInputChange(event.target.value)}
             value={renameDialog?.name ?? ''}
           />
           <DialogFooter>

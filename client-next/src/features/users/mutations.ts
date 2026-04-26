@@ -15,7 +15,11 @@ export function useInviteUserMutation() {
     onSuccess: (result) => {
       if (!result.success) return
 
-      runInBackground(queryClient.invalidateQueries({ queryKey: usersQueryKey }))
+      const usersInvalidation = queryClient.invalidateQueries({
+        queryKey: usersQueryKey,
+      })
+
+      runInBackground(usersInvalidation)
       toast.success(`Invitation sent to ${result.email}`)
     },
     onError: () => {
@@ -30,10 +34,15 @@ export function useUpdateUserMutation() {
   return useMutation({
     mutationFn: updateUser,
     onSuccess: (updatedUser: User) => {
-      queryClient.setQueryData<User[]>(usersQueryKey, (users) =>
-        users?.map((user) => (user.id === updatedUser.id ? updatedUser : user)) ??
-        [],
-      )
+      queryClient.setQueryData<User[]>(usersQueryKey, (users) => {
+        if (!users) return []
+
+        return users.map((user) => {
+          if (user.id !== updatedUser.id) return user
+
+          return updatedUser
+        })
+      })
       toast.success(`${updatedUser.name} updated`)
     },
     onError: () => {
