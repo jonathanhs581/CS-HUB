@@ -1,5 +1,5 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef } from 'react'
 import type { ReactNode } from 'react'
-import { createContext, useContext, useEffect, useMemo, useRef } from 'react'
 import { useAuth as useClerkAuth } from '@clerk/clerk-react'
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { io, type Socket } from 'socket.io-client'
@@ -57,6 +57,39 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
 
   queryClientRef.current = queryClient
 
+  const reconnectAttemptsRef = useRef(0)
+  const maxReconnectAttempts = 2
+
+  const attemptSessionRecovery = useCallback(async () => {
+    const socket = socketRef.current
+    if (!socket) return
+
+    try {
+      const token = await getToken()
+      if (token) {
+        socket.auth = { token }
+        socket.connect()
+
+        return
+      }
+    } catch {}
+
+    reconnectAttemptsRef.current += 1
+
+    if (reconnectAttemptsRef.current >= maxReconnectAttempts) {
+      toast.error('Session expired', {
+        description: 'Your session has expired. Please sign in again.',
+        duration: 0,
+        action: {
+          label: 'Sign in',
+          onClick: () => {
+            runInBackground(signOut())
+          },
+        },
+      })
+    }
+  }, [getToken, signOut])
+
   useEffect(() => {
     if (!isLoaded || !isSignedIn) {
       socketRef.current?.disconnect()
@@ -65,6 +98,8 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
 
       return
     }
+
+    reconnectAttemptsRef.current = 0
 
     const socket = io(API_BASE, {
       auth: async (callback) => {
@@ -82,6 +117,7 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
 
     socket.on('connect', () => {
       connectedRef.current = true
+      reconnectAttemptsRef.current = 0
     })
 
     socket.on('disconnect', () => {
@@ -92,7 +128,7 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
       connectedRef.current = false
 
       if (error.message === 'Unauthorized') {
-        runInBackground(signOut())
+        runInBackground(attemptSessionRecovery())
       }
     })
 
@@ -221,7 +257,7 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
       socketRef.current = null
       connectedRef.current = false
     }
-  }, [getToken, isLoaded, isSignedIn, signOut])
+  }, [attemptSessionRecovery, getToken, isLoaded, isSignedIn])
 
   const value = useMemo<RealtimeContextValue>(
     () => ({

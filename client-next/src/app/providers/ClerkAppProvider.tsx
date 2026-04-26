@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { useEffect } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import { ClerkProvider, useAuth as useClerkAuth } from '@clerk/clerk-react'
 import { AlertCircleIcon } from 'lucide-react'
 
@@ -11,8 +11,20 @@ type ClerkAppProviderProps = {
   children: ReactNode
 }
 
+const KEEPALIVE_INTERVAL_MS = 5 * 60 * 1000
+
 function ClerkTokenBridge() {
   const { getToken, isSignedIn } = useClerkAuth()
+  const getTokenRef = useRef(getToken)
+  getTokenRef.current = getToken
+
+  const refreshSessionToken = useCallback(async () => {
+    if (!document.hidden) {
+      try {
+        await getTokenRef.current()
+      } catch {}
+    }
+  }, [])
 
   useEffect(() => {
     if (!isSignedIn) {
@@ -32,7 +44,30 @@ function ClerkTokenBridge() {
     }
   }, [getToken, isSignedIn])
 
+  useEffect(() => {
+    if (!isSignedIn) return
+
+    const intervalId = window.setInterval(refreshSessionToken, KEEPALIVE_INTERVAL_MS)
+
+    function handleVisibilityChange() {
+      if (!document.hidden) {
+        runInBackground(refreshSessionToken())
+      }
+    }
+
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+
+    return () => {
+      window.clearInterval(intervalId)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+    }
+  }, [isSignedIn, refreshSessionToken])
+
   return null
+}
+
+function runInBackground(promise: Promise<unknown>) {
+  promise.catch(() => {})
 }
 
 function ClerkConfigurationScreen() {
