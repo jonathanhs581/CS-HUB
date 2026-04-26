@@ -66,6 +66,14 @@ const statusToneClasses: Record<AppUserStatus, string> = {
   online: 'bg-primary',
 }
 
+const statusBgClasses: Record<AppUserStatus, string> = {
+  away: 'border-amber-500/20 bg-amber-500/10 text-amber-700 dark:text-amber-400',
+  dinner: 'border-violet-500/20 bg-violet-500/10 text-violet-700 dark:text-violet-400',
+  lunch: 'border-orange-500/20 bg-orange-500/10 text-orange-700 dark:text-orange-400',
+  offline: 'border-border bg-muted/50 text-muted-foreground',
+  online: 'border-primary/20 bg-primary/10 text-primary',
+}
+
 function getInitialSidebarOpen() {
   if (typeof window === 'undefined') return false
 
@@ -145,7 +153,12 @@ export function AppShell({ children }: AppShellProps) {
 
           <div className="flex items-center gap-2">
             {user?.role === 'agent' ? (
-              <div className="flex items-center gap-2 rounded-md border border-border bg-card px-2 py-1">
+              <div
+                className={cn(
+                  'flex items-center gap-2 rounded-md border px-2 py-1 transition-colors',
+                  statusBgClasses[user.status],
+                )}
+              >
                 <span
                   className={cn(
                     'size-2 rounded-full',
@@ -158,7 +171,7 @@ export function AppShell({ children }: AppShellProps) {
                   value={user.status}
                 >
                   <SelectTrigger
-                    className="h-7 min-w-24 border-0 bg-transparent px-0 shadow-none focus-visible:ring-0"
+                    className="h-7 min-w-24 border-0 bg-transparent px-0 shadow-none hover:bg-transparent focus-visible:ring-0 dark:bg-transparent dark:hover:bg-transparent"
                     size="sm"
                   >
                     <SelectValue />
@@ -172,7 +185,7 @@ export function AppShell({ children }: AppShellProps) {
                   </SelectContent>
                 </Select>
                 {statusDuration ? (
-                  <span className="hidden border-l border-border pl-2 text-xs text-muted-foreground tabular-nums md:inline">
+                  <span className="hidden border-l border-current/20 pl-2 text-xs opacity-80 tabular-nums md:inline">
                     {statusDuration}
                   </span>
                 ) : null}

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   AlertTriangleIcon,
   FileTextIcon,
@@ -11,6 +11,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useSlaSettingsQuery } from '@/features/settings/queries'
 import type { Contact } from '@/features/sessions/types'
 import { runInBackground } from '@/lib/async'
 import { cn } from '@/lib/utils'
@@ -36,6 +37,11 @@ type MessageThreadPanelProps = {
 
 type ThreadHeaderProps = {
   contact: Contact
+}
+
+type SlaTimerProps = {
+  assignedAt: number | null | undefined
+  isClosed: boolean
 }
 
 type MessageListProps = {
@@ -109,6 +115,8 @@ export function MessageThreadPanel({ contact }: MessageThreadPanelProps) {
 }
 
 function ThreadHeader({ contact }: ThreadHeaderProps) {
+  const isClosed = contact.ticket_status === 'closed'
+
   return (
     <div className="flex min-h-14 items-center justify-between gap-4 px-4 py-1 sm:px-6">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -124,11 +132,12 @@ function ThreadHeader({ contact }: ThreadHeaderProps) {
         {contact.ticket_status ? (
           <Badge
             className="capitalize"
-            variant={contact.ticket_status === 'closed' ? 'secondary' : 'default'}
+            variant={isClosed ? 'secondary' : 'default'}
           >
             {contact.ticket_status}
           </Badge>
         ) : null}
+        <SlaTimer assignedAt={contact.assigned_at} isClosed={isClosed} />
       </div>
       <div className="flex shrink-0 items-center gap-2">
         <ChatQuickActionsMenu contact={contact} />
@@ -136,6 +145,91 @@ function ThreadHeader({ contact }: ThreadHeaderProps) {
       </div>
     </div>
   )
+}
+
+function SlaTimer({ assignedAt, isClosed }: SlaTimerProps) {
+  const [elapsedSeconds, setElapsedSeconds] = useState(0)
+  const slaSettingsQuery = useSlaSettingsQuery()
+  const slaSettings = slaSettingsQuery.data
+  const yellowSeconds = (slaSettings?.slaYellowMins ?? 15) * 60
+  const redSeconds = (slaSettings?.slaRedMins ?? 60) * 60
+  const isWarning = elapsedSeconds >= yellowSeconds
+  const isBreached = elapsedSeconds >= redSeconds
+  const label = getSlaLabel({ isBreached, isWarning })
+  const display = formatSlaElapsed(elapsedSeconds)
+
+  useEffect(() => {
+    if (!assignedAt || isClosed) {
+      setElapsedSeconds(0)
+      return
+    }
+
+    const assignedAtSeconds = assignedAt
+
+    function updateElapsedSeconds() {
+      const nowSeconds = Math.floor(Date.now() / 1000)
+      setElapsedSeconds(Math.max(0, nowSeconds - assignedAtSeconds))
+    }
+
+    updateElapsedSeconds()
+    const timer = window.setInterval(updateElapsedSeconds, 1000)
+
+    return () => {
+      window.clearInterval(timer)
+    }
+  }, [assignedAt, isClosed])
+
+  if (!assignedAt || isClosed) return null
+
+  return (
+    <div
+      className={cn(
+        'inline-flex items-center gap-1.5 rounded-md border px-2 py-1 text-xs tabular-nums',
+        isBreached && 'border-destructive/40 text-destructive',
+        isWarning && !isBreached && 'border-amber-500/40 text-amber-700',
+        !isWarning && 'border-primary/30 text-primary',
+      )}
+    >
+      <span
+        className={cn(
+          'size-1.5 rounded-full',
+          isBreached && 'bg-destructive',
+          isWarning && !isBreached && 'bg-amber-500',
+          !isWarning && 'bg-primary',
+          isWarning && 'animate-pulse',
+        )}
+      />
+      <span className="font-mono font-semibold">{display}</span>
+      <span className="hidden text-[10px] font-medium uppercase sm:inline">
+        {label}
+      </span>
+    </div>
+  )
+}
+
+function formatSlaElapsed(totalSeconds: number) {
+  const hours = Math.floor(totalSeconds / 3600)
+  const minutes = Math.floor((totalSeconds % 3600) / 60)
+  const seconds = totalSeconds % 60
+  const paddedMinutes = String(minutes).padStart(2, '0')
+  const paddedSeconds = String(seconds).padStart(2, '0')
+
+  if (hours > 0) return `${hours}:${paddedMinutes}:${paddedSeconds}`
+
+  return `${paddedMinutes}:${paddedSeconds}`
+}
+
+function getSlaLabel({
+  isBreached,
+  isWarning,
+}: {
+  isBreached: boolean
+  isWarning: boolean
+}) {
+  if (isBreached) return 'Breached'
+  if (isWarning) return 'Warning'
+
+  return 'On time'
 }
 
 function MessageList({ messages }: MessageListProps) {
