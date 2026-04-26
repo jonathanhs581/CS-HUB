@@ -32,7 +32,6 @@ export function AuthPageShell({
   return (
     <main className="grid min-h-svh bg-background text-foreground lg:grid-cols-[minmax(0,1fr)_560px]">
       <section className="relative hidden overflow-hidden border-r border-border bg-card/35 lg:flex">
-        <div className="absolute inset-0 bg-[linear-gradient(135deg,rgba(255,255,255,0.04),transparent_50%),radial-gradient(circle_at_top_left,rgba(255,255,255,0.08),transparent_38%)]" />
         <div className="relative flex w-full flex-col justify-between p-10 xl:p-14">
           <div className="grid gap-4">
             <p className="text-xs font-semibold uppercase tracking-[0.2em] text-muted-foreground">

@@ -13,7 +13,8 @@ export function useAssignQueueTicketMutation() {
 
   return useMutation({
     mutationFn: assignQueueTicket,
-    onSuccess: (_result, variables) => {
+    onSuccess: (result, variables) => {
+      void result
       void queryClient.invalidateQueries({ queryKey: ['monitoring'] })
       void queryClient.invalidateQueries({
         queryKey: assignedContactsQueryKey({

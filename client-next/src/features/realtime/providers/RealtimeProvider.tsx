@@ -176,7 +176,8 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
       void invalidateAssignedContacts(queryClientRef.current, event.sessionId)
     })
 
-    socket.on('user-status-update', (_event: UserStatusUpdateEvent) => {
+    socket.on('user-status-update', (event: UserStatusUpdateEvent) => {
+      void event
       void queryClientRef.current.invalidateQueries({ queryKey: ['users'] })
       void queryClientRef.current.invalidateQueries({ queryKey: ['monitoring'] })
     })

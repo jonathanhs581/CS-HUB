@@ -282,7 +282,11 @@ function ContactRow({
   )
 }
 
-function EmptyContacts({ title }: { title: string }) {
+type EmptyContactsProps = {
+  title: string
+}
+
+function EmptyContacts({ title }: EmptyContactsProps) {
   return (
     <div className="grid place-items-center px-4 py-14 text-center sm:px-5">
       <div className="grid max-w-52 gap-3">
