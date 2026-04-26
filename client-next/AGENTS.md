@@ -31,6 +31,7 @@ This folder is the new migration client for Power AI. Keep the existing `../clie
 - Avoid complex inline event handlers. Extract download logic, multi-query refreshes, and mutation preparation into named functions.
 - Avoid hard-to-read inline ternaries or destructuring inside complex conditions. Use intermediate variables with clear names when the expression has business meaning.
 - Use Zustand with the `immer` middleware for app and feature stores.
+- Use TanStack Form for editable forms and submit handlers. Keep transient non-form interaction state in Zustand when it needs to survive component boundaries or contact/session switches.
 
 ## Styling
 

@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
+import { useForm } from '@tanstack/react-form'
 import { LoaderCircleIcon } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -31,34 +32,81 @@ type CannedResponseFormDialogProps = {
   response?: CannedResponse | null
 }
 
+function getCannedResponseFormValues(
+  response?: CannedResponse | null,
+): CannedResponseInput {
+  if (!response) return emptyCannedResponseInput
+
+  return {
+    category: response.category ?? 'umum',
+    content: response.content,
+    session_id: response.sessionId,
+    shortcut: response.shortcut,
+    title: response.title,
+  }
+}
+
+function canSubmitCannedResponseForm(
+  value: CannedResponseInput,
+  isPending: boolean,
+) {
+  return Boolean(
+    value.title.trim() &&
+      value.shortcut.trim() &&
+      value.content.trim() &&
+      !isPending,
+  )
+}
+
 export function CannedResponseFormDialog({
   onOpenChange,
   open,
   response,
 }: CannedResponseFormDialogProps) {
-  const [form, setForm] = useState<CannedResponseInput>(emptyCannedResponseInput)
   const createMutation = useCreateCannedResponseMutation()
   const updateMutation = useUpdateCannedResponseMutation()
   const sessionsQuery = useSessionsQuery()
   const isEditing = Boolean(response)
   const isPending = createMutation.isPending || updateMutation.isPending
-  const canSubmit =
-    form.title.trim() && form.shortcut.trim() && form.content.trim() && !isPending
   const responseCategory = response?.category
   const responseContent = response?.content
+  const responseId = response?.id
   const responseSessionId = response?.sessionId
   const responseShortcut = response?.shortcut
   const responseTitle = response?.title
+  const form = useForm({
+    defaultValues: getCannedResponseFormValues(response),
+    onSubmit: ({ value }) => {
+      if (!canSubmitCannedResponseForm(value, isPending)) return
+
+      const input = {
+        ...value,
+        content: value.content.trim(),
+        shortcut: value.shortcut.trim(),
+        title: value.title.trim(),
+      }
+
+      if (responseId) {
+        updateMutation.mutate(
+          { id: responseId, input },
+          { onSuccess: () => onOpenChange(false) },
+        )
+        return
+      }
+
+      createMutation.mutate(input, { onSuccess: () => onOpenChange(false) })
+    },
+  })
 
   useEffect(() => {
     if (!open) return
 
     if (!isEditing) {
-      setForm(emptyCannedResponseInput)
+      form.reset(emptyCannedResponseInput)
       return
     }
 
-    setForm({
+    form.reset({
       category: responseCategory ?? 'umum',
       content: responseContent ?? '',
       session_id: responseSessionId ?? '',
@@ -75,27 +123,6 @@ export function CannedResponseFormDialog({
     responseTitle,
   ])
 
-  function submitForm() {
-    if (!canSubmit) return
-
-    const input = {
-      ...form,
-      content: form.content.trim(),
-      shortcut: form.shortcut.trim(),
-      title: form.title.trim(),
-    }
-
-    if (response) {
-      updateMutation.mutate(
-        { id: response.id, input },
-        { onSuccess: () => onOpenChange(false) },
-      )
-      return
-    }
-
-    createMutation.mutate(input, { onSuccess: () => onOpenChange(false) })
-  }
-
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>
       <DialogContent className="sm:max-w-lg">
@@ -108,99 +135,130 @@ export function CannedResponseFormDialog({
 
         <form
           className="grid gap-4"
-          onSubmit={(event) => {
+          onSubmit={async (event) => {
             event.preventDefault()
-            submitForm()
+            event.stopPropagation()
+            await form.handleSubmit()
           }}
         >
-          <div className="grid gap-2">
-            <Label htmlFor="canned-title">Title</Label>
-            <Input
-              id="canned-title"
-              onChange={(event) => setForm({ ...form, title: event.target.value })}
-              value={form.title}
-            />
-          </div>
+          <form.Field
+            name="title"
+            children={(field) => (
+              <div className="grid gap-2">
+                <Label htmlFor="canned-title">Title</Label>
+                <Input
+                  id="canned-title"
+                  onBlur={field.handleBlur}
+                  onChange={(event) => field.handleChange(event.target.value)}
+                  value={field.state.value}
+                />
+              </div>
+            )}
+          />
 
-          <div className="grid gap-2">
-            <Label htmlFor="canned-shortcut">Shortcut</Label>
-            <Input
-              id="canned-shortcut"
-              onChange={(event) =>
-                setForm({ ...form, shortcut: event.target.value })
-              }
-              value={form.shortcut}
-            />
-          </div>
+          <form.Field
+            name="shortcut"
+            children={(field) => (
+              <div className="grid gap-2">
+                <Label htmlFor="canned-shortcut">Shortcut</Label>
+                <Input
+                  id="canned-shortcut"
+                  onBlur={field.handleBlur}
+                  onChange={(event) => field.handleChange(event.target.value)}
+                  value={field.state.value}
+                />
+              </div>
+            )}
+          />
 
-          <div className="grid gap-2">
-            <Label htmlFor="canned-content">Content</Label>
-            <Textarea
-              id="canned-content"
-              onChange={(event) =>
-                setForm({ ...form, content: event.target.value })
-              }
-              rows={5}
-              value={form.content}
-            />
-          </div>
+          <form.Field
+            name="content"
+            children={(field) => (
+              <div className="grid gap-2">
+                <Label htmlFor="canned-content">Content</Label>
+                <Textarea
+                  id="canned-content"
+                  onBlur={field.handleBlur}
+                  onChange={(event) => field.handleChange(event.target.value)}
+                  rows={5}
+                  value={field.state.value}
+                />
+              </div>
+            )}
+          />
 
           <div className="grid gap-2 sm:grid-cols-2">
-            <div className="grid gap-2">
-              <Label htmlFor="canned-category">Category</Label>
-              <select
-                className="h-8 rounded-lg border border-input bg-background px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
-                id="canned-category"
-                onChange={(event) =>
-                  setForm({ ...form, category: event.target.value })
-                }
-                value={form.category}
-              >
-                {cannedCategoryOptions.map((category) => (
-                  <option key={category} value={category}>
-                    {category}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <form.Field
+              name="category"
+              children={(field) => (
+                <div className="grid gap-2">
+                  <Label htmlFor="canned-category">Category</Label>
+                  <select
+                    className="h-8 rounded-lg border border-input bg-background px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+                    id="canned-category"
+                    onBlur={field.handleBlur}
+                    onChange={(event) => field.handleChange(event.target.value)}
+                    value={field.state.value}
+                  >
+                    {cannedCategoryOptions.map((category) => (
+                      <option key={category} value={category}>
+                        {category}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            />
 
-            <div className="grid gap-2">
-              <Label htmlFor="canned-session">Session</Label>
-              <select
-                className="h-8 rounded-lg border border-input bg-background px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
-                id="canned-session"
-                onChange={(event) =>
-                  setForm({
-                    ...form,
-                    session_id: event.target.value || null,
-                  })
-                }
-                value={form.session_id ?? ''}
-              >
-                <option value="">All sessions</option>
-                {(sessionsQuery.data ?? []).map((session) => (
-                  <option key={session.id} value={session.id}>
-                    {session.name}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <form.Field
+              name="session_id"
+              children={(field) => (
+                <div className="grid gap-2">
+                  <Label htmlFor="canned-session">Session</Label>
+                  <select
+                    className="h-8 rounded-lg border border-input bg-background px-2.5 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+                    id="canned-session"
+                    onBlur={field.handleBlur}
+                    onChange={(event) =>
+                      field.handleChange(event.target.value || null)
+                    }
+                    value={field.state.value ?? ''}
+                  >
+                    <option value="">All sessions</option>
+                    {(sessionsQuery.data ?? []).map((session) => (
+                      <option key={session.id} value={session.id}>
+                        {session.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+            />
           </div>
-        </form>
 
-        <DialogFooter>
-          <Button
-            onClick={() => onOpenChange(false)}
-            type="button"
-            variant="outline"
-          >
-            Cancel
-          </Button>
-          <Button disabled={!canSubmit} onClick={submitForm} type="button">
-            {isPending ? <LoaderCircleIcon className="size-4 animate-spin" /> : null}
-            Save
-          </Button>
-        </DialogFooter>
+          <DialogFooter>
+            <Button
+              onClick={() => onOpenChange(false)}
+              type="button"
+              variant="outline"
+            >
+              Cancel
+            </Button>
+            <form.Subscribe
+              selector={(state) =>
+                canSubmitCannedResponseForm(state.values, isPending)
+              }
+              children={(canSubmit) => (
+                <Button disabled={!canSubmit} type="submit">
+                  {isPending ? (
+                    <LoaderCircleIcon className="size-4 animate-spin" />
+                  ) : null}
+                  Save
+                </Button>
+              )}
+            />
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   )

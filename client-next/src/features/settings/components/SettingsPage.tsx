@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo } from 'react'
 import { formatDistanceToNow } from 'date-fns'
+import { useForm, useStore } from '@tanstack/react-form'
 import {
   LoaderCircleIcon,
   RefreshCwIcon,
@@ -54,6 +55,22 @@ type AgentWorkloadRowProps = {
   agent: AgentWorkload
 }
 
+function getSettingsFormValues({
+  maxTicketsPerAgent,
+  slaRedMins,
+  slaYellowMins,
+}: {
+  maxTicketsPerAgent?: number
+  slaRedMins?: number
+  slaYellowMins?: number
+}): SettingsFormState {
+  return {
+    maxTicketsPerAgent: String(maxTicketsPerAgent ?? 20),
+    slaRedMins: String(slaRedMins ?? 60),
+    slaYellowMins: String(slaYellowMins ?? 15),
+  }
+}
+
 const statusMeta: Record<AppUserStatus, StatusMeta> = {
   away: { label: 'Away', tone: 'bg-amber-500' },
   dinner: { label: 'Dinner', tone: 'bg-violet-500' },
@@ -104,18 +121,21 @@ export function SettingsPage() {
   const updateSettingsMutation = useUpdateSystemSettingsMutation()
   const settings = settingsQuery.data
   const workload = workloadQuery.data
-  const [formState, setFormState] = useState<SettingsFormState>({
-    maxTicketsPerAgent: '20',
-    slaRedMins: '60',
-    slaYellowMins: '15',
+  const settingsForm = useForm({
+    defaultValues: getSettingsFormValues({
+      maxTicketsPerAgent: settings?.maxTicketsPerAgent,
+      slaRedMins: settings?.slaRedMins,
+      slaYellowMins: settings?.slaYellowMins,
+    }),
   })
+  const formState = useStore(settingsForm.store, (state) => state.values)
 
   const maxTicketsPerAgent = settings?.maxTicketsPerAgent
   const slaYellowMins = settings?.slaYellowMins
   const slaRedMins = settings?.slaRedMins
 
   useEffect(() => {
-    setFormState({
+    settingsForm.reset({
       maxTicketsPerAgent: String(maxTicketsPerAgent ?? 20),
       slaRedMins: String(slaRedMins ?? 60),
       slaYellowMins: String(slaYellowMins ?? 15),
@@ -217,18 +237,21 @@ export function SettingsPage() {
                   <div className="grid gap-3 sm:max-w-sm">
                     <Label htmlFor="max-tickets">Maximum tickets per agent</Label>
                     <div className="flex gap-2">
-                      <Input
-                        id="max-tickets"
-                        max={100}
-                        min={1}
-                        onChange={(event) =>
-                          setFormState((current) => ({
-                            ...current,
-                            maxTicketsPerAgent: event.target.value,
-                          }))
-                        }
-                        type="number"
-                        value={formState.maxTicketsPerAgent}
+                      <settingsForm.Field
+                        name="maxTicketsPerAgent"
+                        children={(field) => (
+                          <Input
+                            id="max-tickets"
+                            max={100}
+                            min={1}
+                            onBlur={field.handleBlur}
+                            onChange={(event) =>
+                              field.handleChange(event.target.value)
+                            }
+                            type="number"
+                            value={field.state.value}
+                          />
+                        )}
                       />
                       <Button
                         disabled={
@@ -274,18 +297,21 @@ export function SettingsPage() {
                     <div className="grid gap-2">
                       <Label htmlFor="sla-yellow">Warning threshold</Label>
                       <div className="flex items-center gap-2">
-                        <Input
-                          id="sla-yellow"
-                          max={1440}
-                          min={1}
-                          onChange={(event) =>
-                            setFormState((current) => ({
-                              ...current,
-                              slaYellowMins: event.target.value,
-                            }))
-                          }
-                          type="number"
-                          value={formState.slaYellowMins}
+                        <settingsForm.Field
+                          name="slaYellowMins"
+                          children={(field) => (
+                            <Input
+                              id="sla-yellow"
+                              max={1440}
+                              min={1}
+                              onBlur={field.handleBlur}
+                              onChange={(event) =>
+                                field.handleChange(event.target.value)
+                              }
+                              type="number"
+                              value={field.state.value}
+                            />
+                          )}
                         />
                         <span className="text-sm text-muted-foreground">
                           minutes
@@ -295,18 +321,21 @@ export function SettingsPage() {
                     <div className="grid gap-2">
                       <Label htmlFor="sla-red">Breached threshold</Label>
                       <div className="flex items-center gap-2">
-                        <Input
-                          id="sla-red"
-                          max={1440}
-                          min={1}
-                          onChange={(event) =>
-                            setFormState((current) => ({
-                              ...current,
-                              slaRedMins: event.target.value,
-                            }))
-                          }
-                          type="number"
-                          value={formState.slaRedMins}
+                        <settingsForm.Field
+                          name="slaRedMins"
+                          children={(field) => (
+                            <Input
+                              id="sla-red"
+                              max={1440}
+                              min={1}
+                              onBlur={field.handleBlur}
+                              onChange={(event) =>
+                                field.handleChange(event.target.value)
+                              }
+                              type="number"
+                              value={field.state.value}
+                            />
+                          )}
                         />
                         <span className="text-sm text-muted-foreground">
                           minutes

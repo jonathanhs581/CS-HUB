@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect } from 'react'
+import { useForm, useStore } from '@tanstack/react-form'
 import { CheckCircle2Icon, LoaderCircleIcon, SmartphoneIcon } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -16,7 +17,6 @@ import { useCreateSessionMutation } from '../mutations'
 import { useDashboardStore } from '../stores/dashboard.store'
 
 export function SessionQrDialog() {
-  const [name, setName] = useState('')
   const createSessionMutation = useCreateSessionMutation()
   const closeQrDialog = useDashboardStore((state) => state.closeQrDialog)
   const openQrDialog = useDashboardStore((state) => state.openQrDialog)
@@ -25,21 +25,35 @@ export function SessionQrDialog() {
   const qrSessionId = useDashboardStore((state) => state.qrSessionId)
   const qrStatus = useDashboardStore((state) => state.qrStatus)
   const isExistingSessionFlow = Boolean(qrSessionId)
-  const canCreate = name.trim().length > 0 && !createSessionMutation.isPending
+  const form = useForm({
+    defaultValues: { name: '' },
+    onSubmit: ({ value }) => {
+      const trimmedName = value.name.trim()
+      if (!trimmedName) return
 
-  function createSession() {
-    const trimmedName = name.trim()
-    if (!trimmedName) return
-
-    createSessionMutation.mutate(
-      { name: trimmedName },
-      {
-        onSuccess: (session) => {
-          openQrDialog(session.id)
-          setName('')
+      createSessionMutation.mutate(
+        { name: trimmedName },
+        {
+          onSuccess: (session) => {
+            openQrDialog(session.id)
+            form.reset({ name: '' })
+          },
         },
-      },
-    )
+      )
+    },
+  })
+  const formValues = useStore(form.store, (state) => state.values)
+  const canCreate =
+    formValues.name.trim().length > 0 && !createSessionMutation.isPending
+
+  useEffect(() => {
+    if (qrDialogOpen) return
+
+    form.reset({ name: '' })
+  }, [qrDialogOpen])
+
+  async function createSession() {
+    await form.handleSubmit()
   }
 
   return (
@@ -84,16 +98,23 @@ export function SessionQrDialog() {
         ) : (
           <form
             className="grid gap-3"
-            onSubmit={(event) => {
+            onSubmit={async (event) => {
               event.preventDefault()
-              createSession()
+              event.stopPropagation()
+              await createSession()
             }}
           >
-            <Input
-              autoFocus
-              onChange={(event) => setName(event.target.value)}
-              placeholder="Session name"
-              value={name}
+            <form.Field
+              name="name"
+              children={(field) => (
+                <Input
+                  autoFocus
+                  onBlur={field.handleBlur}
+                  onChange={(event) => field.handleChange(event.target.value)}
+                  placeholder="Session name"
+                  value={field.state.value}
+                />
+              )}
             />
           </form>
         )}

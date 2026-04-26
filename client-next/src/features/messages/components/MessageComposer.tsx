@@ -1,5 +1,6 @@
 import { PaperclipIcon, SendIcon, ZapIcon } from 'lucide-react'
-import { useRef } from 'react'
+import { useEffect, useRef } from 'react'
+import { useForm, useStore } from '@tanstack/react-form'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
@@ -28,6 +29,7 @@ type MessageComposerProps = {
 
 type CannedResponsePickerProps = {
   draftKey: string
+  onSelectResponse: (response: CannedResponse) => void
   responses: CannedResponse[]
 }
 
@@ -52,23 +54,33 @@ export function MessageComposer({ contact }: MessageComposerProps) {
   })
   const sendMediaMessageMutation = useSendMediaMessageMutation()
   const { sendMessage } = useRealtime()
-  const trimmedDraft = draft.trim()
   const isClosed = contact.ticket_status === 'closed'
   const isUploading = sendMediaMessageMutation.isPending
+  const form = useForm({
+    defaultValues: { text: draft },
+    onSubmit: ({ value }) => {
+      const trimmedText = value.text.trim()
+      if (!trimmedText || isClosed) return
 
-  function submitMessage() {
-    if (!trimmedDraft || isClosed) return
+      sendMessage({
+        jid: contact.jid,
+        sessionId: contact.session_id,
+        text: trimmedText,
+      })
+      clearDraft(draftKey)
+      form.reset({ text: '' })
+      toast.message('Message queued')
+    },
+  })
+  const formValues = useStore(form.store, (state) => state.values)
+  const trimmedDraft = formValues.text.trim()
 
-    sendMessage({
-      jid: contact.jid,
-      sessionId: contact.session_id,
-      text: trimmedDraft,
-    })
-    clearDraft(draftKey)
-    toast.message('Message queued')
-  }
+  useEffect(() => {
+    form.reset({ text: draft })
+  }, [draftKey])
 
   function updateDraft(value: string) {
+    form.setFieldValue('text', value)
     setDraft(draftKey, value)
 
     if (value.startsWith('/')) {
@@ -78,6 +90,16 @@ export function MessageComposer({ contact }: MessageComposerProps) {
       setCannedOpen(draftKey, false)
       setCannedQuery(draftKey, '')
     }
+  }
+
+  async function submitMessage() {
+    await form.handleSubmit()
+  }
+
+  function selectCannedResponse(response: CannedResponse) {
+    updateDraft(response.content)
+    setCannedQuery(draftKey, '')
+    setCannedOpen(draftKey, false)
   }
 
   function sendMedia(file: File) {
@@ -94,7 +116,10 @@ export function MessageComposer({ contact }: MessageComposerProps) {
         sessionId: contact.session_id,
       },
       {
-        onSuccess: () => clearDraft(draftKey),
+        onSuccess: () => {
+          clearDraft(draftKey)
+          form.reset({ text: '' })
+        },
       },
     )
   }
@@ -103,30 +128,38 @@ export function MessageComposer({ contact }: MessageComposerProps) {
     <div className="grid gap-2 bg-background px-4 py-3 sm:px-6">
       <CannedResponsePicker
         draftKey={draftKey}
+        onSelectResponse={selectCannedResponse}
         responses={cannedResponsesQuery.data ?? []}
       />
       <form
         className="flex items-end gap-2"
-        onSubmit={(event) => {
+        onSubmit={async (event) => {
           event.preventDefault()
-          submitMessage()
+          event.stopPropagation()
+          await submitMessage()
         }}
       >
-        <Textarea
-          className="max-h-32 min-h-10 resize-none"
-          disabled={isClosed}
-          onChange={(event) => updateDraft(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && !event.shiftKey) {
-              event.preventDefault()
-              submitMessage()
-            }
-          }}
-          placeholder={
-            isClosed ? 'Closed tickets cannot be replied to' : 'Write a message'
-          }
-          rows={1}
-          value={draft}
+        <form.Field
+          name="text"
+          children={(field) => (
+            <Textarea
+              className="max-h-32 min-h-10 resize-none"
+              disabled={isClosed}
+              onBlur={field.handleBlur}
+              onChange={(event) => updateDraft(event.target.value)}
+              onKeyDown={async (event) => {
+                if (event.key === 'Enter' && !event.shiftKey) {
+                  event.preventDefault()
+                  await submitMessage()
+                }
+              }}
+              placeholder={
+                isClosed ? 'Closed tickets cannot be replied to' : 'Write a message'
+              }
+              rows={1}
+              value={field.state.value}
+            />
+          )}
         />
         <input
           accept={acceptedMediaTypes}
@@ -163,6 +196,7 @@ export function MessageComposer({ contact }: MessageComposerProps) {
 
 function CannedResponsePicker({
   draftKey,
+  onSelectResponse,
   responses,
 }: CannedResponsePickerProps) {
   const cannedOpen = useMessageComposerStore(
@@ -173,13 +207,6 @@ function CannedResponsePicker({
   )
   const setCannedOpen = useMessageComposerStore((state) => state.setCannedOpen)
   const setCannedQuery = useMessageComposerStore((state) => state.setCannedQuery)
-  const setDraft = useMessageComposerStore((state) => state.setDraft)
-
-  function selectResponse(response: CannedResponse) {
-    setDraft(draftKey, response.content)
-    setCannedQuery(draftKey, '')
-    setCannedOpen(draftKey, false)
-  }
 
   return (
     <div className="grid gap-2">
@@ -207,7 +234,7 @@ function CannedResponsePicker({
                 {responses.map((response) => (
                   <CommandItem
                     key={response.id}
-                    onSelect={() => selectResponse(response)}
+                    onSelect={() => onSelectResponse(response)}
                     value={`${response.shortcut} ${response.title} ${response.content}`}
                   >
                     <span className="grid min-w-0 gap-0.5">
