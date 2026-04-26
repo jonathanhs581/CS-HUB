@@ -85,9 +85,18 @@ export function getAuditTarget(log: AuditLog) {
 
 export function formatIpAddress(ipAddress: string | null) {
   if (!ipAddress) return '-'
-  if (ipAddress === '::1') return 'localhost'
+  const normalizedIpAddress = ipAddress.trim()
+  const ipv4MappedPrefix = '::ffff:'
 
-  return ipAddress
+  if (normalizedIpAddress === '::1') return 'localhost'
+  if (normalizedIpAddress === `${ipv4MappedPrefix}127.0.0.1`) {
+    return 'localhost'
+  }
+  if (normalizedIpAddress.startsWith(ipv4MappedPrefix)) {
+    return normalizedIpAddress.slice(ipv4MappedPrefix.length)
+  }
+
+  return normalizedIpAddress
 }
 
 export function escapeCsvValue(value: string | number | null | undefined) {

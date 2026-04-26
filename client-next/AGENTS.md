@@ -32,6 +32,8 @@ This folder contains the Power AI React client. Keep the existing `../client` an
 - Avoid hard-to-read inline ternaries or destructuring inside complex conditions. Use intermediate variables with clear names when the expression has business meaning.
 - Use Zustand with the `immer` middleware for app and feature stores.
 - Use TanStack Form with Zod schemas for editable forms and submit handlers. Keep transient non-form interaction state in Zustand when it needs to survive component boundaries or contact/session switches.
+- Keep keyboard interactions predictable. In the chat composer, `/shortcut` templates should expand on Enter or Tab when a match exists; Enter should not send the raw slash command first.
+- Prefer reading current input values from the event target inside keyboard handlers when the handler depends on the exact text being typed. Store/form state can lag during keydown.
 
 ## Styling
 
@@ -48,6 +50,13 @@ This folder contains the Power AI React client. Keep the existing `../client` an
 - If a generated primitive truly needs to change at the source level, prefer regenerating it through the shadcn CLI or replacing it deliberately instead of patching the generated file in place.
 - Custom components are allowed when they express product-specific composition or behavior. Put them outside `src/components/ui` and style them with Tailwind using shadcn tokens such as `bg-background`, `bg-card`, `text-muted-foreground`, `border-border`, `ring-ring`, and semantic variants.
 - If custom reusable UI is needed, choose a deliberate location based on ownership: `components/layout`, a feature-local `components` folder, or a purpose-named folder such as `components/feedback` or `components/data-display`.
+- Use `cn` from `@/lib/utils` for conditional Tailwind classes instead of hand-built conditional strings when classes depend on state.
+- Keep operational screens compact. Avoid oversized headers, repeated explanatory copy, and stacked title/subtitle blocks when a single row or small label will do.
+- Do not show redundant client/contact names in multiple places. If the selected item is already obvious from the list or context, prioritize actions, status, and useful metadata.
+- Loading states should be quiet and proportional. Prefer three compact skeleton rows for lists, or a small focused placeholder for panels. Avoid noisy spinners and large fake layouts unless the page needs a full-screen initial state.
+- Toasts should follow the app theme. Do not use full green/red toast backgrounds; use the normal surface with subtle status accents such as an icon or small border.
+- Use shadcn sidebar primitives for app navigation. Default the desktop sidebar to collapsed/hidden, persist the user toggle state across reloads, and keep the nav flat unless the user explicitly asks for nested sections.
+- For Clerk auth screens, use Clerk's built-in dark theme and keep the layout minimal. Avoid extra marketing panels or explanatory auth copy unless requested.
 
 ## Project Structure
 

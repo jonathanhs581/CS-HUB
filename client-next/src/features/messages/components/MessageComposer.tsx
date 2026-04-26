@@ -1,4 +1,4 @@
-import { PaperclipIcon, SendIcon, ZapIcon } from 'lucide-react'
+import { PaperclipIcon, SendIcon, XIcon, ZapIcon } from 'lucide-react'
 import { useEffect, useRef } from 'react'
 import { useForm, useStore } from '@tanstack/react-form'
 import { toast } from 'sonner'
@@ -32,6 +32,7 @@ type CannedResponsePickerProps = {
   draftKey: string
   onSelectResponse: (response: CannedResponse) => void
   responses: CannedResponse[]
+  textareaRef: React.RefObject<HTMLTextAreaElement | null>
 }
 
 const acceptedMediaTypes =
@@ -66,6 +67,7 @@ function findSlashCommandResponse(
 }
 
 export function MessageComposer({ contact }: MessageComposerProps) {
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const draftKey = getContactKey(contact)
   const cannedOpen = useMessageComposerStore(
@@ -133,6 +135,7 @@ export function MessageComposer({ contact }: MessageComposerProps) {
     updateDraft(response.content)
     setCannedQuery(draftKey, '')
     setCannedOpen(draftKey, false)
+    textareaRef.current?.focus()
   }
 
   function expandSlashCommand(value: string) {
@@ -167,11 +170,12 @@ export function MessageComposer({ contact }: MessageComposerProps) {
   }
 
   return (
-    <div className="sticky bottom-0 z-10 mt-auto grid shrink-0 gap-2 border-t border-border bg-background px-4 py-3 sm:px-6">
+    <div className="sticky bottom-0 z-10 mt-auto grid shrink-0 gap-2 border-t border-border bg-background px-4 pt-3 pb-6 sm:px-6">
       <CannedResponsePicker
         draftKey={draftKey}
         onSelectResponse={selectCannedResponse}
         responses={cannedResponses}
+        textareaRef={textareaRef}
       />
       <form
         className="flex items-end gap-2"
@@ -185,6 +189,7 @@ export function MessageComposer({ contact }: MessageComposerProps) {
           name="text"
           children={(field) => (
             <Textarea
+              ref={textareaRef}
               className="max-h-60 min-h-12 resize-y field-sizing-content"
               disabled={isClosed}
               onBlur={field.handleBlur}
@@ -255,6 +260,7 @@ function CannedResponsePicker({
   draftKey,
   onSelectResponse,
   responses,
+  textareaRef,
 }: CannedResponsePickerProps) {
   const cannedOpen = useMessageComposerStore(
     (state) => state.cannedOpenByKey[draftKey] ?? false,
@@ -267,20 +273,40 @@ function CannedResponsePicker({
 
   return (
     <div className="grid gap-2">
-      <Button
-        className="w-fit"
-        onClick={() => setCannedOpen(draftKey, !cannedOpen)}
-        size="sm"
-        type="button"
-        variant={cannedOpen ? 'secondary' : 'outline'}
-      >
-        <ZapIcon className="size-4" />
-        Templates
-      </Button>
+      <div className="flex items-center justify-between">
+        <Button
+          className="w-fit"
+          onClick={() => {
+            setCannedOpen(draftKey, !cannedOpen)
+            if (cannedOpen) textareaRef.current?.focus()
+          }}
+          size="sm"
+          type="button"
+          variant={cannedOpen ? 'secondary' : 'outline'}
+        >
+          <ZapIcon className="size-4" />
+          Templates
+        </Button>
+        {cannedOpen && (
+          <Button
+            className="size-8 text-muted-foreground hover:text-foreground"
+            onClick={() => {
+              setCannedOpen(draftKey, false)
+              textareaRef.current?.focus()
+            }}
+            size="icon"
+            type="button"
+            variant="ghost"
+          >
+            <XIcon className="size-4" />
+          </Button>
+        )}
+      </div>
       {cannedOpen ? (
         <div className="rounded-lg border border-border bg-popover p-1 shadow-sm">
           <Command>
             <CommandInput
+              autoFocus
               onValueChange={(value) => setCannedQuery(draftKey, value)}
               placeholder="Search templates"
               value={cannedQuery}

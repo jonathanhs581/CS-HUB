@@ -39,7 +39,7 @@ export function CannedResponsesPage() {
   const responses = responsesQuery.data ?? []
 
   return (
-    <main className="min-h-svh bg-background text-foreground">
+    <main className="flex-1 overflow-y-auto bg-background text-foreground">
       <div className="mx-auto grid max-w-6xl gap-6 px-4 py-6 sm:px-6">
         <header className="flex flex-wrap items-center justify-between gap-4">
           <div className="grid gap-1">

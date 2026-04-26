@@ -110,7 +110,7 @@ export function MessageThreadPanel({ contact }: MessageThreadPanelProps) {
 
 function ThreadHeader({ contact }: ThreadHeaderProps) {
   return (
-    <div className="flex min-h-14 items-center justify-end gap-4 px-4 py-2 sm:px-6">
+    <div className="flex min-h-14 items-center justify-end gap-4 px-4 py-1 sm:px-6">
       <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
         {contact.tag ? (
           <Badge variant="secondary" className="capitalize">
@@ -283,13 +283,24 @@ function EmptyThread() {
 
 function ThreadLoading() {
   return (
-    <div className="grid gap-2">
-      {[0, 1, 2].map((item) => (
-        <div className="grid max-w-sm gap-2 rounded-lg border border-border bg-card p-3" key={item}>
-          <Skeleton className="h-3 w-24" />
+    <div className="grid gap-4 py-4">
+      <div className="flex justify-start">
+        <div className="grid w-[65%] gap-2 rounded-lg border border-border bg-card px-4 py-3 shadow-sm sm:w-[45%]">
+          <Skeleton className="h-4 w-full" />
+          <Skeleton className="h-4 w-2/3" />
+        </div>
+      </div>
+      <div className="flex justify-end">
+        <div className="grid w-[55%] gap-2 rounded-lg border border-primary/20 bg-primary px-4 py-3 shadow-sm sm:w-[40%]">
+          <Skeleton className="h-4 w-full opacity-40 bg-background" />
+          <Skeleton className="h-4 w-3/4 opacity-40 bg-background" />
+        </div>
+      </div>
+      <div className="flex justify-start">
+        <div className="grid w-[45%] gap-2 rounded-lg border border-border bg-card px-4 py-3 shadow-sm sm:w-[35%]">
           <Skeleton className="h-4 w-full" />
         </div>
-      ))}
+      </div>
     </div>
   )
 }

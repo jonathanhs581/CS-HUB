@@ -85,7 +85,7 @@ type SortButtonProps = {
   onClick: () => void
 }
 
-const resolutionColors = ['hsl(var(--primary))', '#10b981', '#6366f1']
+const resolutionColors = ['var(--color-primary)', '#10b981', '#6366f1']
 
 function MetricCard({
   description,
@@ -192,7 +192,7 @@ export function ExecutiveDashboardPage() {
   }
 
   return (
-    <main className="min-h-svh bg-background text-foreground">
+    <main className="flex-1 overflow-y-auto bg-background text-foreground">
       <div className="mx-auto grid max-w-7xl gap-6 px-4 py-6 sm:px-6">
         <header className="flex flex-wrap items-center justify-between gap-4">
           <div className="grid gap-1">
@@ -332,20 +332,37 @@ export function ExecutiveDashboardPage() {
                     <BarChart data={summary.hourlyTraffic}>
                       <CartesianGrid strokeDasharray="3 3" vertical={false} />
                       <XAxis
+                        axisLine={false}
                         dataKey="hour"
+                        fontSize={12}
+                        stroke="var(--color-muted-foreground)"
                         tickFormatter={(hour) =>
                           `${String(hour).padStart(2, '0')}:00`
                         }
+                        tickLine={false}
                       />
-                      <YAxis allowDecimals={false} />
+                      <YAxis
+                        allowDecimals={false}
+                        axisLine={false}
+                        fontSize={12}
+                        stroke="var(--color-muted-foreground)"
+                        tickLine={false}
+                      />
                       <Tooltip
+                        contentStyle={{
+                          backgroundColor: 'var(--color-popover)',
+                          borderColor: 'var(--color-border)',
+                          borderRadius: 'var(--radius-md)',
+                          color: 'var(--color-popover-foreground)',
+                        }}
+                        itemStyle={{ color: 'var(--color-popover-foreground)' }}
                         labelFormatter={(hour) =>
                           `${String(hour).padStart(2, '0')}:00`
                         }
                       />
                       <Bar
                         dataKey="count"
-                        fill="hsl(var(--primary))"
+                        fill="var(--color-primary)"
                         name="Messages"
                         radius={[4, 4, 0, 0]}
                       />
@@ -384,8 +401,16 @@ export function ExecutiveDashboardPage() {
                             />
                           ))}
                         </Pie>
-                        <Tooltip />
-                        <Legend />
+                        <Tooltip
+                          contentStyle={{
+                            backgroundColor: 'var(--color-popover)',
+                            borderColor: 'var(--color-border)',
+                            borderRadius: 'var(--radius-md)',
+                            color: 'var(--color-popover-foreground)',
+                          }}
+                          itemStyle={{ color: 'var(--color-popover-foreground)' }}
+                        />
+                        <Legend wrapperStyle={{ color: 'var(--color-foreground)' }} />
                       </PieChart>
                     </ResponsiveContainer>
                   )}

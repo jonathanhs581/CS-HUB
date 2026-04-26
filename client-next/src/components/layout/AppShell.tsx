@@ -54,9 +54,18 @@ const statusOptions: AppUserStatus[] = [
   'offline',
 ]
 
+const sidebarOpenStorageKey = 'power-ai-sidebar-open'
+
+function getInitialSidebarOpen() {
+  if (typeof window === 'undefined') return false
+
+  return window.localStorage.getItem(sidebarOpenStorageKey) === 'true'
+}
+
 export function AppShell({ children }: AppShellProps) {
   const { user } = useAppAuth()
   const location = useLocation()
+  const [sidebarOpen, setSidebarOpen] = useState(getInitialSidebarOpen)
   const notificationsEnabled = usePreferencesStore(
     (state) => state.notificationsEnabled,
   )
@@ -87,8 +96,13 @@ export function AppShell({ children }: AppShellProps) {
     })
   }
 
+  function handleSidebarOpenChange(open: boolean) {
+    setSidebarOpen(open)
+    window.localStorage.setItem(sidebarOpenStorageKey, String(open))
+  }
+
   return (
-    <SidebarProvider>
+    <SidebarProvider open={sidebarOpen} onOpenChange={handleSidebarOpenChange}>
       <AppSidebar />
       <SidebarInset className="min-w-0 h-svh overflow-hidden">
         <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center justify-between gap-3 border-b border-border bg-background/95 px-4 backdrop-blur transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-12">
