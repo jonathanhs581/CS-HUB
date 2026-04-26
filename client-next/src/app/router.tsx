@@ -5,6 +5,7 @@ import { PublicRoute } from '@/features/auth/components/PublicRoute'
 import { AuditLogsRoute } from '@/routes/audit-logs-route'
 import { CannedResponsesRoute } from '@/routes/canned-responses-route'
 import { DashboardRoute } from '@/routes/dashboard-route'
+import { ExecutiveDashboardRoute } from '@/routes/executive-dashboard-route'
 import { LoginRoute } from '@/routes/login-route'
 import { MonitoringRoute } from '@/routes/monitoring-route'
 import { NotFoundRoute } from '@/routes/not-found-route'
@@ -36,6 +37,10 @@ export function AppRouter() {
           element={<ProtectedRoute allowedRoles={['super_admin', 'supervisor']} />}
         >
           <Route path="/canned-responses" element={<CannedResponsesRoute />} />
+          <Route
+            path="/executive-dashboard"
+            element={<ExecutiveDashboardRoute />}
+          />
           <Route path="/monitoring" element={<MonitoringRoute />} />
         </Route>
 
