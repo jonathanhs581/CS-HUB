@@ -4,6 +4,7 @@ import {
   FileTextIcon,
   MessageSquareMoreIcon,
   RefreshCwIcon,
+  TagIcon,
 } from 'lucide-react'
 
 import { Badge } from '@/components/ui/badge'
@@ -11,7 +12,6 @@ import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { Contact } from '@/features/sessions/types'
-import { formatContactDisplayName } from '@/features/sessions/utils'
 import { runInBackground } from '@/lib/async'
 import { cn } from '@/lib/utils'
 
@@ -32,12 +32,10 @@ import {
 
 type MessageThreadPanelProps = {
   contact?: Contact | null
-  sessionName?: string | null
 }
 
 type ThreadHeaderProps = {
   contact: Contact
-  sessionName?: string | null
 }
 
 type MessageListProps = {
@@ -60,10 +58,7 @@ type ThreadErrorProps = {
   onRetry: () => void
 }
 
-export function MessageThreadPanel({
-  contact,
-  sessionName,
-}: MessageThreadPanelProps) {
+export function MessageThreadPanel({ contact }: MessageThreadPanelProps) {
   const endRef = useRef<HTMLDivElement | null>(null)
   const messagesQuery = useMessagesQuery({
     jid: contact?.jid,
@@ -81,7 +76,7 @@ export function MessageThreadPanel({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <ThreadHeader contact={contact} sessionName={sessionName} />
+      <ThreadHeader contact={contact} />
       <Separator />
 
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6">
@@ -108,34 +103,28 @@ export function MessageThreadPanel({
         <div ref={endRef} />
       </div>
 
-      <Separator />
       <MessageComposer contact={contact} />
     </div>
   )
 }
 
-function ThreadHeader({
-  contact,
-  sessionName,
-}: ThreadHeaderProps) {
+function ThreadHeader({ contact }: ThreadHeaderProps) {
   return (
-    <div className="flex min-h-16 items-center justify-between gap-4 px-4 py-3 sm:px-6">
-      <div className="min-w-0">
-        <p className="truncate text-sm font-semibold">
-          {formatContactDisplayName(contact)}
-        </p>
-        <p className="mt-1 truncate text-xs text-muted-foreground">
-          {sessionName ?? contact.session_name ?? contact.session_id} · {contact.jid}
-        </p>
-      </div>
-
-      <div className="flex shrink-0 items-center gap-2">
+    <div className="flex min-h-14 items-center justify-end gap-4 px-4 py-2 sm:px-6">
+      <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
+        {contact.tag ? (
+          <Badge variant="secondary" className="capitalize">
+            <TagIcon className="mr-1 size-3" />
+            {contact.tag}
+          </Badge>
+        ) : null}
         {contact.ticket_number ? (
           <Badge variant="outline">{contact.ticket_number}</Badge>
         ) : null}
         {contact.ticket_status ? (
           <Badge
             variant={contact.ticket_status === 'closed' ? 'secondary' : 'default'}
+            className="capitalize"
           >
             {contact.ticket_status}
           </Badge>

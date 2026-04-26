@@ -196,6 +196,7 @@ function sanitizeText(text, maxLength = 10000) {
  */
 async function createSession(sessionId, sessionName, io) {
     const sessionDir = path.join(AUTH_DIR, sessionId);
+    const hasExistingAuth = hasStoredAuth(sessionId);
 
     if (!fs.existsSync(sessionDir)) {
         fs.mkdirSync(sessionDir, { recursive: true });
@@ -247,12 +248,16 @@ async function createSession(sessionId, sessionName, io) {
 
     activeSessions.set(sessionId, sock);
 
-    // Upsert session in DB
+    // New QR sessions should show scanning. Restored authenticated sessions keep
+    // their last visible status until Baileys confirms open or close.
     const existingSession = await prisma.session.findUnique({ where: { id: sessionId } });
     if (existingSession) {
-        await prisma.session.update({ where: { id: sessionId }, data: { status: 'scanning' } });
+        if (!hasExistingAuth) {
+            await prisma.session.update({ where: { id: sessionId }, data: { status: 'scanning' } });
+        }
     } else {
-        await prisma.session.create({ data: { id: sessionId, name: sessionName, status: 'scanning' } });
+        const status = hasExistingAuth ? 'connecting' : 'scanning';
+        await prisma.session.create({ data: { id: sessionId, name: sessionName, status } });
     }
 
     const participantNames = new Map();

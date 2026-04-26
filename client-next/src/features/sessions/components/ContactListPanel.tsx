@@ -1,6 +1,5 @@
 import { useMemo } from 'react'
 import {
-  LoaderCircleIcon,
   MessageSquareIcon,
   RefreshCwIcon,
   SearchIcon,
@@ -307,18 +306,16 @@ function EmptyContacts({ title }: EmptyContactsProps) {
 
 function ContactListLoading() {
   return (
-    <div className="grid gap-0">
-      {[0, 1, 2, 3, 4].map((item) => (
-        <div
-          className="flex gap-3 border-b border-border/80 px-4 py-4 sm:px-5"
-          key={item}
-        >
-          <Skeleton className="size-10 rounded-full" />
-          <div className="grid flex-1 gap-2">
-            <Skeleton className="h-4 w-40" />
-            <Skeleton className="h-3 w-full" />
+    <div>
+      {[0, 1, 2].map((item) => (
+        <div className="border-b border-border/80 px-4 py-4 sm:px-5" key={item}>
+          <div className="flex items-start gap-3">
+            <Skeleton className="size-9 rounded-full" />
+            <div className="grid min-w-0 flex-1 gap-2">
+              <Skeleton className="h-4 w-28" />
+              <Skeleton className="h-3 w-3/4" />
+            </div>
           </div>
-          <LoaderCircleIcon className="size-4 animate-spin text-muted-foreground" />
         </div>
       ))}
     </div>

@@ -27,7 +27,7 @@ export function AppProviders({ children }: AppProvidersProps) {
           <RealtimeProvider>
             <TooltipProvider delay={150}>{children}</TooltipProvider>
           </RealtimeProvider>
-          <Toaster position="top-right" richColors />
+          <Toaster position="top-right" />
         </QueryClientProvider>
       </ThemeProvider>
     </ClerkAppProvider>

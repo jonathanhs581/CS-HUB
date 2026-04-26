@@ -42,6 +42,29 @@ const messageComposerFormSchema = z.object({
   text: z.string().trim().min(1, 'Message is required'),
 })
 
+function findSlashCommandResponse(
+  draft: string,
+  responses: CannedResponse[],
+) {
+  const normalizedDraft = draft.trim().toLowerCase()
+  if (!normalizedDraft.startsWith('/')) return null
+
+  const exactMatch = responses.find(
+    (response) => response.shortcut.toLowerCase() === normalizedDraft,
+  )
+  if (exactMatch) return exactMatch
+
+  return responses.find((response) => {
+    const shortcut = response.shortcut.toLowerCase()
+    const title = response.title.toLowerCase()
+
+    return (
+      shortcut.includes(normalizedDraft) ||
+      title.includes(normalizedDraft.slice(1))
+    )
+  }) ?? null
+}
+
 export function MessageComposer({ contact }: MessageComposerProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const draftKey = getContactKey(contact)
@@ -56,6 +79,7 @@ export function MessageComposer({ contact }: MessageComposerProps) {
   const cannedResponsesQuery = useCannedResponsesQuery({
     sessionId: contact.session_id,
   })
+  const cannedResponses = cannedResponsesQuery.data ?? []
   const sendMediaMessageMutation = useSendMediaMessageMutation()
   const { sendMessage } = useRealtime()
   const isClosed = contact.ticket_status === 'closed'
@@ -111,6 +135,15 @@ export function MessageComposer({ contact }: MessageComposerProps) {
     setCannedOpen(draftKey, false)
   }
 
+  function expandSlashCommand(value: string) {
+    const response = findSlashCommandResponse(value, cannedResponses)
+    if (!response) return false
+
+    selectCannedResponse(response)
+
+    return true
+  }
+
   function sendMedia(file: File) {
     if (file.size > maxUploadSize) {
       toast.error('File exceeds 16MB')
@@ -134,11 +167,11 @@ export function MessageComposer({ contact }: MessageComposerProps) {
   }
 
   return (
-    <div className="grid gap-2 bg-background px-4 py-3 sm:px-6">
+    <div className="sticky bottom-0 z-10 mt-auto grid shrink-0 gap-2 border-t border-border bg-background px-4 py-3 sm:px-6">
       <CannedResponsePicker
         draftKey={draftKey}
         onSelectResponse={selectCannedResponse}
-        responses={cannedResponsesQuery.data ?? []}
+        responses={cannedResponses}
       />
       <form
         className="flex items-end gap-2"
@@ -152,14 +185,29 @@ export function MessageComposer({ contact }: MessageComposerProps) {
           name="text"
           children={(field) => (
             <Textarea
-              className="max-h-32 min-h-10 resize-none"
+              className="max-h-60 min-h-12 resize-y field-sizing-content"
               disabled={isClosed}
               onBlur={field.handleBlur}
               onChange={(event) => updateDraft(event.target.value)}
               onKeyDown={async (event) => {
+                if (event.nativeEvent.isComposing) return
+
+                const currentValue = event.currentTarget.value
+
+                if (event.key === 'Tab' && expandSlashCommand(currentValue)) {
+                  event.preventDefault()
+
+                  return
+                }
+
                 if (event.key === 'Enter' && !event.shiftKey) {
                   event.preventDefault()
-                  await submitMessage()
+                  if (expandSlashCommand(currentValue)) return
+
+                  updateDraft(currentValue)
+                  setTimeout(() => {
+                    submitMessage().catch(console.error)
+                  }, 0)
                 }
               }}
               placeholder={

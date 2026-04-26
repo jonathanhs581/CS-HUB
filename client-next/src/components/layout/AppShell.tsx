@@ -89,7 +89,7 @@ export function AppShell({ children }: AppShellProps) {
   return (
     <SidebarProvider>
       <AppSidebar />
-      <SidebarInset className="min-w-0">
+      <SidebarInset className="min-w-0 h-svh overflow-hidden">
         <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center justify-between gap-3 border-b border-border bg-background/95 px-4 backdrop-blur transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-12">
           <div className="flex min-w-0 items-center gap-2">
             <SidebarTrigger className="-ml-1" />
@@ -140,7 +140,7 @@ export function AppShell({ children }: AppShellProps) {
           </div>
         </header>
 
-        <div className="flex min-h-0 flex-1 flex-col overflow-auto">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
           {content}
         </div>
       </SidebarInset>
@@ -163,7 +163,7 @@ export function AppWorkspaceGrid({
         {contacts}
       </section>
 
-      <main className="w-[90vw] shrink-0 snap-start bg-muted/20 sm:w-[600px] lg:col-span-2 lg:w-auto lg:min-h-0 xl:col-span-1">
+      <main className="flex min-h-0 w-[90vw] shrink-0 snap-start flex-col overflow-hidden bg-muted/20 sm:w-[600px] lg:col-span-2 lg:w-auto xl:col-span-1">
         {conversation}
       </main>
     </div>

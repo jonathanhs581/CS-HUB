@@ -39,7 +39,16 @@ const Toaster = ({ ...props }: ToasterProps) => {
       }
       toastOptions={{
         classNames: {
-          toast: "cn-toast",
+          toast:
+            "cn-toast border-border bg-popover text-popover-foreground shadow-lg",
+          success:
+            "border-l-4 border-l-emerald-500/70 [--normal-text:var(--popover-foreground)]",
+          error:
+            "border-l-4 border-l-destructive/80 [--normal-text:var(--popover-foreground)]",
+          warning:
+            "border-l-4 border-l-amber-500/75 [--normal-text:var(--popover-foreground)]",
+          info:
+            "border-l-4 border-l-ring/70 [--normal-text:var(--popover-foreground)]",
         },
       }}
       {...props}

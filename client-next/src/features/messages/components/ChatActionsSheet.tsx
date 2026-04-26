@@ -31,9 +31,6 @@ import {
 import {
   Sheet,
   SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
 } from '@/components/ui/sheet'
 import { Textarea } from '@/components/ui/textarea'
 import { useAppAuth } from '@/features/auth/hooks/useAppAuth'
@@ -94,14 +91,8 @@ export function ChatActionsSheet({ contact }: ChatActionsSheetProps) {
         Details
       </Button>
       <SheetContent className="w-full sm:max-w-md">
-        <SheetHeader>
-          <SheetTitle>Conversation details</SheetTitle>
-          <SheetDescription>
-            Internal notes, labels, and ticket status for this conversation.
-          </SheetDescription>
-        </SheetHeader>
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
-          <div className="grid gap-6">
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-4 pb-4">
+          <div className="grid gap-4">
             <NotesSection contact={contact} />
             <Separator />
             <TagControls contact={contact} />
@@ -144,7 +135,6 @@ function NotesSection({ contact }: ChatActionsSheetProps) {
     <section className="grid gap-3">
       <div className="flex items-center justify-between gap-3">
         <h3 className="text-sm font-medium">Internal notes</h3>
-        <Badge variant="outline">{notesQuery.data?.length ?? 0}</Badge>
       </div>
 
       {notesQuery.isPending ? (
