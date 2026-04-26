@@ -40,6 +40,8 @@ Do not start the dev server automatically during agent work unless explicitly re
 8. Realtime socket handlers patch or invalidate TanStack Query caches.
 9. Zustand stores keep only UI and interaction state.
 
+For authentication and authorization details, see [Client Authentication And RBAC](docs/auth-rbac.md).
+
 ## Folder Structure
 
 ```txt
