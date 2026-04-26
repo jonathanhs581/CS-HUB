@@ -11,6 +11,7 @@ import {
 import { useEffect, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
+import { useWorkspace } from '@/components/layout/AppShell'
 import { Badge } from '@/components/ui/badge'
 import {
   DropdownMenu,
@@ -62,6 +63,7 @@ function getStatusLabel(status: Session['status']) {
 }
 
 export function SessionListPanel() {
+  const { setActiveTab } = useWorkspace()
   const [renameDialog, setRenameDialog] = useState<RenameDialogState>(null)
   const { user } = useAppAuth()
   const canManageSessions = user?.role === 'super_admin'
@@ -153,7 +155,10 @@ export function SessionListPanel() {
             >
               <button
                 className="min-w-0 flex-1 text-left"
-                onClick={() => setSelectedSessionId(session.id)}
+                onClick={() => {
+                  setSelectedSessionId(session.id)
+                  setActiveTab('contacts')
+                }}
                 type="button"
               >
                 <p className="truncate text-sm font-medium">{session.name}</p>

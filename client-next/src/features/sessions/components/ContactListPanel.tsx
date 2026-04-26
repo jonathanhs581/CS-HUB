@@ -8,6 +8,7 @@ import {
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { useWorkspace } from '@/components/layout/AppShell'
 import { Input } from '@/components/ui/input'
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -35,6 +36,7 @@ function isTicketStatus(value: string): value is TicketStatus {
 }
 
 export function ContactListPanel() {
+  const { setActiveTab } = useWorkspace()
   const { user } = useAppAuth()
   const contactSearch = useDashboardStore((state) => state.contactSearch)
   const contactTagFilter = useDashboardStore((state) => state.contactTagFilter)
@@ -217,7 +219,10 @@ export function ContactListPanel() {
               contact={contact}
               isSelected={getContactKey(contact) === selectedContactKey}
               key={getContactKey(contact)}
-              onSelect={() => setSelectedContactKey(getContactKey(contact))}
+              onSelect={() => {
+                setSelectedContactKey(getContactKey(contact))
+                setActiveTab('conversation')
+              }}
             />
           ))
         )}

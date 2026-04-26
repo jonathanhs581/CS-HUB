@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import { BellIcon, BellOffIcon } from 'lucide-react'
 
@@ -41,6 +41,22 @@ type AppWorkspaceGridProps = {
   contacts: ReactNode
   conversation: ReactNode
 }
+
+export type WorkspaceTab = 'sidebar' | 'contacts' | 'conversation'
+
+export type WorkspaceContextType = {
+  activeTab: WorkspaceTab
+  setActiveTab: (tab: WorkspaceTab) => void
+}
+
+export const WorkspaceContext = createContext<WorkspaceContextType | null>(null)
+
+export function useWorkspace() {
+  const ctx = useContext(WorkspaceContext)
+  if (!ctx) throw new Error('useWorkspace must be used within AppWorkspaceGrid')
+  return ctx
+}
+
 
 type AppShellSectionProps = {
   title: string
@@ -219,39 +235,41 @@ export function AppWorkspaceGrid({
   contacts,
   conversation,
 }: AppWorkspaceGridProps) {
-  const [activeTab, setActiveTab] = useState<'sidebar' | 'contacts' | 'conversation'>('contacts')
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>('sidebar')
 
   return (
-    <div className="flex flex-1 flex-col overflow-hidden">
-      {/* Mobile Tabs Navigation (Hidden on lg+ screens) */}
-      <div className="flex-none border-b border-border bg-background p-2 lg:hidden">
-        <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as 'sidebar' | 'contacts' | 'conversation')} className="w-full">
-          <TabsList className="grid w-full grid-cols-3">
-            <TabsTrigger value="sidebar">Channels</TabsTrigger>
-            <TabsTrigger value="contacts">Tickets</TabsTrigger>
-            <TabsTrigger value="conversation">Chat</TabsTrigger>
-          </TabsList>
-        </Tabs>
+    <WorkspaceContext.Provider value={{ activeTab, setActiveTab }}>
+      <div className="flex flex-1 flex-col overflow-hidden">
+        {/* Mobile Tabs Navigation (Hidden on lg+ screens) */}
+        <div className="flex-none border-b border-border bg-background p-2 lg:hidden">
+          <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as WorkspaceTab)} className="w-full">
+            <TabsList className="grid w-full grid-cols-3">
+              <TabsTrigger value="sidebar">Channels</TabsTrigger>
+              <TabsTrigger value="contacts">Tickets</TabsTrigger>
+              <TabsTrigger value="conversation">Chat</TabsTrigger>
+            </TabsList>
+          </Tabs>
+        </div>
+
+        {/* Main Workspace Layout (Grid on Desktop, Single Column on Mobile) */}
+        <div className="flex flex-1 overflow-hidden lg:grid lg:grid-cols-[280px_340px_minmax(0,1fr)] xl:grid-cols-[320px_380px_minmax(0,1fr)] xl:grid-rows-1">
+          {/* Channels Panel (sidebar) */}
+          <aside className={`${activeTab === 'sidebar' ? 'block' : 'hidden'} w-full shrink-0 border-r border-border bg-card/50 lg:block lg:w-auto lg:min-h-0 xl:border-b-0`}>
+            {sidebar}
+          </aside>
+
+          {/* Tickets Panel (contacts) */}
+          <section className={`${activeTab === 'contacts' ? 'block' : 'hidden'} w-full shrink-0 border-r border-border bg-background lg:block lg:w-auto lg:min-h-0 lg:border-r xl:border-r xl:border-b-0`}>
+            {contacts}
+          </section>
+
+          {/* Chat Panel (conversation) */}
+          <main className={`${activeTab === 'conversation' ? 'flex' : 'hidden'} min-h-0 w-full shrink-0 flex-col overflow-hidden bg-muted/20 lg:flex lg:w-auto xl:col-span-1`}>
+            {conversation}
+          </main>
+        </div>
       </div>
-
-      {/* Main Workspace Layout (Grid on Desktop, Single Column on Mobile) */}
-      <div className="flex flex-1 overflow-hidden lg:grid lg:grid-cols-[280px_340px_minmax(0,1fr)] xl:grid-cols-[320px_380px_minmax(0,1fr)] xl:grid-rows-1">
-        {/* Channels Panel (sidebar) */}
-        <aside className={`${activeTab === 'sidebar' ? 'block' : 'hidden'} w-full shrink-0 border-r border-border bg-card/50 lg:block lg:w-auto lg:min-h-0 xl:border-b-0`}>
-          {sidebar}
-        </aside>
-
-        {/* Tickets Panel (contacts) */}
-        <section className={`${activeTab === 'contacts' ? 'block' : 'hidden'} w-full shrink-0 border-r border-border bg-background lg:block lg:w-auto lg:min-h-0 lg:border-r xl:border-r xl:border-b-0`}>
-          {contacts}
-        </section>
-
-        {/* Chat Panel (conversation) */}
-        <main className={`${activeTab === 'conversation' ? 'flex' : 'hidden'} min-h-0 w-full shrink-0 flex-col overflow-hidden bg-muted/20 lg:flex lg:w-auto xl:col-span-1`}>
-          {conversation}
-        </main>
-      </div>
-    </div>
+    </WorkspaceContext.Provider>
   )
 }
 
