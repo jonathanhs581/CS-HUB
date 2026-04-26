@@ -789,45 +789,24 @@ async function deleteSession(sessionId) {
 async function restoreAllSessions(io) {
     _ioRef = io; // Store for health check
     const sessions = await prisma.session.findMany({ select: { id: true, name: true } });
-<<<<<<< HEAD
     console.log(`[Startup] Restoring ${sessions.length} WA sessions (staggered, 3s apart)...`);
 
     for (let i = 0; i < sessions.length; i++) {
         const session = sessions[i];
-        
-        // Skip ghost sessions (no auth files)
-        const sessionDir = path.join(AUTH_DIR, session.id);
-        const hasAuthFiles = fs.existsSync(sessionDir) && fs.readdirSync(sessionDir).length > 0;
-        
-        if (!hasAuthFiles) {
-            console.log(`[Startup] Skipping ghost session ${session.id} (no auth files). Marking disconnected.`);
-            try {
-                await prisma.session.update({ where: { id: session.id }, data: { status: 'disconnected' } });
-            } catch (dbErr) { }
-            continue;
-        }
-
-        try {
-=======
-    for (const session of sessions) {
         try {
             if (!hasStoredAuth(session.id)) {
                 await prisma.session.updateMany({ where: { id: session.id }, data: { status: 'disconnected' } });
                 console.log(`[Startup] Skipping ${session.id}: no stored WhatsApp auth yet`);
                 continue;
             }
->>>>>>> origin/test-1
             await createSession(session.id, session.name, io);
         } catch (err) {
             console.error(`[Startup] Failed to restore ${session.id}:`, err.message);
         }
-<<<<<<< HEAD
         // Stagger: wait 3 seconds between sessions to avoid overwhelming WhatsApp servers
         if (i < sessions.length - 1) {
             await new Promise(r => setTimeout(r, 3000));
         }
-=======
->>>>>>> origin/test-1
     }
 
     console.log(`[Startup] ✅ All ${sessions.length} sessions restore initiated.`);
