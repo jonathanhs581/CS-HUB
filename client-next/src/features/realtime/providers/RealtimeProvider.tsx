@@ -11,6 +11,7 @@ import {
   type MessagesQueryKeyParams,
 } from '@/features/messages/queries'
 import type { Message } from '@/features/messages/types'
+import { markContactRead } from '@/features/sessions/services'
 import { useDashboardStore } from '@/features/sessions/stores/dashboard.store'
 
 import type {
@@ -24,12 +25,14 @@ import type {
   QrEvent,
   TicketClosedEvent,
   UnreadUpdateEvent,
+  UserStatusUpdateEvent,
 } from '../types'
 import {
   appendMessageOnce,
   mapMessageSentEventToMessage,
   mapNewMessageEventToMessage,
 } from '../utils'
+import { usePreferencesStore } from '@/stores/preferences.store'
 
 type RealtimeContextValue = {
   isConnected: boolean
@@ -97,6 +100,8 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
         message,
         sessionId: event.sessionId,
       })
+      void markActiveContactRead(event)
+      showBrowserNotification(event)
       void invalidateAssignedContacts(queryClientRef.current, event.sessionId)
     })
 
@@ -171,6 +176,11 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
       void invalidateAssignedContacts(queryClientRef.current, event.sessionId)
     })
 
+    socket.on('user-status-update', (_event: UserStatusUpdateEvent) => {
+      void queryClientRef.current.invalidateQueries({ queryKey: ['users'] })
+      void queryClientRef.current.invalidateQueries({ queryKey: ['monitoring'] })
+    })
+
     socket.on('session-deleted', () => {
       void queryClientRef.current.invalidateQueries({ queryKey: ['sessions'] })
       void queryClientRef.current.invalidateQueries({
@@ -201,6 +211,46 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
   return (
     <RealtimeContext.Provider value={value}>{children}</RealtimeContext.Provider>
   )
+}
+
+function showBrowserNotification(event: NewMessageEvent) {
+  if (event.isFromMe) return
+  if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+    const dashboardState = useDashboardStore.getState()
+    const activeContactKey = `${event.sessionId}:${event.remoteJid}`
+
+    if (dashboardState.selectedContactKey === activeContactKey) return
+  }
+
+  const { notificationsEnabled } = usePreferencesStore.getState()
+  if (!notificationsEnabled) return
+  if (typeof Notification === 'undefined') return
+  if (Notification.permission !== 'granted') return
+
+  const title = event.sender || event.remoteJid.split('@')[0] || 'New message'
+  const notification = new Notification(title, {
+    body: event.messageText || 'New message',
+    tag: `${event.sessionId}:${event.remoteJid}`,
+  })
+
+  notification.onclick = () => {
+    window.focus()
+    notification.close()
+  }
+}
+
+async function markActiveContactRead(event: NewMessageEvent) {
+  if (event.isFromMe) return
+
+  const dashboardState = useDashboardStore.getState()
+  const activeContactKey = `${event.sessionId}:${event.remoteJid}`
+
+  if (dashboardState.selectedContactKey !== activeContactKey) return
+
+  await markContactRead({
+    jid: event.remoteJid,
+    sessionId: event.sessionId,
+  })
 }
 
 export function useRealtime() {

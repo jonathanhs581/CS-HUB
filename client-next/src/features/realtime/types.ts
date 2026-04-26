@@ -65,3 +65,9 @@ export type QrEvent = {
   sessionId: string
   qr: string
 }
+
+export type UserStatusUpdateEvent = {
+  name?: string
+  status: string
+  userId: string
+}

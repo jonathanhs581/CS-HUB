@@ -1,17 +1,31 @@
 import type { ReactNode } from 'react'
+import { NavLink } from 'react-router-dom'
 import {
   BellIcon,
+  BellOffIcon,
   ChartColumnIcon,
   CogIcon,
+  GaugeIcon,
   LayoutDashboardIcon,
   MessageSquareIcon,
   ShieldCheckIcon,
   UsersIcon,
 } from 'lucide-react'
 
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { Separator } from '@/components/ui/separator'
+import { useUpdateCurrentUserStatusMutation } from '@/features/auth/mutations'
+import type { AppRole, AppUserStatus } from '@/features/auth/types'
+import { useAppAuth } from '@/features/auth/hooks/useAppAuth'
+import { usePreferencesStore } from '@/stores/preferences.store'
+import { cn } from '@/lib/utils'
 
 type AppShellProps = {
   sidebar: ReactNode
@@ -22,17 +36,77 @@ type AppShellProps = {
 type NavItem = {
   icon: ReactNode
   label: string
+  roles?: AppRole[]
+  to: string
 }
 
 const navItems: NavItem[] = [
-  { icon: <LayoutDashboardIcon className="size-4" />, label: 'Dashboard' },
-  { icon: <UsersIcon className="size-4" />, label: 'Users' },
-  { icon: <ShieldCheckIcon className="size-4" />, label: 'Audit' },
-  { icon: <CogIcon className="size-4" />, label: 'Settings' },
-  { icon: <ChartColumnIcon className="size-4" />, label: 'Monitoring' },
+  { icon: <LayoutDashboardIcon className="size-4" />, label: 'Dashboard', to: '/' },
+  {
+    icon: <UsersIcon className="size-4" />,
+    label: 'Users',
+    roles: ['super_admin'],
+    to: '/users',
+  },
+  {
+    icon: <ShieldCheckIcon className="size-4" />,
+    label: 'Audit',
+    roles: ['super_admin'],
+    to: '/audit-logs',
+  },
+  {
+    icon: <CogIcon className="size-4" />,
+    label: 'Settings',
+    roles: ['super_admin'],
+    to: '/settings',
+  },
+  {
+    icon: <ChartColumnIcon className="size-4" />,
+    label: 'Monitoring',
+    roles: ['super_admin', 'supervisor'],
+    to: '/monitoring',
+  },
+  {
+    icon: <GaugeIcon className="size-4" />,
+    label: 'Executive',
+    roles: ['super_admin', 'supervisor'],
+    to: '/executive-dashboard',
+  },
+]
+
+const statusOptions: AppUserStatus[] = [
+  'online',
+  'away',
+  'lunch',
+  'dinner',
+  'offline',
 ]
 
 export function AppShell({ sidebar, contacts, conversation }: AppShellProps) {
+  const { user } = useAppAuth()
+  const notificationsEnabled = usePreferencesStore(
+    (state) => state.notificationsEnabled,
+  )
+  const toggleNotifications = usePreferencesStore(
+    (state) => state.toggleNotifications,
+  )
+  const updateStatusMutation = useUpdateCurrentUserStatusMutation()
+  const visibleNavItems = navItems.filter(
+    (item) => !item.roles || (user?.role ? item.roles.includes(user.role) : false),
+  )
+
+  function handleToggleNotifications() {
+    if (
+      !notificationsEnabled &&
+      typeof Notification !== 'undefined' &&
+      Notification.permission === 'default'
+    ) {
+      void Notification.requestPermission()
+    }
+
+    toggleNotifications()
+  }
+
   return (
     <div className="min-h-svh bg-background text-foreground">
       <header className="border-b border-border bg-background/90 backdrop-blur">
@@ -50,24 +124,61 @@ export function AppShell({ sidebar, contacts, conversation }: AppShellProps) {
           </div>
 
           <div className="hidden items-center gap-1 md:flex">
-            {navItems.map((item) => (
-              <Button
-                key={item.label}
-                disabled
-                size="sm"
-                variant={item.label === 'Dashboard' ? 'secondary' : 'ghost'}
+            {visibleNavItems.map((item) => (
+              <NavLink
+                className={({ isActive }) =>
+                  cn(
+                    buttonVariants({
+                      size: 'sm',
+                      variant: isActive ? 'secondary' : 'ghost',
+                    }),
+                  )
+                }
+                key={item.to}
+                to={item.to}
               >
                 {item.icon}
                 {item.label}
-              </Button>
+              </NavLink>
             ))}
           </div>
 
           <div className="flex items-center gap-2">
-            <Button disabled size="icon-sm" variant="ghost">
-              <BellIcon className="size-4" />
+            {user?.role === 'agent' ? (
+              <Select
+                disabled={updateStatusMutation.isPending}
+                onValueChange={(value) => {
+                  if (!value) return
+                  updateStatusMutation.mutate({
+                    status: value as AppUserStatus,
+                  })
+                }}
+                value={user.status}
+              >
+                <SelectTrigger className="hidden min-w-28 sm:flex" size="sm">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {statusOptions.map((status) => (
+                    <SelectItem key={status} value={status}>
+                      {status}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            ) : null}
+            <Button
+              onClick={handleToggleNotifications}
+              size="icon-sm"
+              type="button"
+              variant={notificationsEnabled ? 'secondary' : 'ghost'}
+            >
+              {notificationsEnabled ? (
+                <BellIcon className="size-4" />
+              ) : (
+                <BellOffIcon className="size-4" />
+              )}
             </Button>
-            <Badge variant="outline">Phase 1</Badge>
           </div>
         </div>
       </header>
@@ -87,15 +198,17 @@ export function AppShell({ sidebar, contacts, conversation }: AppShellProps) {
   )
 }
 
+type AppShellSectionProps = {
+  title: string
+  eyebrow?: string
+  children: ReactNode
+}
+
 export function AppShellSection({
   title,
   eyebrow,
   children,
-}: {
-  title: string
-  eyebrow?: string
-  children: ReactNode
-}) {
+}: AppShellSectionProps) {
   return (
     <section className="flex h-full flex-col">
       <div className="grid gap-1 px-4 py-4 sm:px-5">

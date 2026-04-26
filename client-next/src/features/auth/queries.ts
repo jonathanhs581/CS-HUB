@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 
 import { getCurrentUser } from '@/features/auth/services'
 
-const currentUserQueryKey = ['auth', 'me'] as const
+export const currentUserQueryKey = ['auth', 'me'] as const
 
 export function useCurrentUserQuery() {
   const { isLoaded, isSignedIn } = useClerkAuth()
@@ -13,6 +13,5 @@ export function useCurrentUserQuery() {
     enabled: isLoaded && isUserLoaded && isSignedIn,
     queryFn: getCurrentUser,
     queryKey: currentUserQueryKey,
-    staleTime: 5 * 60_000,
   })
 }

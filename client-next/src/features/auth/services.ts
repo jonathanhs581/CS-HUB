@@ -2,7 +2,7 @@ import { isAxiosError } from 'axios'
 
 import { apiClient } from '@/lib/api-client'
 
-import type { AppUser } from './types'
+import type { AppUser, AppUserStatus } from './types'
 
 const MAX_AUTH_RETRIES = 3
 const AUTH_RETRY_DELAY_MS = 1500
@@ -37,4 +37,14 @@ export async function getCurrentUser(): Promise<AppUser> {
   }
 
   throw new Error('Unable to load the current user')
+}
+
+export async function updateCurrentUserStatus({
+  status,
+}: {
+  status: AppUserStatus
+}): Promise<AppUser> {
+  const response = await apiClient.patch<AppUser>('/auth/status', { status })
+
+  return response.data
 }

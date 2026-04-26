@@ -180,3 +180,17 @@ export async function transferContact({
 
   return response.data
 }
+
+export async function markContactRead({
+  jid,
+  sessionId,
+}: {
+  jid: string
+  sessionId: string
+}) {
+  const response = await apiClient.post<{ success: true }>(
+    `/sessions/${sessionId}/contacts/${encodeURIComponent(jid)}/read`,
+  )
+
+  return response.data
+}
