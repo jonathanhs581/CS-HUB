@@ -53,6 +53,7 @@ import {
 import type { Contact, ContactTag } from '@/features/sessions/types'
 import { contactTagOptions } from '@/features/sessions/utils'
 import { useAgentsQuery } from '@/features/users/queries'
+import { cn } from '@/lib/utils'
 import type { Agent } from '@/features/users/types'
 
 type ChatActionsSheetProps = {
@@ -445,9 +446,10 @@ function AgentOption({ agent }: AgentOptionProps) {
   return (
     <span className="inline-flex items-center gap-2">
       <span
-        className={`size-2 rounded-full ${
-          agent.status === 'online' ? 'bg-primary' : 'bg-muted-foreground'
-        }`}
+        className={cn(
+          'size-2 rounded-full',
+          agent.status === 'online' ? 'bg-primary' : 'bg-muted-foreground',
+        )}
       />
       {agent.name}
       <span className="text-xs text-muted-foreground">{agent.status}</span>

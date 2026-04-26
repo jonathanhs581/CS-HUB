@@ -30,6 +30,7 @@ import {
 import { useUsersQuery } from '@/features/users/queries'
 import { runInBackground } from '@/lib/async'
 import { downloadTextFile } from '@/lib/download'
+import { cn } from '@/lib/utils'
 
 import { useAuditActionsQuery, useAuditLogsQuery } from '../queries'
 import {
@@ -274,7 +275,7 @@ export function AuditLogsPage() {
                       <TableCell className="font-medium">{log.userName}</TableCell>
                       <TableCell>
                         <Badge
-                          className={getRoleTone(log.userRole)}
+                          className={cn(getRoleTone(log.userRole))}
                           variant="secondary"
                         >
                           {formatAuditRole(log.userRole)}
@@ -282,7 +283,7 @@ export function AuditLogsPage() {
                       </TableCell>
                       <TableCell>
                         <Badge
-                          className={getActionTone(log.action)}
+                          className={cn(getActionTone(log.action))}
                           variant="outline"
                         >
                           {log.action}

@@ -101,11 +101,11 @@ function MetricCard({
         </p>
         <div className="text-3xl font-semibold tabular-nums">{value}</div>
         <p
-          className={
+          className={cn(
             tone === 'destructive'
               ? 'text-xs text-destructive'
-              : 'text-xs text-muted-foreground'
-          }
+              : 'text-xs text-muted-foreground',
+          )}
         >
           {description}
         </p>
@@ -466,9 +466,10 @@ export function ExecutiveDashboardPage() {
                             <TableCell>
                               <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
                                 <span
-                                  className={`size-2 rounded-full ${getStatusTone(
-                                    agent.status,
-                                  )}`}
+                                  className={cn(
+                                    'size-2 rounded-full',
+                                    getStatusTone(agent.status),
+                                  )}
                                 />
                                 {agent.status}
                               </span>
@@ -494,7 +495,12 @@ export function ExecutiveDashboardPage() {
             <section className="grid gap-4 sm:grid-cols-2">
               <Card>
                 <CardContent className="flex items-center gap-3 p-4">
-                  <TimerIcon className={`size-5 ${getTrendTone(summary.avgFRT.trendPercent)}`} />
+                  <TimerIcon
+                    className={cn(
+                      'size-5',
+                      getTrendTone(summary.avgFRT.trendPercent),
+                    )}
+                  />
                   <div className="grid gap-1">
                     <p className="text-sm font-medium">SLA thresholds</p>
                     <p className="text-sm text-muted-foreground">

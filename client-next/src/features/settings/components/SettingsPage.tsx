@@ -32,6 +32,7 @@ import {
 } from '@/components/ui/table'
 import type { AppUserStatus } from '@/features/auth/types'
 import { runInBackground } from '@/lib/async'
+import { cn } from '@/lib/utils'
 
 import { useUpdateSystemSettingsMutation } from '../mutations'
 import { useAgentWorkloadQuery, useSystemSettingsQuery } from '../queries'
@@ -71,7 +72,7 @@ function AgentWorkloadRow({ agent }: AgentWorkloadRowProps) {
       <TableCell className="font-medium">{agent.name}</TableCell>
       <TableCell>
         <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
-          <span className={`size-2 rounded-full ${status.tone}`} />
+          <span className={cn('size-2 rounded-full', status.tone)} />
           {status.label}
         </span>
       </TableCell>
@@ -85,7 +86,7 @@ function AgentWorkloadRow({ agent }: AgentWorkloadRowProps) {
         <div className="grid gap-1.5">
           <Progress value={workloadPercent}>
             <ProgressTrack>
-              <ProgressIndicator className={workloadTone} />
+              <ProgressIndicator className={cn(workloadTone)} />
             </ProgressTrack>
           </Progress>
           <span className="text-xs text-muted-foreground tabular-nums">

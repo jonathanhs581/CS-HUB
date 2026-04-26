@@ -170,7 +170,9 @@ function AgentsTable({
                 <TableCell className="font-medium">{agent.name}</TableCell>
                 <TableCell>
                   <span className="inline-flex items-center gap-2 text-sm text-muted-foreground">
-                    <span className={`size-2 rounded-full ${getStatusTone(agent.status)}`} />
+                    <span
+                      className={cn('size-2 rounded-full', getStatusTone(agent.status))}
+                    />
                     {agent.status}
                   </span>
                 </TableCell>
@@ -182,7 +184,7 @@ function AgentsTable({
                     <Progress value={ticketPercent}>
                       <ProgressTrack>
                         <ProgressIndicator
-                          className={getTicketCapacityTone(agent.ticket_count)}
+                          className={cn(getTicketCapacityTone(agent.ticket_count))}
                         />
                       </ProgressTrack>
                     </Progress>
@@ -305,11 +307,11 @@ function QueueTable({
             </TableCell>
             <TableCell>
               <span
-                className={
+                className={cn(
                   item.waiting_minutes > 30
                     ? 'font-medium text-destructive'
-                    : 'text-muted-foreground'
-                }
+                    : 'text-muted-foreground',
+                )}
               >
                 {formatWaitingMinutes(item)}
               </span>
@@ -352,7 +354,7 @@ function ActivityFeed({ activity }: ActivityFeedProps) {
             {formatActivityTime(item)}
           </span>
           <p className="text-sm">
-            <span className={`font-medium ${getActivityTone(item.type)}`}>
+            <span className={cn('font-medium', getActivityTone(item.type))}>
               {item.agent_name}
             </span>{' '}
             <span className="text-muted-foreground">{item.detail}</span>
