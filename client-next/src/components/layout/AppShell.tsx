@@ -1,18 +1,15 @@
 import type { ReactNode } from 'react'
-import { NavLink } from 'react-router-dom'
-import {
-  BellIcon,
-  BellOffIcon,
-  ChartColumnIcon,
-  CogIcon,
-  GaugeIcon,
-  LayoutDashboardIcon,
-  MessageSquareIcon,
-  ShieldCheckIcon,
-  UsersIcon,
-} from 'lucide-react'
+import { Outlet, useLocation } from 'react-router-dom'
+import { BellIcon, BellOffIcon } from 'lucide-react'
 
-import { Button, buttonVariants } from '@/components/ui/button'
+import { AppSidebar, getAppNavLabel } from '@/components/layout/AppSidebar'
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbList,
+  BreadcrumbPage,
+} from '@/components/ui/breadcrumb'
+import { Button } from '@/components/ui/button'
 import {
   Select,
   SelectContent,
@@ -21,59 +18,32 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Separator } from '@/components/ui/separator'
-import { useUpdateCurrentUserStatusMutation } from '@/features/auth/mutations'
-import type { AppRole, AppUserStatus } from '@/features/auth/types'
+import {
+  SidebarInset,
+  SidebarProvider,
+  SidebarTrigger,
+} from '@/components/ui/sidebar'
 import { useAppAuth } from '@/features/auth/hooks/useAppAuth'
+import { useUpdateCurrentUserStatusMutation } from '@/features/auth/mutations'
+import type { AppUserStatus } from '@/features/auth/types'
 import { runInBackground } from '@/lib/async'
 import { usePreferencesStore } from '@/stores/preferences.store'
-import { cn } from '@/lib/utils'
 
 type AppShellProps = {
+  children?: ReactNode
+}
+
+type AppWorkspaceGridProps = {
   sidebar: ReactNode
   contacts: ReactNode
   conversation: ReactNode
 }
 
-type NavItem = {
-  icon: ReactNode
-  label: string
-  roles?: AppRole[]
-  to: string
+type AppShellSectionProps = {
+  title: string
+  eyebrow?: string
+  children: ReactNode
 }
-
-const navItems: NavItem[] = [
-  { icon: <LayoutDashboardIcon className="size-4" />, label: 'Dashboard', to: '/' },
-  {
-    icon: <UsersIcon className="size-4" />,
-    label: 'Users',
-    roles: ['super_admin'],
-    to: '/users',
-  },
-  {
-    icon: <ShieldCheckIcon className="size-4" />,
-    label: 'Audit',
-    roles: ['super_admin'],
-    to: '/audit-logs',
-  },
-  {
-    icon: <CogIcon className="size-4" />,
-    label: 'Settings',
-    roles: ['super_admin'],
-    to: '/settings',
-  },
-  {
-    icon: <ChartColumnIcon className="size-4" />,
-    label: 'Monitoring',
-    roles: ['super_admin', 'supervisor'],
-    to: '/monitoring',
-  },
-  {
-    icon: <GaugeIcon className="size-4" />,
-    label: 'Executive',
-    roles: ['super_admin', 'supervisor'],
-    to: '/executive-dashboard',
-  },
-]
 
 const statusOptions: AppUserStatus[] = [
   'online',
@@ -83,15 +53,9 @@ const statusOptions: AppUserStatus[] = [
   'offline',
 ]
 
-function canViewNavItem(item: NavItem, role: AppRole | undefined) {
-  if (!item.roles) return true
-  if (!role) return false
-
-  return item.roles.includes(role)
-}
-
-export function AppShell({ sidebar, contacts, conversation }: AppShellProps) {
+export function AppShell({ children }: AppShellProps) {
   const { user } = useAppAuth()
+  const location = useLocation()
   const notificationsEnabled = usePreferencesStore(
     (state) => state.notificationsEnabled,
   )
@@ -99,9 +63,8 @@ export function AppShell({ sidebar, contacts, conversation }: AppShellProps) {
     (state) => state.toggleNotifications,
   )
   const updateStatusMutation = useUpdateCurrentUserStatusMutation()
-  const visibleNavItems = navItems.filter((item) =>
-    canViewNavItem(item, user?.role),
-  )
+  const pageLabel = getAppNavLabel(location.pathname)
+  const content = children ?? <Outlet />
 
   function handleToggleNotifications() {
     if (
@@ -115,52 +78,39 @@ export function AppShell({ sidebar, contacts, conversation }: AppShellProps) {
     toggleNotifications()
   }
 
-  return (
-    <div className="min-h-svh bg-background text-foreground">
-      <header className="border-b border-border bg-background/90 backdrop-blur">
-        <div className="mx-auto flex min-h-14 max-w-[1600px] items-center justify-between px-4 sm:px-6">
-          <div className="flex items-center gap-3">
-            <div className="flex size-8 items-center justify-center rounded-md bg-primary text-primary-foreground">
-              <MessageSquareIcon className="size-4" />
-            </div>
-            <div className="grid gap-0.5">
-              <span className="text-sm font-semibold">Power AI</span>
-              <span className="text-xs text-muted-foreground">
-                Migration client
-              </span>
-            </div>
-          </div>
+  function handleStatusChange(value: AppUserStatus | null) {
+    if (!value) return
 
-          <div className="hidden items-center gap-1 md:flex">
-            {visibleNavItems.map((item) => (
-              <NavLink
-                className={({ isActive }) =>
-                  cn(
-                    buttonVariants({
-                      size: 'sm',
-                      variant: isActive ? 'secondary' : 'ghost',
-                    }),
-                  )
-                }
-                key={item.to}
-                to={item.to}
-              >
-                {item.icon}
-                {item.label}
-              </NavLink>
-            ))}
+    updateStatusMutation.mutate({
+      status: value,
+    })
+  }
+
+  return (
+    <SidebarProvider>
+      <AppSidebar />
+      <SidebarInset className="min-w-0">
+        <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center justify-between gap-3 border-b border-border bg-background/95 px-4 backdrop-blur transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-12">
+          <div className="flex min-w-0 items-center gap-2">
+            <SidebarTrigger className="-ml-1" />
+            <Separator
+              className="mr-2 data-[orientation=vertical]:h-4"
+              orientation="vertical"
+            />
+            <Breadcrumb>
+              <BreadcrumbList>
+                <BreadcrumbItem>
+                  <BreadcrumbPage>{pageLabel}</BreadcrumbPage>
+                </BreadcrumbItem>
+              </BreadcrumbList>
+            </Breadcrumb>
           </div>
 
           <div className="flex items-center gap-2">
             {user?.role === 'agent' ? (
               <Select
                 disabled={updateStatusMutation.isPending}
-                onValueChange={(value) => {
-                  if (!value) return
-                  updateStatusMutation.mutate({
-                    status: value as AppUserStatus,
-                  })
-                }}
+                onValueChange={handleStatusChange}
                 value={user.status}
               >
                 <SelectTrigger className="hidden min-w-28 sm:flex" size="sm">
@@ -188,28 +138,36 @@ export function AppShell({ sidebar, contacts, conversation }: AppShellProps) {
               )}
             </Button>
           </div>
+        </header>
+
+        <div className="flex min-h-0 flex-1 flex-col overflow-auto">
+          {content}
         </div>
-      </header>
-
-      <div className="mx-auto grid max-w-[1600px] lg:min-h-[calc(100svh-57px)] lg:grid-cols-[320px_380px_minmax(0,1fr)]">
-        <aside className="border-b border-border bg-card/50 lg:border-r lg:border-b-0">
-          {sidebar}
-        </aside>
-
-        <section className="border-b border-border bg-background lg:border-r lg:border-b-0">
-          {contacts}
-        </section>
-
-        <main className="bg-muted/20">{conversation}</main>
-      </div>
-    </div>
+      </SidebarInset>
+    </SidebarProvider>
   )
 }
 
-type AppShellSectionProps = {
-  title: string
-  eyebrow?: string
-  children: ReactNode
+export function AppWorkspaceGrid({
+  sidebar,
+  contacts,
+  conversation,
+}: AppWorkspaceGridProps) {
+  return (
+    <div className="flex flex-1 snap-x snap-mandatory overflow-x-auto overflow-y-hidden lg:grid lg:grid-cols-[320px_minmax(0,1fr)] lg:grid-rows-[minmax(0,40svh)_minmax(0,1fr)] lg:overflow-hidden xl:grid-cols-[320px_380px_minmax(0,1fr)] xl:grid-rows-1">
+      <aside className="w-[85vw] shrink-0 snap-start border-r border-border bg-card/50 sm:w-[320px] lg:w-auto lg:min-h-0 lg:border-b xl:border-b-0">
+        {sidebar}
+      </aside>
+
+      <section className="w-[85vw] shrink-0 snap-start border-r border-border bg-background sm:w-[380px] lg:w-auto lg:min-h-0 lg:border-b lg:border-r-0 xl:border-r xl:border-b-0">
+        {contacts}
+      </section>
+
+      <main className="w-[90vw] shrink-0 snap-start bg-muted/20 sm:w-[600px] lg:col-span-2 lg:w-auto lg:min-h-0 xl:col-span-1">
+        {conversation}
+      </main>
+    </div>
+  )
 }
 
 export function AppShellSection({
@@ -218,7 +176,7 @@ export function AppShellSection({
   children,
 }: AppShellSectionProps) {
   return (
-    <section className="flex h-full flex-col">
+    <section className="flex h-full min-h-0 flex-col">
       <div className="grid gap-1 px-4 py-4 sm:px-5">
         {eyebrow ? (
           <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
@@ -228,7 +186,7 @@ export function AppShellSection({
         <h2 className="text-sm font-semibold">{title}</h2>
       </div>
       <Separator />
-      <div className="flex-1">{children}</div>
+      <div className="min-h-0 flex-1 overflow-hidden">{children}</div>
     </section>
   )
 }

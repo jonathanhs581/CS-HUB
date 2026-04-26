@@ -1,6 +1,6 @@
-# Client Migration Guidance
+# Power AI Client Guidance
 
-This folder is the new migration client for Power AI. Keep the existing `../client` and `../server` folders unchanged unless the user explicitly asks otherwise.
+This folder contains the Power AI React client. Keep the existing `../client` and `../server` folders unchanged unless the user explicitly asks otherwise.
 
 ## Package Manager
 
@@ -51,7 +51,7 @@ This folder is the new migration client for Power AI. Keep the existing `../clie
 
 ## Project Structure
 
-Use this structure as the migration grows:
+Use this structure as the client grows:
 
 ```txt
 src/
@@ -104,4 +104,4 @@ app -> routes -> features -> services/lib/components
 
 Do not import backward across the dependency direction. For example, services must not import UI, lib must not import feature code, and purpose-named component folders must not import routes.
 
-Avoid barrel files such as `index.ts` early in the migration. Prefer direct imports until the ownership boundaries are stable.
+Avoid barrel files such as `index.ts` while ownership boundaries are still changing. Prefer direct imports until the ownership boundaries are stable.

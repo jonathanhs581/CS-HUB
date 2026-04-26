@@ -123,10 +123,14 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
     socket.on('qr', (event: QrEvent) => {
       const dashboardState = useDashboardStore.getState()
 
-      if (!dashboardState.qrSessionId || dashboardState.qrSessionId === event.sessionId) {
-        dashboardState.openQrDialog(event.sessionId)
-        dashboardState.setQrCode(event.qr)
+      if (dashboardState.qrSessionId !== event.sessionId) return
+      if (isSessionConnected(queryClientRef.current, event.sessionId)) {
+        dashboardState.closeQrDialog()
+
+        return
       }
+
+      dashboardState.setQrCode(event.qr)
     })
 
     socket.on('connection-status', (event: ConnectionStatusEvent) => {
@@ -152,7 +156,7 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
         event.status === 'connected' &&
         dashboardState.qrSessionId === event.sessionId
       ) {
-        dashboardState.setQrStatus('connected')
+        dashboardState.closeQrDialog()
       }
     })
 
@@ -246,6 +250,15 @@ function showBrowserNotification(event: NewMessageEvent) {
     window.focus()
     notification.close()
   }
+}
+
+function isSessionConnected(queryClient: QueryClient, sessionId: string) {
+  const sessions = queryClient.getQueryData<Array<{ id: string; status: string }>>([
+    'sessions',
+  ])
+  const session = sessions?.find((item) => item.id === sessionId)
+
+  return session?.status === 'connected'
 }
 
 async function markActiveContactRead(event: NewMessageEvent) {

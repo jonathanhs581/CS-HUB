@@ -11,9 +11,11 @@ export function useAppAuth() {
   const isSignedIn = Boolean(clerkAuth.isSignedIn)
   const isClerkReady = clerkAuth.isLoaded && isUserLoaded
   const user = isSignedIn ? userQuery.data ?? null : null
-  const isLoading =
-    !isClerkReady ||
-    (isSignedIn && (userQuery.isPending || (userQuery.isFetching && !userQuery.data)))
+  const isInitialUserLoad = userQuery.isPending
+  const isRefreshingMissingUser = userQuery.isFetching && !userQuery.data
+  const isBackendUserLoading =
+    isSignedIn && (isInitialUserLoad || isRefreshingMissingUser)
+  const isLoading = !isClerkReady || isBackendUserLoading
 
   return {
     clerkUser,

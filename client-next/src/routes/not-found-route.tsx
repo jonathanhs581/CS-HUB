@@ -19,7 +19,7 @@ export function NotFoundRoute() {
           </p>
           <h1 className="text-2xl font-semibold">Page not found</h1>
           <p className="text-sm leading-6 text-muted-foreground">
-            The route does not exist in the migration client yet.
+            The route does not exist in Power AI.
           </p>
         </div>
 

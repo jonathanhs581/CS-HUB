@@ -51,9 +51,8 @@ function ClerkConfigurationScreen() {
             Clerk publishable key is missing
           </h1>
           <p className="text-sm leading-6 text-muted-foreground">
-            Set <code>VITE_CLERK_PUBLISHABLE_KEY</code> before running the new
-            client. The migration app cannot render authenticated routes without
-            it.
+            Set <code>VITE_CLERK_PUBLISHABLE_KEY</code> before running Power AI.
+            Authenticated routes cannot render without it.
           </p>
         </div>
 

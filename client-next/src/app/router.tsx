@@ -1,5 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 
+import { AppShell } from '@/components/layout/AppShell'
 import { ProtectedRoute } from '@/features/auth/components/ProtectedRoute'
 import { PublicRoute } from '@/features/auth/components/PublicRoute'
 import { AuditLogsRoute } from '@/routes/audit-logs-route'
@@ -23,25 +24,31 @@ export function AppRouter() {
         </Route>
 
         <Route element={<ProtectedRoute />}>
-          <Route path="/" element={<DashboardRoute />} />
-          <Route path="/dashboard" element={<Navigate to="/" replace />} />
+          <Route element={<AppShell />}>
+            <Route path="/" element={<DashboardRoute />} />
+            <Route path="/dashboard" element={<Navigate to="/" replace />} />
+          </Route>
         </Route>
 
         <Route element={<ProtectedRoute allowedRoles={['super_admin']} />}>
-          <Route path="/audit-logs" element={<AuditLogsRoute />} />
-          <Route path="/users" element={<UsersRoute />} />
-          <Route path="/settings" element={<SettingsRoute />} />
+          <Route element={<AppShell />}>
+            <Route path="/audit-logs" element={<AuditLogsRoute />} />
+            <Route path="/users" element={<UsersRoute />} />
+            <Route path="/settings" element={<SettingsRoute />} />
+          </Route>
         </Route>
 
         <Route
           element={<ProtectedRoute allowedRoles={['super_admin', 'supervisor']} />}
         >
-          <Route path="/canned-responses" element={<CannedResponsesRoute />} />
-          <Route
-            path="/executive-dashboard"
-            element={<ExecutiveDashboardRoute />}
-          />
-          <Route path="/monitoring" element={<MonitoringRoute />} />
+          <Route element={<AppShell />}>
+            <Route path="/canned-responses" element={<CannedResponsesRoute />} />
+            <Route
+              path="/executive-dashboard"
+              element={<ExecutiveDashboardRoute />}
+            />
+            <Route path="/monitoring" element={<MonitoringRoute />} />
+          </Route>
         </Route>
 
         <Route path="*" element={<NotFoundRoute />} />

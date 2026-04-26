@@ -1,5 +1,6 @@
 import {
   LoaderCircleIcon,
+  MoreVerticalIcon,
   PencilIcon,
   PlusIcon,
   QrCodeIcon,
@@ -11,6 +12,13 @@ import { useEffect, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import {
   Dialog,
   DialogContent,
@@ -84,8 +92,8 @@ export function SessionListPanel() {
   }, [firstSessionId, selectedSessionId, setSelectedSessionId])
 
   return (
-    <div className="grid gap-0">
-      <div className="flex items-center justify-between gap-3 px-4 py-4 sm:px-5">
+    <div className="flex h-full flex-col">
+      <div className="flex shrink-0 items-center justify-between gap-3 px-4 py-4 sm:px-5">
         <div className="grid gap-1">
           <p className="text-sm font-medium">WhatsApp channels</p>
           <p className="text-xs text-muted-foreground">
@@ -103,7 +111,8 @@ export function SessionListPanel() {
 
       <Separator />
 
-      {sessionsQuery.isPending ? (
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {sessionsQuery.isPending ? (
         <SessionListLoading />
       ) : sessionsQuery.isError ? (
         <div className="grid gap-3 px-4 py-6 sm:px-5">
@@ -158,63 +167,65 @@ export function SessionListPanel() {
                   {getStatusLabel(session.status)}
                 </Badge>
                 {canManageSessions ? (
-                  <div className="flex items-center gap-1">
-                    <Button
-                      disabled={reconnectSessionMutation.isPending}
-                      onClick={() =>
-                        reconnectSessionMutation.mutate({ sessionId: session.id })
-                      }
-                      size="icon-xs"
-                      type="button"
-                      variant="ghost"
+                  <DropdownMenu>
+                    <DropdownMenuTrigger
+                      render={<Button size="icon-xs" variant="ghost" />}
                     >
-                      <RefreshCwIcon className="size-3" />
-                    </Button>
-                    <Button
-                      disabled={requestNewSessionQrMutation.isPending}
-                      onClick={() => {
-                        openQrDialog(session.id)
-                        requestNewSessionQrMutation.mutate({
-                          sessionId: session.id,
-                        })
-                      }}
-                      size="icon-xs"
-                      type="button"
-                      variant="ghost"
-                    >
-                      <QrCodeIcon className="size-3" />
-                    </Button>
-                    <Button
-                      onClick={() =>
-                        setRenameDialog({
-                          name: session.name,
-                          sessionId: session.id,
-                        })
-                      }
-                      size="icon-xs"
-                      type="button"
-                      variant="ghost"
-                    >
-                      <PencilIcon className="size-3" />
-                    </Button>
-                    <Button
-                      disabled={deleteSessionMutation.isPending}
-                      onClick={() =>
-                        deleteSessionMutation.mutate({ sessionId: session.id })
-                      }
-                      size="icon-xs"
-                      type="button"
-                      variant="ghost"
-                    >
-                      <Trash2Icon className="size-3" />
-                    </Button>
-                  </div>
+                      <MoreVerticalIcon className="size-4" />
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem
+                        disabled={reconnectSessionMutation.isPending}
+                        onClick={() =>
+                          reconnectSessionMutation.mutate({ sessionId: session.id })
+                        }
+                      >
+                        <RefreshCwIcon className="mr-2 size-4" />
+                        Reconnect
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        disabled={requestNewSessionQrMutation.isPending}
+                        onClick={() => {
+                          openQrDialog(session.id)
+                          requestNewSessionQrMutation.mutate({
+                            sessionId: session.id,
+                          })
+                        }}
+                      >
+                        <QrCodeIcon className="mr-2 size-4" />
+                        New QR Code
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        onClick={() =>
+                          setRenameDialog({
+                            name: session.name,
+                            sessionId: session.id,
+                          })
+                        }
+                      >
+                        <PencilIcon className="mr-2 size-4" />
+                        Rename
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        disabled={deleteSessionMutation.isPending}
+                        onClick={() =>
+                          deleteSessionMutation.mutate({ sessionId: session.id })
+                        }
+                        variant="destructive"
+                      >
+                        <Trash2Icon className="mr-2 size-4" />
+                        Delete
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
                 ) : null}
               </div>
             </div>
           )
         })
       )}
+      </div>
       <SessionQrDialog />
       <Dialog
         onOpenChange={(open) => !open && setRenameDialog(null)}

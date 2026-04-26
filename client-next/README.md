@@ -1,6 +1,6 @@
-# Power AI Client Next
+# Power AI
 
-This is the TypeScript React migration client. It keeps the existing backend contract and Clerk authentication flow while moving the frontend into smaller feature folders with typed services, TanStack Query, Zustand, shadcn/ui, and Tailwind CSS.
+This is the TypeScript React client for Power AI. It keeps the existing backend contract and Clerk authentication flow while organizing the frontend into smaller feature folders with typed services, TanStack Query, Zustand, shadcn/ui, and Tailwind CSS.
 
 ## Stack
 
@@ -39,6 +39,8 @@ Do not start the dev server automatically during agent work unless explicitly re
 7. Services call the existing backend through `src/lib/api-client.ts`.
 8. Realtime socket handlers patch or invalidate TanStack Query caches.
 9. Zustand stores keep only UI and interaction state.
+
+For authentication and authorization details, see [Client Authentication And RBAC](docs/auth-rbac.md).
 
 ## Folder Structure
 
