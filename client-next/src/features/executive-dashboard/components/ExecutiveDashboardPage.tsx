@@ -50,6 +50,9 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { runInBackground } from '@/lib/async'
+import { downloadTextFile } from '@/lib/download'
+import { cn } from '@/lib/utils'
 
 import { useExecutiveDashboardRealtime } from '../hooks/useExecutiveDashboardRealtime'
 import { useExecutiveDashboardSummaryQuery } from '../queries'
@@ -91,7 +94,7 @@ function MetricCard({
   value,
 }: MetricCardProps) {
   return (
-    <Card className={tone === 'destructive' ? 'border-destructive/40' : ''}>
+    <Card className={cn(tone === 'destructive' && 'border-destructive/40')}>
       <CardContent className="grid gap-2 p-4">
         <p className="text-xs font-medium uppercase text-muted-foreground">
           {title}
@@ -170,6 +173,24 @@ export function ExecutiveDashboardPage() {
     setSortDirection('desc')
   }
 
+  function refreshSummary() {
+    runInBackground(summaryQuery.refetch())
+  }
+
+  function downloadLeaderboardCsv() {
+    if (!summary) return
+
+    const csv = createLeaderboardCsv(summary)
+    const filename = `dashboard-export-${format(new Date(), 'yyyy-MM-dd')}.csv`
+
+    downloadTextFile({
+      content: csv,
+      filename,
+      type: 'text/csv;charset=utf-8',
+    })
+    toast.success('Dashboard CSV exported')
+  }
+
   return (
     <main className="min-h-svh bg-background text-foreground">
       <div className="mx-auto grid max-w-7xl gap-6 px-4 py-6 sm:px-6">
@@ -203,9 +224,7 @@ export function ExecutiveDashboardPage() {
             </Select>
             <Button
               disabled={summaryQuery.isFetching}
-              onClick={() => {
-                void summaryQuery.refetch()
-              }}
+              onClick={refreshSummary}
               type="button"
               variant="outline"
             >
@@ -218,18 +237,7 @@ export function ExecutiveDashboardPage() {
             </Button>
             <Button
               disabled={!summary}
-              onClick={() => {
-                if (!summary) return
-                const csv = createLeaderboardCsv(summary)
-                const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
-                const url = URL.createObjectURL(blob)
-                const link = document.createElement('a')
-                link.href = url
-                link.download = `dashboard-export-${format(new Date(), 'yyyy-MM-dd')}.csv`
-                link.click()
-                URL.revokeObjectURL(url)
-                toast.success('Dashboard CSV exported')
-              }}
+              onClick={downloadLeaderboardCsv}
               type="button"
               variant="secondary"
             >
@@ -252,9 +260,7 @@ export function ExecutiveDashboardPage() {
               <div className="grid gap-3">
                 <p className="text-sm font-medium">Dashboard unavailable</p>
                 <Button
-                  onClick={() => {
-                    void summaryQuery.refetch()
-                  }}
+                  onClick={refreshSummary}
                   size="sm"
                   type="button"
                   variant="outline"

@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 
 import { agentsQueryKey, usersQueryKey } from '@/features/users/queries'
+import { runInBackground } from '@/lib/async'
 
 import { currentUserQueryKey } from './queries'
 import { updateCurrentUserStatus } from './services'
@@ -14,9 +15,9 @@ export function useUpdateCurrentUserStatusMutation() {
     mutationFn: updateCurrentUserStatus,
     onSuccess: (user: AppUser) => {
       queryClient.setQueryData(currentUserQueryKey, user)
-      void queryClient.invalidateQueries({ queryKey: agentsQueryKey })
-      void queryClient.invalidateQueries({ queryKey: usersQueryKey })
-      void queryClient.invalidateQueries({ queryKey: ['monitoring'] })
+      runInBackground(queryClient.invalidateQueries({ queryKey: agentsQueryKey }))
+      runInBackground(queryClient.invalidateQueries({ queryKey: usersQueryKey }))
+      runInBackground(queryClient.invalidateQueries({ queryKey: ['monitoring'] }))
       toast.success(`Status changed to ${user.status}`)
     },
     onError: () => {

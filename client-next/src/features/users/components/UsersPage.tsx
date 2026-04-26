@@ -22,6 +22,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { useAppAuth } from '@/features/auth/hooks/useAppAuth'
+import { runInBackground } from '@/lib/async'
 
 import { useDeleteUserMutation } from '../mutations'
 import { useUsersQuery } from '../queries'
@@ -72,7 +73,7 @@ export function UsersPage() {
                 <p className="text-sm font-medium">Users unavailable</p>
                 <Button
                   onClick={() => {
-                    void usersQuery.refetch()
+                    runInBackground(usersQuery.refetch())
                   }}
                   size="sm"
                   type="button"

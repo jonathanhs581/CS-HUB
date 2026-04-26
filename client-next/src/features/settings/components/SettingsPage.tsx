@@ -31,6 +31,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import type { AppUserStatus } from '@/features/auth/types'
+import { runInBackground } from '@/lib/async'
 
 import { useUpdateSystemSettingsMutation } from '../mutations'
 import { useAgentWorkloadQuery, useSystemSettingsQuery } from '../queries'
@@ -161,7 +162,7 @@ export function SettingsPage() {
               <p className="text-sm font-medium">Settings unavailable</p>
               <Button
                 onClick={() => {
-                  void settingsQuery.refetch()
+                  runInBackground(settingsQuery.refetch())
                 }}
                 size="sm"
                 type="button"
@@ -381,7 +382,7 @@ export function SettingsPage() {
                     <Button
                       disabled={workloadQuery.isFetching}
                       onClick={() => {
-                        void workloadQuery.refetch()
+                        runInBackground(workloadQuery.refetch())
                       }}
                       size="icon-sm"
                       type="button"
@@ -404,7 +405,7 @@ export function SettingsPage() {
                     <div className="grid min-h-48 place-items-center text-center">
                       <Button
                         onClick={() => {
-                          void workloadQuery.refetch()
+                          runInBackground(workloadQuery.refetch())
                         }}
                         size="sm"
                         type="button"

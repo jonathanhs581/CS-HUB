@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { immer } from 'zustand/middleware/immer'
 
 type PreferencesState = {
   notificationsEnabled: boolean
@@ -20,17 +21,20 @@ function persistNotificationsEnabled(value: boolean) {
   window.localStorage.setItem(notificationStorageKey, String(value))
 }
 
-export const usePreferencesStore = create<PreferencesState>((set) => ({
-  notificationsEnabled: getInitialNotificationsEnabled(),
-  setNotificationsEnabled: (notificationsEnabled) => {
-    persistNotificationsEnabled(notificationsEnabled)
-    set({ notificationsEnabled })
-  },
-  toggleNotifications: () =>
-    set((state) => {
-      const notificationsEnabled = !state.notificationsEnabled
+export const usePreferencesStore = create<PreferencesState>()(
+  immer((set) => ({
+    notificationsEnabled: getInitialNotificationsEnabled(),
+    setNotificationsEnabled: (notificationsEnabled) => {
       persistNotificationsEnabled(notificationsEnabled)
-
-      return { notificationsEnabled }
-    }),
-}))
+      set((state) => {
+        state.notificationsEnabled = notificationsEnabled
+      })
+    },
+    toggleNotifications: () =>
+      set((state) => {
+        const notificationsEnabled = !state.notificationsEnabled
+        persistNotificationsEnabled(notificationsEnabled)
+        state.notificationsEnabled = notificationsEnabled
+      }),
+  })),
+)

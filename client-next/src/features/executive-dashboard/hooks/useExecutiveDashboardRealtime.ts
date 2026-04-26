@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js'
 import { useQueryClient } from '@tanstack/react-query'
 
 import { SUPABASE_ANON_KEY, SUPABASE_URL } from '@/config/env'
+import { runInBackground } from '@/lib/async'
 
 import { executiveDashboardSummaryQueryKey } from '../queries'
 import type { ExecutiveChannel } from '../types'
@@ -32,10 +33,13 @@ export function useExecutiveDashboardRealtime({
     const realtimeChannel = supabase.channel('dashboard-metrics')
     const invalidateSummary = () => {
       if (timeoutRef.current) clearTimeout(timeoutRef.current)
+      // Supabase can emit bursts for one dashboard event; debounce the refetch.
       timeoutRef.current = setTimeout(() => {
-        void queryClient.invalidateQueries({
-          queryKey: executiveDashboardSummaryQueryKey({ channel, date }),
-        })
+        runInBackground(
+          queryClient.invalidateQueries({
+            queryKey: executiveDashboardSummaryQueryKey({ channel, date }),
+          }),
+        )
       }, 1000)
     }
 
@@ -51,7 +55,7 @@ export function useExecutiveDashboardRealtime({
 
     return () => {
       if (timeoutRef.current) clearTimeout(timeoutRef.current)
-      void supabase.removeChannel(realtimeChannel)
+      runInBackground(supabase.removeChannel(realtimeChannel))
     }
   }, [channel, date, queryClient])
 }

@@ -1,73 +1,143 @@
-# React + TypeScript + Vite
+# Power AI Client Next
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+This is the TypeScript React migration client. It keeps the existing backend contract and Clerk authentication flow while moving the frontend into smaller feature folders with typed services, TanStack Query, Zustand, shadcn/ui, and Tailwind CSS.
 
-Currently, two official plugins are available:
+## Stack
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- Bun for package management and scripts
+- Vite for local development and builds
+- React with TypeScript
+- Clerk for authentication
+- React Router DOM for routing
+- Axios for backend HTTP calls
+- TanStack Query for server state
+- Zustand with immer for client-side interaction state
+- shadcn/ui with Base UI for UI primitives
+- Tailwind CSS for styling
+- date-fns for date formatting
 
-## React Compiler
+## Scripts
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+```bash
+bun run dev
+bun run typecheck
+bun run build
+bun run preview
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+Do not start the dev server automatically during agent work unless explicitly requested.
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+## Runtime Flow
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+1. `src/main.tsx` renders the app.
+2. `src/app/providers` wires Clerk, Axios token access, TanStack Query, realtime sockets, and toasts.
+3. `src/app/router.tsx` defines role-protected routes.
+4. Protected routes fetch `/auth/me` through TanStack Query.
+5. Feature pages call typed query hooks.
+6. Query hooks call service functions.
+7. Services call the existing backend through `src/lib/api-client.ts`.
+8. Realtime socket handlers patch or invalidate TanStack Query caches.
+9. Zustand stores keep only UI and interaction state.
+
+## Folder Structure
+
+```txt
+src/
+  app/                  root app composition and providers
+  components/
+    layout/             app shell and layout components
+    ui/                 shadcn-generated components only
+  config/               environment config
+  features/             feature-owned UI, queries, mutations, services, types
+  hooks/                generic hooks only
+  lib/                  api client, query client, cn, async helpers
+  routes/               thin route entry components
+  stores/               app-wide Zustand stores
+  types/                app-wide types when feature-local types do not fit
 ```
+
+Keep feature code inside its owning feature. Prefer feature-local types and utilities until something is truly app-wide.
+
+## Server State
+
+TanStack Query owns all backend data:
+
+- auth user
+- sessions and assigned contacts
+- messages, notes, canned responses
+- users and agents
+- settings and workload
+- audit logs
+- monitoring data
+- executive dashboard summary
+
+Query keys must be arrays. Simple resources can use constants:
+
+```ts
+export const usersQueryKey = ['users'] as const
+```
+
+Parameterized queries should include variables in a serializable object segment:
+
+```ts
+export const messagesQueryKey = ({ sessionId, jid }: Params) =>
+  ['messages', { sessionId: sessionId ?? null, jid: jid ?? null }] as const
+```
+
+Prefix invalidation is acceptable when intentionally refreshing a family of queries:
+
+```ts
+queryClient.invalidateQueries({ queryKey: ['sessions'] })
+```
+
+Use the shared defaults in `src/lib/query-client.ts`. Do not add per-query `staleTime` unless there is a concrete reason.
+
+## Client State
+
+Zustand is only for interaction state, not server data. Stores use the immer middleware:
+
+```ts
+export const useStore = create<State>()(
+  immer((set) => ({
+    setOpen: (open) =>
+      set((state) => {
+        state.open = open
+      }),
+  })),
+)
+```
+
+Current store examples:
+
+- `features/sessions/stores/dashboard.store.ts`
+- `features/messages/stores/message-composer.store.ts`
+- `stores/preferences.store.ts`
+
+## Code Style
+
+- Use named props types for React components.
+- Avoid underscore-prefixed local variable names.
+- Avoid leading `void` for promises. Use `runInBackground` from `src/lib/async.ts`.
+- Extract complex click handlers into named functions.
+- Use intermediary variables when inline conditionals become hard to read.
+- Avoid object and array values as `useEffect` dependencies. Depend on primitives, stable functions, or refs.
+- Use `cn` from `src/lib/utils.ts` for conditional Tailwind classes.
+- Add short comments for non-obvious infrastructure details, such as token bridging or realtime debounce.
+
+## UI Rules
+
+- Use shadcn/ui primitives from `src/components/ui`.
+- Do not edit `src/components/ui` by hand.
+- Custom components belong in feature folders, `components/layout`, or another purpose-named folder.
+- Style custom components with Tailwind and shadcn tokens such as `bg-card`, `border-border`, `text-muted-foreground`, and semantic variants.
+- Avoid heavy gradients.
+
+## Backend Contract
+
+The backend is unchanged. `VITE_API_URL` defaults to:
+
+```txt
+http://localhost:3001/api
+```
+
+Socket.IO uses the same URL without `/api`.

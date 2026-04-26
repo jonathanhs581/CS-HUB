@@ -17,6 +17,8 @@ This folder is the new migration client for Power AI. Keep the existing `../clie
 ## Server State And API
 
 - Use TanStack Query for server state.
+- Query keys must be arrays. For parameterized queries, include changing variables in a serializable object segment, for example `['messages', { sessionId, jid }]`.
+- Prefix array invalidation is allowed when intentionally invalidating a resource family, for example `queryClient.invalidateQueries({ queryKey: ['sessions'] })`.
 - Use Axios through `src/lib/api-client.ts` for HTTP calls.
 - The backend API URL comes from `VITE_API_URL`.
 - Match the old client fallback: `http://localhost:3001/api`.
@@ -25,6 +27,10 @@ This folder is the new migration client for Power AI. Keep the existing `../clie
 - Avoid object or array values as `useEffect` dependencies. Depend on stable primitives, specific functions, or derived scalar values instead. Use refs for long-lived objects such as clients when an effect should not restart because object identity changes.
 - Define named props types for React components. Prefer `type ComponentNameProps = { ... }` near the component over inline parameter object types.
 - Do not use underscore-prefixed local variable names. Choose explicit names or avoid binding unused values.
+- Avoid leading `void` for fire-and-forget promises. Use `runInBackground` from `src/lib/async.ts` or a named handler that handles the promise.
+- Avoid complex inline event handlers. Extract download logic, multi-query refreshes, and mutation preparation into named functions.
+- Avoid hard-to-read inline ternaries or destructuring inside complex conditions. Use intermediate variables with clear names when the expression has business meaning.
+- Use Zustand with the `immer` middleware for app and feature stores.
 
 ## Styling
 

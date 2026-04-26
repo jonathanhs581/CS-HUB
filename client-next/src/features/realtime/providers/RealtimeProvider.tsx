@@ -13,6 +13,8 @@ import {
 import type { Message } from '@/features/messages/types'
 import { markContactRead } from '@/features/sessions/services'
 import { useDashboardStore } from '@/features/sessions/stores/dashboard.store'
+import { runInBackground } from '@/lib/async'
+import { usePreferencesStore } from '@/stores/preferences.store'
 
 import type {
   ConnectionStatusEvent,
@@ -32,7 +34,6 @@ import {
   mapMessageSentEventToMessage,
   mapNewMessageEventToMessage,
 } from '../utils'
-import { usePreferencesStore } from '@/stores/preferences.store'
 
 type RealtimeContextValue = {
   isConnected: boolean
@@ -89,7 +90,7 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
       connectedRef.current = false
 
       if (error.message === 'Unauthorized') {
-        void signOut()
+        runInBackground(signOut())
       }
     })
 
@@ -100,9 +101,9 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
         message,
         sessionId: event.sessionId,
       })
-      void markActiveContactRead(event)
+      runInBackground(markActiveContactRead(event))
       showBrowserNotification(event)
-      void invalidateAssignedContacts(queryClientRef.current, event.sessionId)
+      invalidateAssignedContacts(queryClientRef.current, event.sessionId)
     })
 
     socket.on('message-sent', (event: MessageSentEvent) => {
@@ -112,7 +113,7 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
         message,
         sessionId: event.sessionId,
       })
-      void invalidateAssignedContacts(queryClientRef.current, event.sessionId)
+      invalidateAssignedContacts(queryClientRef.current, event.sessionId)
     })
 
     socket.on('message-error', (event: MessageErrorEvent) => {
@@ -154,40 +155,46 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
 
     socket.on('history-sync', (event: HistorySyncEvent) => {
       if (event.sessionId) {
-        void invalidateAssignedContacts(queryClientRef.current, event.sessionId)
+        invalidateAssignedContacts(queryClientRef.current, event.sessionId)
       }
     })
 
     socket.on('unread-update', (event: UnreadUpdateEvent) => {
       if (event?.sessionId) {
-        void invalidateAssignedContacts(queryClientRef.current, event.sessionId)
+        invalidateAssignedContacts(queryClientRef.current, event.sessionId)
       }
     })
 
     socket.on('contact-assigned', (event: ContactAssignedEvent) => {
-      void invalidateAssignedContacts(queryClientRef.current, event.sessionId)
+      invalidateAssignedContacts(queryClientRef.current, event.sessionId)
     })
 
     socket.on('contact-tagged', (event: ContactTaggedEvent) => {
-      void invalidateAssignedContacts(queryClientRef.current, event.sessionId)
+      invalidateAssignedContacts(queryClientRef.current, event.sessionId)
     })
 
     socket.on('ticket-closed', (event: TicketClosedEvent) => {
-      void invalidateAssignedContacts(queryClientRef.current, event.sessionId)
+      invalidateAssignedContacts(queryClientRef.current, event.sessionId)
     })
 
     socket.on('user-status-update', (event: UserStatusUpdateEvent) => {
-      void event
-      void queryClientRef.current.invalidateQueries({ queryKey: ['users'] })
-      void queryClientRef.current.invalidateQueries({ queryKey: ['monitoring'] })
+      if (!event.userId) return
+
+      runInBackground(
+        queryClientRef.current.invalidateQueries({ queryKey: ['users'] }),
+      )
+      runInBackground(
+        queryClientRef.current.invalidateQueries({ queryKey: ['monitoring'] }),
+      )
     })
 
     socket.on('session-deleted', () => {
-      void queryClientRef.current.invalidateQueries({ queryKey: ['sessions'] })
-      void queryClientRef.current.invalidateQueries({
-        queryKey: ['sessions'],
-        exact: false,
-      })
+      runInBackground(
+        queryClientRef.current.invalidateQueries({
+          exact: false,
+          queryKey: ['sessions'],
+        }),
+      )
     })
 
     return () => {
@@ -284,10 +291,16 @@ function invalidateAssignedContacts(
   queryClient: QueryClient,
   sessionId: string,
 ) {
-  return queryClient.invalidateQueries({
+  runInBackground(queryClient.invalidateQueries({
     predicate: (query) =>
       query.queryKey[0] === 'sessions' &&
-      query.queryKey[1] === sessionId &&
-      query.queryKey[2] === 'assigned-contacts',
-  })
+      query.queryKey[1] === 'assigned-contacts' &&
+      isAssignedContactsKeyParams(query.queryKey[2], sessionId),
+  }))
+}
+
+function isAssignedContactsKeyParams(value: unknown, sessionId: string) {
+  if (!value || typeof value !== 'object') return false
+
+  return (value as { sessionId?: unknown }).sessionId === sessionId
 }

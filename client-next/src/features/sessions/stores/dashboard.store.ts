@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { immer } from 'zustand/middleware/immer'
 
 import type { TicketStatus } from '../types'
 import type { ContactTagFilter } from '../utils'
@@ -24,37 +25,61 @@ type DashboardState = {
   setTicketStatusFilter: (value: TicketStatus) => void
 }
 
-export const useDashboardStore = create<DashboardState>((set) => ({
-  contactSearch: '',
-  contactTagFilter: 'all',
-  qrCode: null,
-  qrDialogOpen: false,
-  qrSessionId: null,
-  qrStatus: 'idle',
-  selectedContactKey: null,
-  selectedSessionId: null,
-  ticketStatusFilter: 'open',
-  closeQrDialog: () =>
-    set({
-      qrCode: null,
-      qrDialogOpen: false,
-      qrSessionId: null,
-      qrStatus: 'idle',
-    }),
-  openQrDialog: (qrSessionId = null) =>
-    set({
-      qrCode: null,
-      qrDialogOpen: true,
-      qrSessionId,
-      qrStatus: qrSessionId ? 'scanning' : 'idle',
-    }),
-  setContactSearch: (contactSearch) => set({ contactSearch }),
-  setContactTagFilter: (contactTagFilter) => set({ contactTagFilter }),
-  setQrCode: (qrCode) => set({ qrCode, qrStatus: qrCode ? 'scanning' : 'idle' }),
-  setQrStatus: (qrStatus) => set({ qrStatus }),
-  setSelectedContactKey: (selectedContactKey) => set({ selectedContactKey }),
-  setSelectedSessionId: (selectedSessionId) =>
-    set({ selectedContactKey: null, selectedSessionId }),
-  setTicketStatusFilter: (ticketStatusFilter) =>
-    set({ selectedContactKey: null, ticketStatusFilter }),
-}))
+export const useDashboardStore = create<DashboardState>()(
+  immer((set) => ({
+    contactSearch: '',
+    contactTagFilter: 'all',
+    qrCode: null,
+    qrDialogOpen: false,
+    qrSessionId: null,
+    qrStatus: 'idle',
+    selectedContactKey: null,
+    selectedSessionId: null,
+    ticketStatusFilter: 'open',
+    closeQrDialog: () =>
+      set((state) => {
+        state.qrCode = null
+        state.qrDialogOpen = false
+        state.qrSessionId = null
+        state.qrStatus = 'idle'
+      }),
+    openQrDialog: (qrSessionId = null) =>
+      set((state) => {
+        state.qrCode = null
+        state.qrDialogOpen = true
+        state.qrSessionId = qrSessionId
+        state.qrStatus = qrSessionId ? 'scanning' : 'idle'
+      }),
+    setContactSearch: (contactSearch) =>
+      set((state) => {
+        state.contactSearch = contactSearch
+      }),
+    setContactTagFilter: (contactTagFilter) =>
+      set((state) => {
+        state.contactTagFilter = contactTagFilter
+      }),
+    setQrCode: (qrCode) =>
+      set((state) => {
+        state.qrCode = qrCode
+        state.qrStatus = qrCode ? 'scanning' : 'idle'
+      }),
+    setQrStatus: (qrStatus) =>
+      set((state) => {
+        state.qrStatus = qrStatus
+      }),
+    setSelectedContactKey: (selectedContactKey) =>
+      set((state) => {
+        state.selectedContactKey = selectedContactKey
+      }),
+    setSelectedSessionId: (selectedSessionId) =>
+      set((state) => {
+        state.selectedContactKey = null
+        state.selectedSessionId = selectedSessionId
+      }),
+    setTicketStatusFilter: (ticketStatusFilter) =>
+      set((state) => {
+        state.selectedContactKey = null
+        state.ticketStatusFilter = ticketStatusFilter
+      }),
+  })),
+)

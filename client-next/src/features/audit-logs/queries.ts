@@ -17,7 +17,11 @@ export function auditLogsQueryKey({
   page: number
   userId: string
 }) {
-  return ['audit-logs', 'list', page, action, userId, dateFrom, dateTo] as const
+  return [
+    'audit-logs',
+    'list',
+    { action, dateFrom, dateTo, page, userId },
+  ] as const
 }
 
 export function useAuditLogsQuery({

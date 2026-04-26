@@ -11,7 +11,12 @@ export const assignedContactsQueryKey = ({
 }: {
   sessionId?: string
   status: TicketStatus
-}) => ['sessions', sessionId ?? 'none', 'assigned-contacts', status] as const
+}) =>
+  [
+    'sessions',
+    'assigned-contacts',
+    { sessionId: sessionId ?? null, status },
+  ] as const
 
 export function useSessionsQuery() {
   return useQuery({

@@ -9,7 +9,7 @@ import {
 import type { MonitoringDays } from './types'
 
 export const monitoringOverviewQueryKey = (days: MonitoringDays) =>
-  ['monitoring', 'overview', days] as const
+  ['monitoring', 'overview', { days }] as const
 
 export const monitoringAgentsQueryKey = ['monitoring', 'agents'] as const
 
@@ -19,7 +19,7 @@ export const monitoringQueueQueryKey = ({
 }: {
   days: MonitoringDays
   page: number
-}) => ['monitoring', 'queue', days, page] as const
+}) => ['monitoring', 'queue', { days, page }] as const
 
 export const monitoringActivityQueryKey = ['monitoring', 'activity'] as const
 

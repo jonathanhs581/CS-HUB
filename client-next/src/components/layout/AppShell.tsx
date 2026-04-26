@@ -24,6 +24,7 @@ import { Separator } from '@/components/ui/separator'
 import { useUpdateCurrentUserStatusMutation } from '@/features/auth/mutations'
 import type { AppRole, AppUserStatus } from '@/features/auth/types'
 import { useAppAuth } from '@/features/auth/hooks/useAppAuth'
+import { runInBackground } from '@/lib/async'
 import { usePreferencesStore } from '@/stores/preferences.store'
 import { cn } from '@/lib/utils'
 
@@ -101,7 +102,7 @@ export function AppShell({ sidebar, contacts, conversation }: AppShellProps) {
       typeof Notification !== 'undefined' &&
       Notification.permission === 'default'
     ) {
-      void Notification.requestPermission()
+      runInBackground(Notification.requestPermission())
     }
 
     toggleNotifications()

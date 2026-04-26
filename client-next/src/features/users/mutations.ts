@@ -1,6 +1,8 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 
+import { runInBackground } from '@/lib/async'
+
 import { deleteUser, inviteUser, updateUser } from './services'
 import { usersQueryKey } from './queries'
 import type { User } from './types'
@@ -13,7 +15,7 @@ export function useInviteUserMutation() {
     onSuccess: (result) => {
       if (!result.success) return
 
-      void queryClient.invalidateQueries({ queryKey: usersQueryKey })
+      runInBackground(queryClient.invalidateQueries({ queryKey: usersQueryKey }))
       toast.success(`Invitation sent to ${result.email}`)
     },
     onError: () => {

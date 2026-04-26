@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 
 import { assignedContactsQueryKey } from '@/features/sessions/queries'
+import { runInBackground } from '@/lib/async'
 
 import { messagesQueryKey } from './queries'
 import { sendMediaMessage } from './services'
@@ -21,18 +22,18 @@ export function useSendMediaMessageMutation() {
     onSuccess: (result, variables: SendMediaVariables) => {
       if (!result.messageId) return
 
-      void queryClient.invalidateQueries({
+      runInBackground(queryClient.invalidateQueries({
         queryKey: messagesQueryKey({
           jid: variables.jid,
           sessionId: variables.sessionId,
         }),
-      })
-      void queryClient.invalidateQueries({
+      }))
+      runInBackground(queryClient.invalidateQueries({
         queryKey: assignedContactsQueryKey({
           sessionId: variables.sessionId,
           status: 'open',
         }),
-      })
+      }))
       toast.success('Media sent')
     },
     onError: () => {

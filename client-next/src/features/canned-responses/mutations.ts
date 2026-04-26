@@ -1,6 +1,8 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 
+import { runInBackground } from '@/lib/async'
+
 import {
   createCannedResponse,
   deleteCannedResponse,
@@ -16,9 +18,9 @@ export function useCreateCannedResponseMutation() {
   return useMutation({
     mutationFn: createCannedResponse,
     onSuccess: () => {
-      void queryClient.invalidateQueries({
+      runInBackground(queryClient.invalidateQueries({
         queryKey: allCannedResponsesQueryKey,
-      })
+      }))
       toast.success('Template created')
     },
     onError: () => {
@@ -33,9 +35,9 @@ export function useUpdateCannedResponseMutation() {
   return useMutation({
     mutationFn: updateCannedResponse,
     onSuccess: () => {
-      void queryClient.invalidateQueries({
+      runInBackground(queryClient.invalidateQueries({
         queryKey: allCannedResponsesQueryKey,
-      })
+      }))
       toast.success('Template updated')
     },
     onError: () => {
@@ -52,9 +54,9 @@ export function useDeleteCannedResponseMutation() {
     onSuccess: (result) => {
       if (!result.success) return
 
-      void queryClient.invalidateQueries({
+      runInBackground(queryClient.invalidateQueries({
         queryKey: allCannedResponsesQueryKey,
-      })
+      }))
       toast.success('Template deleted')
     },
     onError: () => {

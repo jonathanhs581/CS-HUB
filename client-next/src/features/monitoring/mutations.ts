@@ -5,6 +5,7 @@ import {
   assignedContactsQueryKey,
   sessionsQueryKey,
 } from '@/features/sessions/queries'
+import { runInBackground } from '@/lib/async'
 
 import { assignQueueTicket, resetMonitoringUnread } from './services'
 
@@ -14,14 +15,15 @@ export function useAssignQueueTicketMutation() {
   return useMutation({
     mutationFn: assignQueueTicket,
     onSuccess: (result, variables) => {
-      void result
-      void queryClient.invalidateQueries({ queryKey: ['monitoring'] })
-      void queryClient.invalidateQueries({
+      if (!result) return
+
+      runInBackground(queryClient.invalidateQueries({ queryKey: ['monitoring'] }))
+      runInBackground(queryClient.invalidateQueries({
         queryKey: assignedContactsQueryKey({
           sessionId: variables.sessionId,
           status: 'open',
         }),
-      })
+      }))
       toast.success('Ticket assigned')
     },
     onError: () => {
@@ -38,9 +40,9 @@ export function useResetMonitoringUnreadMutation() {
     onSuccess: (result) => {
       if (!result.success) return
 
-      void queryClient.invalidateQueries({ queryKey: ['monitoring'] })
-      void queryClient.invalidateQueries({ queryKey: sessionsQueryKey })
-      void queryClient.invalidateQueries({ queryKey: ['sessions'], exact: false })
+      runInBackground(queryClient.invalidateQueries({ queryKey: ['monitoring'] }))
+      runInBackground(queryClient.invalidateQueries({ queryKey: sessionsQueryKey }))
+      runInBackground(queryClient.invalidateQueries({ queryKey: ['sessions'], exact: false }))
       toast.success('Unread counts reset')
     },
     onError: () => {

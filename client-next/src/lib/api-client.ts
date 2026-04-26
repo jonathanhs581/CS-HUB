@@ -18,10 +18,12 @@ apiClient.interceptors.request.use(async (config) => {
   const headers = AxiosHeaders.from(config.headers)
   const accessToken = accessTokenGetter ? await accessTokenGetter() : null
 
+  // Clerk token is pulled lazily so Axios can stay outside React hooks.
   if (accessToken) {
     headers.set('Authorization', `Bearer ${accessToken}`)
   }
 
+  // Let the browser set multipart boundaries for uploads.
   if (config.data instanceof FormData) {
     headers.delete('Content-Type')
   } else if (config.data !== undefined && !headers.has('Content-Type')) {

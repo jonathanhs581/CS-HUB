@@ -22,6 +22,7 @@ import { Input } from '@/components/ui/input'
 import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useAppAuth } from '@/features/auth/hooks/useAppAuth'
+import { runInBackground } from '@/lib/async'
 
 import {
   useDeleteSessionMutation,
@@ -109,7 +110,7 @@ export function SessionListPanel() {
           </div>
           <Button
             onClick={() => {
-              void sessionsQuery.refetch()
+              runInBackground(sessionsQuery.refetch())
             }}
             size="sm"
             variant="outline"

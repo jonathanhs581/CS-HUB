@@ -9,7 +9,7 @@ export const executiveDashboardSummaryQueryKey = ({
 }: {
   channel: ExecutiveChannel
   date: string
-}) => ['executive-dashboard', 'summary', date, channel] as const
+}) => ['executive-dashboard', 'summary', { channel, date }] as const
 
 export function useExecutiveDashboardSummaryQuery({
   channel,

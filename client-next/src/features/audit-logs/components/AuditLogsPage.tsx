@@ -28,6 +28,8 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { useUsersQuery } from '@/features/users/queries'
+import { runInBackground } from '@/lib/async'
+import { downloadTextFile } from '@/lib/download'
 
 import { useAuditActionsQuery, useAuditLogsQuery } from '../queries'
 import {
@@ -77,6 +79,21 @@ export function AuditLogsPage() {
     ? Math.min(auditData.page * AUDIT_LOG_PAGE_SIZE, auditData.total)
     : 0
 
+  function refreshLogs() {
+    runInBackground(logsQuery.refetch())
+  }
+
+  function downloadAuditCsv() {
+    const csv = createAuditCsv(logs)
+    const filename = `audit-log-${format(new Date(), 'yyyy-MM-dd')}.csv`
+
+    downloadTextFile({
+      content: csv,
+      filename,
+      type: 'text/csv;charset=utf-8',
+    })
+  }
+
   return (
     <main className="min-h-svh bg-background text-foreground">
       <div className="mx-auto grid max-w-7xl gap-6 px-4 py-6 sm:px-6">
@@ -94,9 +111,7 @@ export function AuditLogsPage() {
           <div className="flex flex-wrap gap-2">
             <Button
               disabled={logsQuery.isFetching}
-              onClick={() => {
-                void logsQuery.refetch()
-              }}
+              onClick={refreshLogs}
               type="button"
               variant="outline"
             >
@@ -109,16 +124,7 @@ export function AuditLogsPage() {
             </Button>
             <Button
               disabled={logs.length === 0}
-              onClick={() => {
-                const csv = createAuditCsv(logs)
-                const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
-                const url = URL.createObjectURL(blob)
-                const link = document.createElement('a')
-                link.href = url
-                link.download = `audit-log-${format(new Date(), 'yyyy-MM-dd')}.csv`
-                link.click()
-                URL.revokeObjectURL(url)
-              }}
+              onClick={downloadAuditCsv}
               type="button"
               variant="secondary"
             >
@@ -232,9 +238,7 @@ export function AuditLogsPage() {
               <div className="grid gap-3">
                 <p className="text-sm font-medium">Audit logs unavailable</p>
                 <Button
-                  onClick={() => {
-                    void logsQuery.refetch()
-                  }}
+                  onClick={refreshLogs}
                   size="sm"
                   type="button"
                   variant="outline"

@@ -3,6 +3,7 @@ import { AlertTriangleIcon, Clock3Icon, LoaderCircleIcon } from 'lucide-react'
 import { Navigate, Outlet } from 'react-router-dom'
 
 import { useAppAuth } from '@/features/auth/hooks/useAppAuth'
+import { runInBackground } from '@/lib/async'
 
 import { AuthStatusScreen } from './AuthStatusScreen'
 
@@ -39,7 +40,7 @@ export function ProtectedRoute({ allowedRoles }: ProtectedRouteProps) {
         eyebrow="Authentication"
         icon={AlertTriangleIcon}
         onAction={() => {
-          void logout()
+          runInBackground(logout())
         }}
         title="Account sync timed out"
         tone="danger"
@@ -71,7 +72,7 @@ export function ProtectedRoute({ allowedRoles }: ProtectedRouteProps) {
         eyebrow="Authentication"
         icon={AlertTriangleIcon}
         onAction={() => {
-          void refetchUser()
+          runInBackground(refetchUser())
         }}
         title="Backend account lookup failed"
         tone="danger"
@@ -87,7 +88,7 @@ export function ProtectedRoute({ allowedRoles }: ProtectedRouteProps) {
         eyebrow="Authentication"
         icon={Clock3Icon}
         onAction={() => {
-          void logout()
+          runInBackground(logout())
         }}
         title="Waiting for approval"
       />

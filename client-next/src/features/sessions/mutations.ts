@@ -1,7 +1,8 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 
 import { messagesQueryKey } from '@/features/messages/queries'
+import { runInBackground } from '@/lib/async'
 
 import {
   assignContact,
@@ -88,7 +89,7 @@ export function useDeleteSessionMutation() {
       if (dashboardState.selectedSessionId === variables.sessionId) {
         dashboardState.setSelectedSessionId(null)
       }
-      void queryClient.invalidateQueries({ queryKey: ['sessions'] })
+      runInBackground(queryClient.invalidateQueries({ queryKey: ['sessions'] }))
       toast.success('Session deleted')
     },
     onError: () => {
@@ -175,24 +176,24 @@ export function useCloseTicketMutation() {
     onSuccess: (result, variables: CloseTicketVariables) => {
       if (!result.success) return
 
-      void queryClient.invalidateQueries({
+      runInBackground(queryClient.invalidateQueries({
         queryKey: assignedContactsQueryKey({
           sessionId: variables.sessionId,
           status: 'open',
         }),
-      })
-      void queryClient.invalidateQueries({
+      }))
+      runInBackground(queryClient.invalidateQueries({
         queryKey: assignedContactsQueryKey({
           sessionId: variables.sessionId,
           status: 'closed',
         }),
-      })
-      void queryClient.invalidateQueries({
+      }))
+      runInBackground(queryClient.invalidateQueries({
         queryKey: messagesQueryKey({
           jid: variables.jid,
           sessionId: variables.sessionId,
         }),
-      })
+      }))
       toast.success('Ticket closed')
     },
     onError: () => {
@@ -207,7 +208,7 @@ export function useAssignContactMutation() {
   return useMutation({
     mutationFn: assignContact,
     onSuccess: (contact: Contact, variables: AssignContactVariables) => {
-      void invalidateContactLists(queryClient, variables.sessionId)
+      invalidateContactLists(queryClient, variables.sessionId)
       queryClient.setQueryData(
         assignedContactsQueryKey({
           sessionId: variables.sessionId,
@@ -231,13 +232,13 @@ export function useTransferContactMutation() {
     onSuccess: (result, variables: TransferContactVariables) => {
       if (!result.success) return
 
-      void invalidateContactLists(queryClient, variables.sessionId)
-      void queryClient.invalidateQueries({
+      invalidateContactLists(queryClient, variables.sessionId)
+      runInBackground(queryClient.invalidateQueries({
         queryKey: messagesQueryKey({
           jid: variables.jid,
           sessionId: variables.sessionId,
         }),
-      })
+      }))
       toast.success('Chat transferred')
     },
     onError: () => {
@@ -246,11 +247,11 @@ export function useTransferContactMutation() {
   })
 }
 
-function invalidateContactLists(queryClient: ReturnType<typeof useQueryClient>, sessionId: string) {
+function invalidateContactLists(queryClient: QueryClient, sessionId: string) {
   for (const status of ['open', 'closed'] as const) {
-    void queryClient.invalidateQueries({
+    runInBackground(queryClient.invalidateQueries({
       queryKey: assignedContactsQueryKey({ sessionId, status }),
-    })
+    }))
   }
 }
 

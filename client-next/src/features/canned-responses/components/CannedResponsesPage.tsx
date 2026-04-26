@@ -21,6 +21,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { runInBackground } from '@/lib/async'
 
 import { useDeleteCannedResponseMutation } from '../mutations'
 import { useCannedResponsesQuery } from '../queries'
@@ -69,7 +70,7 @@ export function CannedResponsesPage() {
             <div className="grid min-h-64 place-items-center p-6 text-center">
               <Button
                 onClick={() => {
-                  void responsesQuery.refetch()
+                  runInBackground(responsesQuery.refetch())
                 }}
                 size="sm"
                 type="button"

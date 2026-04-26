@@ -12,6 +12,7 @@ import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
 import type { Contact } from '@/features/sessions/types'
 import { formatContactDisplayName } from '@/features/sessions/utils'
+import { runInBackground } from '@/lib/async'
 import { cn } from '@/lib/utils'
 
 import { ChatActionsSheet } from './ChatActionsSheet'
@@ -89,7 +90,7 @@ export function MessageThreadPanel({
         ) : messagesQuery.isError ? (
           <ThreadError
             onRetry={() => {
-              void messagesQuery.refetch()
+              runInBackground(messagesQuery.refetch())
             }}
           />
         ) : messages.length === 0 ? (

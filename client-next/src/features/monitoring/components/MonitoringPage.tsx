@@ -50,6 +50,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { useAppAuth } from '@/features/auth/hooks/useAppAuth'
+import { runInBackground } from '@/lib/async'
 
 import {
   useAssignQueueTicketMutation,
@@ -397,6 +398,17 @@ function AssignMenu({
   )
 }
 
+function sortOnlineAgentsFirst(
+  firstAgent: MonitoringAgent,
+  secondAgent: MonitoringAgent,
+) {
+  if (firstAgent.status === secondAgent.status) return 0
+  if (firstAgent.status === 'online') return -1
+  if (secondAgent.status === 'online') return 1
+
+  return firstAgent.name.localeCompare(secondAgent.name)
+}
+
 export function MonitoringPage() {
   const { user } = useAppAuth()
   const [days, setDays] = useState<MonitoringDays>(30)
@@ -409,15 +421,11 @@ export function MonitoringPage() {
   const assignMutation = useAssignQueueTicketMutation()
   const resetUnreadMutation = useResetMonitoringUnreadMutation()
   const overview = overviewQuery.data
-  const agents = useMemo(
-    () =>
-      [...(agentsQuery.data ?? [])].sort((firstAgent, secondAgent) =>
-        firstAgent.status === 'online' && secondAgent.status !== 'online'
-          ? -1
-          : 1,
-      ),
-    [agentsQuery.data],
-  )
+  const agents = useMemo(() => {
+    const sortedAgents = [...(agentsQuery.data ?? [])]
+
+    return sortedAgents.sort(sortOnlineAgentsFirst)
+  }, [agentsQuery.data])
   const onlineAgents = agents.filter((agent) => agent.status === 'online')
   const queue = queueQuery.data?.data ?? []
   const activity = activityQuery.data ?? []
@@ -462,10 +470,10 @@ export function MonitoringPage() {
                 activityQuery.isFetching
               }
               onClick={() => {
-                void overviewQuery.refetch()
-                void agentsQuery.refetch()
-                void queueQuery.refetch()
-                void activityQuery.refetch()
+                runInBackground(overviewQuery.refetch())
+                runInBackground(agentsQuery.refetch())
+                runInBackground(queueQuery.refetch())
+                runInBackground(activityQuery.refetch())
               }}
               type="button"
               variant="outline"
@@ -500,7 +508,7 @@ export function MonitoringPage() {
                 <p className="text-sm font-medium">Monitoring unavailable</p>
                 <Button
                   onClick={() => {
-                    void overviewQuery.refetch()
+                    runInBackground(overviewQuery.refetch())
                   }}
                   size="sm"
                   type="button"

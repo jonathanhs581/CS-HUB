@@ -14,6 +14,7 @@ import { Separator } from '@/components/ui/separator'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useAppAuth } from '@/features/auth/hooks/useAppAuth'
+import { runInBackground } from '@/lib/async'
 
 import { useAssignedContactsQuery, useSessionsQuery } from '../queries'
 import { useDashboardStore } from '../stores/dashboard.store'
@@ -196,7 +197,7 @@ export function ContactListPanel() {
             </p>
             <Button
               onClick={() => {
-                void contactsQuery.refetch()
+                runInBackground(contactsQuery.refetch())
               }}
               size="sm"
               variant="outline"

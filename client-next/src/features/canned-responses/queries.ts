@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { listCannedResponses } from './services'
 
 export const cannedResponsesQueryKey = ({ sessionId }: { sessionId?: string }) =>
-  ['canned-responses', sessionId ?? 'all'] as const
+  ['canned-responses', { sessionId: sessionId ?? null }] as const
 
 export function useCannedResponsesQuery({ sessionId }: { sessionId?: string }) {
   return useQuery({
