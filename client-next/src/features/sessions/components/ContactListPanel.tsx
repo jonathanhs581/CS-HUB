@@ -123,11 +123,11 @@ export function ContactListPanel() {
   return (
     <div className="flex h-full flex-col">
       <div className="grid gap-3 px-4 py-4 sm:px-5">
-        <div className="min-w-0">
+        <div className="flex items-center justify-between gap-3">
           <p className="truncate text-sm font-medium">
             {selectedSession?.name ?? 'Select a session'}
           </p>
-          <p className="mt-1 text-xs text-muted-foreground">
+          <p className="shrink-0 text-xs text-muted-foreground">
             {contactsQuery.data?.meta.total ?? 0} {ticketStatusFilter} ticket
             {(contactsQuery.data?.meta.total ?? 0) === 1 ? '' : 's'}
           </p>

@@ -283,27 +283,15 @@ function EmptyThread() {
 
 function ThreadLoading() {
   return (
-    <div className="grid gap-3">
-      {[0, 1, 2, 3, 4].map((item) => (
-        <div
-          className={cn('flex', getLoadingBubbleAlignment(item))}
-          key={item}
-        >
-          <div className="grid w-72 gap-2 rounded-lg border border-border bg-card p-3">
-            <Skeleton className="h-3 w-28" />
-            <Skeleton className="h-4 w-full" />
-            <Skeleton className="h-3 w-16 justify-self-end" />
-          </div>
+    <div className="grid gap-2">
+      {[0, 1, 2].map((item) => (
+        <div className="grid max-w-sm gap-2 rounded-lg border border-border bg-card p-3" key={item}>
+          <Skeleton className="h-3 w-24" />
+          <Skeleton className="h-4 w-full" />
         </div>
       ))}
     </div>
   )
-}
-
-function getLoadingBubbleAlignment(item: number) {
-  if (item % 2 === 0) return 'justify-start'
-
-  return 'justify-end'
 }
 
 function ThreadError({ onRetry }: ThreadErrorProps) {

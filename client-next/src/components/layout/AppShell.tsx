@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import { BellIcon, BellOffIcon } from 'lucide-react'
 
@@ -23,6 +23,7 @@ import {
   SidebarProvider,
   SidebarTrigger,
 } from '@/components/ui/sidebar'
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useAppAuth } from '@/features/auth/hooks/useAppAuth'
 import { useUpdateCurrentUserStatusMutation } from '@/features/auth/mutations'
 import type { AppUserStatus } from '@/features/auth/types'
@@ -93,10 +94,7 @@ export function AppShell({ children }: AppShellProps) {
         <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center justify-between gap-3 border-b border-border bg-background/95 px-4 backdrop-blur transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-12">
           <div className="flex min-w-0 items-center gap-2">
             <SidebarTrigger className="-ml-1" />
-            <Separator
-              className="mr-2 data-[orientation=vertical]:h-4"
-              orientation="vertical"
-            />
+            <div className="mr-2 h-4 w-px shrink-0 bg-border self-center" />
             <Breadcrumb>
               <BreadcrumbList>
                 <BreadcrumbItem>
@@ -153,19 +151,38 @@ export function AppWorkspaceGrid({
   contacts,
   conversation,
 }: AppWorkspaceGridProps) {
+  const [activeTab, setActiveTab] = useState<'sidebar' | 'contacts' | 'conversation'>('contacts')
+
   return (
-    <div className="flex flex-1 snap-x snap-mandatory overflow-x-auto overflow-y-hidden lg:grid lg:grid-cols-[320px_minmax(0,1fr)] lg:grid-rows-[minmax(0,40svh)_minmax(0,1fr)] lg:overflow-hidden xl:grid-cols-[320px_380px_minmax(0,1fr)] xl:grid-rows-1">
-      <aside className="w-[85vw] shrink-0 snap-start border-r border-border bg-card/50 sm:w-[320px] lg:w-auto lg:min-h-0 lg:border-b xl:border-b-0">
-        {sidebar}
-      </aside>
+    <div className="flex flex-1 flex-col overflow-hidden">
+      {/* Mobile Tabs Navigation (Hidden on lg+ screens) */}
+      <div className="flex-none border-b border-border bg-background p-2 lg:hidden">
+        <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as 'sidebar' | 'contacts' | 'conversation')} className="w-full">
+          <TabsList className="grid w-full grid-cols-3">
+            <TabsTrigger value="sidebar">Channels</TabsTrigger>
+            <TabsTrigger value="contacts">Tickets</TabsTrigger>
+            <TabsTrigger value="conversation">Chat</TabsTrigger>
+          </TabsList>
+        </Tabs>
+      </div>
 
-      <section className="w-[85vw] shrink-0 snap-start border-r border-border bg-background sm:w-[380px] lg:w-auto lg:min-h-0 lg:border-b lg:border-r-0 xl:border-r xl:border-b-0">
-        {contacts}
-      </section>
+      {/* Main Workspace Layout (Grid on Desktop, Single Column on Mobile) */}
+      <div className="flex flex-1 overflow-hidden lg:grid lg:grid-cols-[280px_340px_minmax(0,1fr)] xl:grid-cols-[320px_380px_minmax(0,1fr)] xl:grid-rows-1">
+        {/* Channels Panel (sidebar) */}
+        <aside className={`${activeTab === 'sidebar' ? 'block' : 'hidden'} w-full shrink-0 border-r border-border bg-card/50 lg:block lg:w-auto lg:min-h-0 xl:border-b-0`}>
+          {sidebar}
+        </aside>
 
-      <main className="flex min-h-0 w-[90vw] shrink-0 snap-start flex-col overflow-hidden bg-muted/20 sm:w-[600px] lg:col-span-2 lg:w-auto xl:col-span-1">
-        {conversation}
-      </main>
+        {/* Tickets Panel (contacts) */}
+        <section className={`${activeTab === 'contacts' ? 'block' : 'hidden'} w-full shrink-0 border-r border-border bg-background lg:block lg:w-auto lg:min-h-0 lg:border-r xl:border-r xl:border-b-0`}>
+          {contacts}
+        </section>
+
+        {/* Chat Panel (conversation) */}
+        <main className={`${activeTab === 'conversation' ? 'flex' : 'hidden'} min-h-0 w-full shrink-0 flex-col overflow-hidden bg-muted/20 lg:flex lg:w-auto xl:col-span-1`}>
+          {conversation}
+        </main>
+      </div>
     </div>
   )
 }
