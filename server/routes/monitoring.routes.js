@@ -104,7 +104,7 @@ router.get('/agents', asyncHandler(async (req, res) => {
     const agentIds = agents.map(a => a.id);
 
     // Run all aggregate queries in parallel
-    const [ticketCounts, closedCounts, lastActivities, allTopTickets] = await Promise.all([
+    const [ticketCounts, closedCounts, lastActivities, latestStateLogs, allTopTickets] = await Promise.all([
         prisma.contact.groupBy({
             by: ['assignedTo'],
             where: { assignedTo: { in: agentIds }, ticketStatus: 'open' },
@@ -121,6 +121,11 @@ router.get('/agents', asyncHandler(async (req, res) => {
             where: { action: 'message_sent', userId: { in: agentIds } },
             _max: { createdAt: true }
         }),
+        prisma.agentStateLog.findMany({
+            where: { userId: { in: agentIds } },
+            orderBy: { changedAt: 'desc' },
+            select: { userId: true, changedAt: true }
+        }),
         // Fetch top 5 tickets per agent in parallel
         Promise.all(agentIds.map(agentId =>
             prisma.contact.findMany({
@@ -136,6 +141,12 @@ router.get('/agents', asyncHandler(async (req, res) => {
     const ticketMap = Object.fromEntries(ticketCounts.map(tc => [tc.assignedTo, tc]));
     const closedMap = Object.fromEntries(closedCounts.map(cc => [cc.userId, cc._count._all]));
     const activityMap = Object.fromEntries(lastActivities.map(la => [la.userId, la._max.createdAt]));
+    const stateChangeMap = {};
+    for (const log of latestStateLogs) {
+        if (!stateChangeMap[log.userId]) {
+            stateChangeMap[log.userId] = log.changedAt;
+        }
+    }
 
     const result = agents.map((a, idx) => {
         const countRow = ticketMap[a.id];
@@ -145,6 +156,7 @@ router.get('/agents', asyncHandler(async (req, res) => {
             unread_count: countRow ? (countRow._sum.unreadCount || 0) : 0,
             closed_count: closedMap[a.id] || 0,
             last_active_at: activityMap[a.id] || null,
+            status_changed_at: stateChangeMap[a.id] || null,
             avg_response_time: null,
             tickets: (allTopTickets[idx] || []).map(t => ({
                 jid: t.jid,

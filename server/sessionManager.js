@@ -30,6 +30,114 @@ if (!fs.existsSync(AUTH_DIR)) {
     fs.mkdirSync(AUTH_DIR, { recursive: true });
 }
 
+function hasStoredAuth(sessionId) {
+    return fs.existsSync(path.join(AUTH_DIR, sessionId, 'creds.json'));
+}
+
+const historySyncTimers = new Map();
+
+function emitHistorySyncSoon(io, sessionId) {
+    const existing = historySyncTimers.get(sessionId);
+    if (existing) clearTimeout(existing);
+
+    const timer = setTimeout(() => {
+        historySyncTimers.delete(sessionId);
+        emitGlobal(io, 'history-sync', { sessionId });
+    }, 500);
+
+    historySyncTimers.set(sessionId, timer);
+}
+
+function normalizeTimestamp(value) {
+    if (!value) return 0;
+    if (typeof value === 'object') return value.low || value.toNumber?.() || Number(value) || 0;
+    return Number(value) || 0;
+}
+
+function chunkArray(items, size = 50) {
+    const chunks = [];
+    for (let i = 0; i < items.length; i += size) chunks.push(items.slice(i, i + size));
+    return chunks;
+}
+
+async function runBatchedTransactions(operations, batchSize = 50) {
+    for (const batch of chunkArray(operations, batchSize)) {
+        await prisma.$transaction(batch);
+    }
+}
+
+async function updateExistingChatsFromHistory(sessionId, chats) {
+    const validChats = (chats || []).filter(chat => chat.id && chat.id !== 'status@broadcast');
+    if (validChats.length === 0) return 0;
+
+    const chatByJid = new Map();
+    for (const chat of validChats) chatByJid.set(chat.id, chat);
+
+    const existingContacts = await prisma.contact.findMany({
+        where: { sessionId, jid: { in: [...chatByJid.keys()] } },
+        select: { jid: true, name: true, lastMessage: true, lastTimestamp: true }
+    });
+
+    const updates = [];
+    for (const existing of existingContacts) {
+        const chat = chatByJid.get(existing.jid);
+        if (!chat) continue;
+
+        const fallbackName = existing.jid.split('@')[0];
+        const name = chat.name || fallbackName;
+        const lastTs = normalizeTimestamp(chat.conversationTimestamp);
+        const lastMsg = chat.lastMessage?.message ? (extractMessageText(chat.lastMessage) || '') : '';
+
+        const data = {};
+        if ((!existing.name || existing.name === '') && name) data.name = name;
+        if (lastMsg && lastMsg !== existing.lastMessage) data.lastMessage = lastMsg;
+        if (lastTs > (existing.lastTimestamp || 0)) data.lastTimestamp = lastTs;
+
+        if (Object.keys(data).length > 0) {
+            updates.push(prisma.contact.update({
+                where: { sessionId_jid: { sessionId, jid: existing.jid } },
+                data
+            }));
+        }
+    }
+
+    await runBatchedTransactions(updates);
+    return updates.length;
+}
+
+async function updateExistingContactNames(sessionId, contacts) {
+    const validContacts = (contacts || []).filter(contact => contact.id && contact.id !== 'status@broadcast');
+    if (validContacts.length === 0) return 0;
+
+    const nameByJid = new Map();
+    for (const contact of validContacts) {
+        const fallbackName = contact.id.split('@')[0];
+        const name = contact.name || contact.notify || fallbackName;
+        if (name && name !== fallbackName) nameByJid.set(contact.id, name);
+    }
+
+    if (nameByJid.size === 0) return 0;
+
+    const existingContacts = await prisma.contact.findMany({
+        where: { sessionId, jid: { in: [...nameByJid.keys()] } },
+        select: { jid: true, name: true }
+    });
+
+    const updates = [];
+    for (const existing of existingContacts) {
+        const name = nameByJid.get(existing.jid);
+        if (name && name !== existing.name) {
+            updates.push(prisma.contact.update({
+                where: { sessionId_jid: { sessionId, jid: existing.jid } },
+                data: { name }
+            }));
+        }
+    }
+
+    await runBatchedTransactions(updates);
+    return updates.length;
+}
+
 /**
  * Extract text content from a Baileys message object
  */
@@ -90,6 +198,7 @@ function sanitizeText(text, maxLength = 10000) {
  */
 async function createSession(sessionId, sessionName, io) {
     const sessionDir = path.join(AUTH_DIR, sessionId);
+    const hasExistingAuth = hasStoredAuth(sessionId);
 
     if (!fs.existsSync(sessionDir)) {
         fs.mkdirSync(sessionDir, { recursive: true });
@@ -141,19 +250,22 @@ async function createSession(sessionId, sessionName, io) {
 
     activeSessions.set(sessionId, sock);
 
-    // Detect if this is a restore (has valid creds with me.id) or fresh session (needs QR)
-    // Note: Baileys v6 may set registered=false even for valid sessions, so we check me.id instead
-    const hasExistingCreds = !!(state.creds?.me?.id);
-    const initialStatus = hasExistingCreds ? 'connecting' : 'scanning';
-
-    // Upsert session in DB
+    // New QR sessions should show scanning. Restored authenticated sessions keep
+    // their last visible status until Baileys confirms open or close.
     const existingSession = await prisma.session.findUnique({ where: { id: sessionId } });
+    let currentStatus = 'connecting';
     if (existingSession) {
-        await prisma.session.update({ where: { id: sessionId }, data: { status: initialStatus } });
+        if (!hasExistingAuth) {
+            await prisma.session.update({ where: { id: sessionId }, data: { status: 'scanning' } });
+            currentStatus = 'scanning';
+        } else {
+            currentStatus = existingSession.status || 'connecting';
+        }
     } else {
-        await prisma.session.create({ data: { id: sessionId, name: sessionName, status: initialStatus } });
+        currentStatus = hasExistingAuth ? 'connecting' : 'scanning';
+        await prisma.session.create({ data: { id: sessionId, name: sessionName, status: currentStatus } });
     }
-    emitGlobal(io, 'connection-status', { sessionId, status: initialStatus });
+    emitGlobal(io, 'connection-status', { sessionId, status: currentStatus });
 
     const participantNames = new Map();
     sessionParticipantNames.set(sessionId, participantNames);
@@ -540,92 +652,54 @@ async function createSession(sessionId, sessionName, io) {
     });
 
     sock.ev.on('chats.upsert', async (chats) => {
-        for (const chat of chats) {
-            if (!chat.id || chat.id === 'status@broadcast') continue;
-            const name = chat.name || chat.id.split('@')[0];
-            const lastTs = chat.conversationTimestamp ? 
-                (typeof chat.conversationTimestamp === 'object' ? (chat.conversationTimestamp.low || Number(chat.conversationTimestamp)) : Number(chat.conversationTimestamp)) : 0;
-            const lastMsg = chat.lastMessage?.message ? (extractMessageText(chat.lastMessage) || '') : '';
-            
-            try {
-                const existing = await prisma.contact.findUnique({ where: { sessionId_jid: { sessionId, jid: chat.id } } });
-                // Hanya update kontak yang sudah ada (yaitu yang sudah pernah mengirim/menerima pesan baru sejak sistem online)
-                // Jangan buat kontak baru dari riwayat chat lama.
-                if (existing) {
-                    await prisma.contact.update({
-                        where: { sessionId_jid: { sessionId, jid: chat.id } },
-                        data: {
-                            name: (!existing.name || existing.name === '') ? name : existing.name,
-                            lastMessage: lastMsg !== '' ? lastMsg : existing.lastMessage,
-                            lastTimestamp: Math.max(lastTs, existing.lastTimestamp || 0)
-                        }
-                    });
-                }
-            } catch (err) { console.error(`[${sessionId}] chats.upsert error:`, err.message); }
+        try {
+            const updated = await updateExistingChatsFromHistory(sessionId, chats);
+            if (updated > 0) emitHistorySyncSoon(io, sessionId);
+        } catch (err) {
+            console.error(`[${sessionId}] chats.upsert error:`, err.message);
         }
-        emitGlobal(io, 'history-sync', { sessionId });
     });
 
     sock.ev.on('chats.update', async (updates) => {
-        for (const update of updates) {
-            if (!update.id || update.id === 'status@broadcast') continue;
-            if (update.conversationTimestamp) {
-                const newTs = typeof update.conversationTimestamp === 'object'
-                    ? (update.conversationTimestamp.low || Number(update.conversationTimestamp))
-                    : Number(update.conversationTimestamp);
-                try {
-                    const existing = await prisma.contact.findUnique({ where: { sessionId_jid: { sessionId, jid: update.id } } });
-                    if (existing && newTs > (existing.lastTimestamp || 0)) {
-                        await prisma.contact.update({ where: { sessionId_jid: { sessionId, jid: update.id } }, data: { lastTimestamp: newTs } });
-                    }
-                } catch (err) { }
-            }
+        try {
+            const updated = await updateExistingChatsFromHistory(sessionId, updates);
+            if (updated > 0) emitHistorySyncSoon(io, sessionId);
+        } catch (err) {
+            console.error(`[${sessionId}] chats.update error:`, err.message);
         }
     });
 
     sock.ev.on('contacts.upsert', async (contacts) => {
-        for (const contact of contacts) {
-            if (!contact.id || contact.id === 'status@broadcast') continue;
-            const name = contact.name || contact.notify || contact.id.split('@')[0];
-            try {
-                const existing = await prisma.contact.findUnique({ where: { sessionId_jid: { sessionId, jid: contact.id } } });
-                // Sama seperti chats.upsert, hanya update nama jika kontak sudah ada
-                if (existing) {
-                    await prisma.contact.update({ where: { sessionId_jid: { sessionId, jid: contact.id } }, data: { name } });
-                }
-            } catch (err) { }
+        try {
+            const updated = await updateExistingContactNames(sessionId, contacts);
+            if (updated > 0) emitHistorySyncSoon(io, sessionId);
+        } catch (err) {
+            console.error(`[${sessionId}] contacts.upsert error:`, err.message);
         }
-        emitGlobal(io, 'history-sync', { sessionId });
     });
 
     sock.ev.on('contacts.update', async (updates) => {
-        for (const update of updates) {
-            if (!update.id) continue;
-            const name = update.name || update.notify;
-            if (name) {
-                try {
-                    await prisma.contact.update({
-                        where: { sessionId_jid: { sessionId, jid: update.id } },
-                        data: { name }
-                    });
-                } catch (err) { }
-            }
+        try {
+            const updated = await updateExistingContactNames(sessionId, updates);
+            if (updated > 0) emitHistorySyncSoon(io, sessionId);
+        } catch (err) {
+            console.error(`[${sessionId}] contacts.update error:`, err.message);
         }
     });
 
-    sock.ev.on('messaging-history.set', async ({ contacts: syncedContacts }) => {
-        if (syncedContacts && syncedContacts.length > 0) {
-            for (const contact of syncedContacts) {
-                try {
-                    if (!contact.id || contact.id === 'status@broadcast') continue;
-                    const name = contact.name || contact.notify || contact.id.split('@')[0];
-                    const existing = await prisma.contact.findUnique({ where: { sessionId_jid: { sessionId, jid: contact.id } } });
-                    // Sama, jangan buat data baru dari riwayat masa lalu
-                    if (existing && name !== contact.id.split('@')[0]) {
-                        await prisma.contact.update({ where: { sessionId_jid: { sessionId, jid: contact.id } }, data: { name } });
-                    }
-                } catch (err) { console.error(`[${sessionId}] Contact sync err:`, err.message); }
+    sock.ev.on('messaging-history.set', async ({ chats = [], contacts: syncedContacts = [], progress, isLatest, syncType }) => {
+        try {
+            const [chatUpdates, contactUpdates] = await Promise.all([
+                updateExistingChatsFromHistory(sessionId, chats),
+                updateExistingContactNames(sessionId, syncedContacts),
+            ]);
+
+            if (chatUpdates > 0 || contactUpdates > 0) emitHistorySyncSoon(io, sessionId);
+            if (progress != null || isLatest != null) {
+                console.log(`[${sessionId}] History sync progress=${progress ?? 'n/a'} isLatest=${isLatest ?? 'n/a'} syncType=${syncType ?? 'n/a'} updates=${chatUpdates + contactUpdates}`);
             }
+        } catch (err) {
+            console.error(`[${sessionId}] messaging-history.set error:`, err.message);
         }
     });
 
@@ -715,6 +789,7 @@ async function deleteSession(sessionId) {
 async function restoreAllSessions(io) {
     _ioRef = io; // Store for health check
     const sessions = await prisma.session.findMany({ select: { id: true, name: true } });
+<<<<<<< HEAD
     console.log(`[Startup] Restoring ${sessions.length} WA sessions (staggered, 3s apart)...`);
 
     for (let i = 0; i < sessions.length; i++) {
@@ -733,14 +808,26 @@ async function restoreAllSessions(io) {
         }
 
         try {
+=======
+    for (const session of sessions) {
+        try {
+            if (!hasStoredAuth(session.id)) {
+                await prisma.session.updateMany({ where: { id: session.id }, data: { status: 'disconnected' } });
+                console.log(`[Startup] Skipping ${session.id}: no stored WhatsApp auth yet`);
+                continue;
+            }
+>>>>>>> origin/test-1
             await createSession(session.id, session.name, io);
         } catch (err) {
             console.error(`[Startup] Failed to restore ${session.id}:`, err.message);
         }
+<<<<<<< HEAD
         // Stagger: wait 3 seconds between sessions to avoid overwhelming WhatsApp servers
         if (i < sessions.length - 1) {
             await new Promise(r => setTimeout(r, 3000));
         }
+=======
+>>>>>>> origin/test-1
     }
 
     console.log(`[Startup] ✅ All ${sessions.length} sessions restore initiated.`);

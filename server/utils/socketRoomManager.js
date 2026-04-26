@@ -134,6 +134,10 @@ async function markUserOnline(io, userId) {
         });
         if (!user) return;
 
+        if (user.status === USER_STATUS.ONLINE) return;
+
+        const changedAt = Math.floor(Date.now() / 1000);
+
         await prisma.user.update({
             where: { id: userId },
             data: { status: USER_STATUS.ONLINE }
@@ -141,10 +145,11 @@ async function markUserOnline(io, userId) {
 
         // Log state transition for dashboard analytics
         prisma.agentStateLog.create({
-            data: { userId, state: USER_STATUS.ONLINE, changedAt: Math.floor(Date.now() / 1000) }
+            data: { userId, state: USER_STATUS.ONLINE, changedAt }
         }).catch(err => console.error('[SocketManager] AgentStateLog write failed:', err.message));
 
-        emitToSuperAdmins(io, 'user-status-update', {
+        emitToUserAndAdmins(io, user.id, 'user-status-update', {
+            changedAt,
             userId: user.id,
             name: user.name,
             status: USER_STATUS.ONLINE,
@@ -166,6 +171,10 @@ async function markUserOffline(io, userId) {
         });
         if (!user) return;
 
+        if (user.status === USER_STATUS.OFFLINE) return;
+
+        const changedAt = Math.floor(Date.now() / 1000);
+
         await prisma.user.update({
             where: { id: userId },
             data: { status: USER_STATUS.OFFLINE }
@@ -173,10 +182,11 @@ async function markUserOffline(io, userId) {
 
         // Log state transition for dashboard analytics
         prisma.agentStateLog.create({
-            data: { userId, state: USER_STATUS.OFFLINE, changedAt: Math.floor(Date.now() / 1000) }
+            data: { userId, state: USER_STATUS.OFFLINE, changedAt }
         }).catch(err => console.error('[SocketManager] AgentStateLog write failed:', err.message));
 
-        emitToSuperAdmins(io, 'user-status-update', {
+        emitToUserAndAdmins(io, user.id, 'user-status-update', {
+            changedAt,
             userId: user.id,
             name: user.name,
             status: USER_STATUS.OFFLINE,
