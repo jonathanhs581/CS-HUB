@@ -13,8 +13,14 @@ const { generateTicketNumber, deriveChannelPrefix } = require('./utils/ticketGen
 // Store active sockets
 const activeSessions = new Map();
 
-// Track reconnect attempts per session (for exponential backoff, NOT for giving up)
+// Track reconnect attempts per session (exponential backoff with ceiling)
 const reconnectAttempts = new Map();
+
+// Sessions that exhausted retries — health check and disconnect handler must not retry
+const exhaustedSessions = new Set();
+
+// Guard: sessions currently in the process of reconnecting (deduplication)
+const reconnectingSessions = new Set();
 
 // Track participantNames per session for cleanup (prevent memory leak)
 const sessionParticipantNames = new Map();
@@ -191,6 +197,31 @@ function sanitizeText(text, maxLength = 10000) {
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#x27;')
         .substring(0, maxLength);
+}
+
+const MAX_RECONNECT_ATTEMPTS = 10;
+const STREAM_ERROR_DELAY_MS = 3000;
+const BASE_RECONNECT_DELAY_MS = 5000;
+const MAX_RECONNECT_DELAY_MS = 60000;
+
+const FATAL_CODES = new Set([
+    DisconnectReason.loggedOut,
+    403,
+]);
+
+const CONFLICT_CODES = new Set([
+    DisconnectReason.connectionReplaced,
+]);
+
+function classifyDisconnect(statusCode) {
+    if (FATAL_CODES.has(statusCode)) return 'fatal';
+    if (CONFLICT_CODES.has(statusCode)) return 'conflict';
+    return 'recoverable';
+}
+
+function fatalErrorMessage(statusCode) {
+    if (statusCode === 403) return 'WhatsApp account is temporarily or permanently banned.';
+    return 'Session credentials revoked. The linked device was removed from WhatsApp.';
 }
 
 /**
@@ -575,11 +606,9 @@ async function createSession(sessionId, sessionName, io) {
             const statusCode = lastDisconnect?.error?.output?.statusCode;
             const reason = lastDisconnect?.error?.message || 'Unknown';
             const isForceDeleted = forceDeletedSessions.has(sessionId);
-            console.log(`[${sessionId}] Connection closed. Code: ${statusCode}, Reason: ${reason}, ForceDeleted: ${isForceDeleted}`);
+            const category = classifyDisconnect(statusCode);
+            console.log(`[${sessionId}] Connection closed. Code: ${statusCode}, Category: ${category}, Reason: ${reason}, ForceDeleted: ${isForceDeleted}`);
 
-            const shouldReconnect = !isForceDeleted && statusCode !== DisconnectReason.loggedOut;
-
-            // Update DB status — wrapped in try/catch so a database hiccup doesn't kill the reconnect logic
             try {
                 await prisma.session.updateMany({ where: { id: sessionId }, data: { status: 'disconnected' } });
             } catch (dbErr) {
@@ -587,6 +616,7 @@ async function createSession(sessionId, sessionName, io) {
             }
             emitGlobal(io, 'connection-status', { sessionId, status: 'disconnected' });
             activeSessions.delete(sessionId);
+            reconnectingSessions.delete(sessionId);
 
             const participantNames = sessionParticipantNames.get(sessionId);
             if (participantNames) {
@@ -594,29 +624,90 @@ async function createSession(sessionId, sessionName, io) {
                 sessionParticipantNames.delete(sessionId);
             }
 
-            if (shouldReconnect) {
-                // ── PERSISTENT RECONNECT: Never give up ──
-                // Uses exponential backoff: 5s, 10s, 20s, 40s, capped at 60s
-                const attempts = (reconnectAttempts.get(sessionId) || 0) + 1;
-                reconnectAttempts.set(sessionId, attempts);
-                const delay = Math.min(5000 * Math.pow(2, attempts - 1), 60000);
-                console.log(`[${sessionId}] 🔄 Reconnecting in ${delay / 1000}s (attempt #${attempts})...`);
-                setTimeout(() => {
-                    createSession(sessionId, sessionName, io).catch((err) => {
-                        console.error(`[${sessionId}] Reconnect attempt #${attempts} failed:`, err.message);
-                        // The health check will pick this up and retry later
-                    });
-                }, delay);
-            } else {
-                console.log(`[${sessionId}] Logged out or force deleted. Cleaning auth.`);
+            if (isForceDeleted) {
+                console.log(`[${sessionId}] Force deleted. Cleaning auth.`);
                 if (fs.existsSync(sessionDir)) fs.rmSync(sessionDir, { recursive: true, force: true });
                 forceDeletedSessions.delete(sessionId);
+                return;
             }
+
+            if (category === 'fatal') {
+                console.log(`[${sessionId}] Fatal disconnect (${statusCode}). Clearing session and alerting admins.`);
+                emitToSuperAdmins(io, 'session-error', {
+                    sessionId,
+                    code: statusCode,
+                    message: fatalErrorMessage(statusCode),
+                    fatal: true,
+                });
+                if (fs.existsSync(sessionDir)) fs.rmSync(sessionDir, { recursive: true, force: true });
+                reconnectAttempts.delete(sessionId);
+                exhaustedSessions.delete(sessionId);
+                return;
+            }
+
+            if (category === 'conflict') {
+                console.log(`[${sessionId}] Conflict disconnect (${statusCode}). Another instance owns this session. Stopping reconnect.`);
+                emitToSuperAdmins(io, 'session-error', {
+                    sessionId,
+                    code: statusCode,
+                    message: 'Connection replaced by another device or server instance.',
+                    fatal: false,
+                });
+                reconnectAttempts.delete(sessionId);
+                exhaustedSessions.delete(sessionId);
+                return;
+            }
+
+            const attempts = (reconnectAttempts.get(sessionId) || 0) + 1;
+
+            if (attempts > MAX_RECONNECT_ATTEMPTS) {
+                console.log(`[${sessionId}] Exhausted ${MAX_RECONNECT_ATTEMPTS} reconnect attempts. Stopping.`);
+                exhaustedSessions.add(sessionId);
+                reconnectAttempts.delete(sessionId);
+                emitToSuperAdmins(io, 'session-error', {
+                    sessionId,
+                    code: statusCode,
+                    message: `Session failed to reconnect after ${MAX_RECONNECT_ATTEMPTS} attempts. Manual intervention required.`,
+                    fatal: false,
+                });
+                return;
+            }
+
+            reconnectAttempts.set(sessionId, attempts);
+
+            if (reconnectingSessions.has(sessionId)) {
+                console.log(`[${sessionId}] Reconnect already in progress. Skipping duplicate attempt #${attempts}.`);
+                return;
+            }
+
+            const delay = statusCode === 515
+                ? STREAM_ERROR_DELAY_MS
+                : Math.min(BASE_RECONNECT_DELAY_MS * Math.pow(2, attempts - 1), MAX_RECONNECT_DELAY_MS);
+
+            console.log(`[${sessionId}] Reconnecting in ${(delay / 1000).toFixed(1)}s (attempt ${attempts}/${MAX_RECONNECT_ATTEMPTS})...`);
+            reconnectingSessions.add(sessionId);
+
+            setTimeout(() => {
+                if (forceDeletedSessions.has(sessionId) || exhaustedSessions.has(sessionId)) {
+                    reconnectingSessions.delete(sessionId);
+                    console.log(`[${sessionId}] Reconnect cancelled (session was deleted or exhausted during wait).`);
+                    return;
+                }
+
+                createSession(sessionId, sessionName, io).then(() => {
+                    reconnectingSessions.delete(sessionId);
+                }).catch((err) => {
+                    reconnectingSessions.delete(sessionId);
+                    console.error(`[${sessionId}] Reconnect attempt ${attempts} failed:`, err.message);
+                });
+            }, delay);
         }
 
         if (connection === 'open' || update.isOnline === true) {
-            console.log(`[${sessionId}] ✅ Connected to WhatsApp! (connection: ${connection}, isOnline: ${update.isOnline})`);
-            reconnectAttempts.delete(sessionId); // Reset backoff on successful connection
+            console.log(`[${sessionId}] Connected to WhatsApp! (connection: ${connection}, isOnline: ${update.isOnline})`);
+            reconnectAttempts.delete(sessionId);
+            reconnectingSessions.delete(sessionId);
+            exhaustedSessions.delete(sessionId);
             try {
                 await prisma.session.updateMany({ where: { id: sessionId }, data: { status: 'connected' } });
             } catch (dbErr) {
@@ -773,6 +864,8 @@ async function deleteSession(sessionId) {
         activeSessions.delete(sessionId);
     }
     reconnectAttempts.delete(sessionId);
+    reconnectingSessions.delete(sessionId);
+    exhaustedSessions.delete(sessionId);
 
     const participantNames = sessionParticipantNames.get(sessionId);
     if (participantNames) {
@@ -824,6 +917,8 @@ async function restoreSession(sessionId, io) {
         activeSessions.delete(sessionId);
     }
     reconnectAttempts.delete(sessionId);
+    reconnectingSessions.delete(sessionId);
+    exhaustedSessions.delete(sessionId);
 
     const participantNames = sessionParticipantNames.get(sessionId);
     if (participantNames) {
@@ -857,29 +952,31 @@ function startHealthCheck(io) {
             for (const session of dbSessions) {
                 const hasActiveSocket = activeSessions.has(session.id);
                 const isForceDeleted = forceDeletedSessions.has(session.id);
+                const isExhausted = exhaustedSessions.has(session.id);
+                const isReconnecting = reconnectingSessions.has(session.id);
                 const authDir = path.join(AUTH_DIR, session.id);
                 const hasAuthFiles = fs.existsSync(authDir);
 
-                // Skip sessions that were explicitly deleted or have no auth data
-                if (isForceDeleted || !hasAuthFiles) continue;
+                if (isForceDeleted || !hasAuthFiles || isExhausted || isReconnecting) continue;
 
-                // If session has auth files but no active socket → revive it
                 if (!hasActiveSocket) {
-                    console.log(`[HealthCheck] 🩺 Session ${session.id} (${session.name}) has no active socket. Reviving...`);
-                    reconnectAttempts.delete(session.id); // Reset backoff for a fresh start
+                    console.log(`[HealthCheck] Session ${session.id} (${session.name}) has no active socket. Reviving...`);
+                    reconnectingSessions.add(session.id);
+                    reconnectAttempts.delete(session.id);
                     try {
                         await createSession(session.id, session.name, io);
+                        reconnectingSessions.delete(session.id);
                         revived++;
                     } catch (err) {
+                        reconnectingSessions.delete(session.id);
                         console.error(`[HealthCheck] Failed to revive ${session.id}:`, err.message);
                     }
-                    // Stagger revivals
                     await new Promise(r => setTimeout(r, 3000));
                 }
             }
 
             if (revived > 0) {
-                console.log(`[HealthCheck] ✅ Revived ${revived} dead session(s).`);
+                console.log(`[HealthCheck] Revived ${revived} dead session(s).`);
             }
         } catch (err) {
             console.error('[HealthCheck] Error during health check:', err.message);
