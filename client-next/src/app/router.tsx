@@ -6,6 +6,7 @@ import { AuditLogsRoute } from '@/routes/audit-logs-route'
 import { CannedResponsesRoute } from '@/routes/canned-responses-route'
 import { DashboardRoute } from '@/routes/dashboard-route'
 import { LoginRoute } from '@/routes/login-route'
+import { MonitoringRoute } from '@/routes/monitoring-route'
 import { NotFoundRoute } from '@/routes/not-found-route'
 import { SettingsRoute } from '@/routes/settings-route'
 import { SignUpRoute } from '@/routes/sign-up-route'
@@ -35,6 +36,7 @@ export function AppRouter() {
           element={<ProtectedRoute allowedRoles={['super_admin', 'supervisor']} />}
         >
           <Route path="/canned-responses" element={<CannedResponsesRoute />} />
+          <Route path="/monitoring" element={<MonitoringRoute />} />
         </Route>
 
         <Route path="*" element={<NotFoundRoute />} />
