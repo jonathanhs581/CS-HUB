@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
 import { BellIcon, BellOffIcon } from 'lucide-react'
 
@@ -27,7 +27,9 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useAppAuth } from '@/features/auth/hooks/useAppAuth'
 import { useUpdateCurrentUserStatusMutation } from '@/features/auth/mutations'
 import type { AppUserStatus } from '@/features/auth/types'
+import { formatStatusDuration, statusLabels } from '@/features/auth/utils'
 import { runInBackground } from '@/lib/async'
+import { cn } from '@/lib/utils'
 import { usePreferencesStore } from '@/stores/preferences.store'
 
 type AppShellProps = {
@@ -56,6 +58,14 @@ const statusOptions: AppUserStatus[] = [
 
 const sidebarOpenStorageKey = 'power-ai-sidebar-open'
 
+const statusToneClasses: Record<AppUserStatus, string> = {
+  away: 'bg-amber-500',
+  dinner: 'bg-violet-500',
+  lunch: 'bg-orange-500',
+  offline: 'bg-muted-foreground',
+  online: 'bg-primary',
+}
+
 function getInitialSidebarOpen() {
   if (typeof window === 'undefined') return false
 
@@ -66,6 +76,7 @@ export function AppShell({ children }: AppShellProps) {
   const { user } = useAppAuth()
   const location = useLocation()
   const [sidebarOpen, setSidebarOpen] = useState(getInitialSidebarOpen)
+  const [statusNowMs, setStatusNowMs] = useState(() => Date.now())
   const notificationsEnabled = usePreferencesStore(
     (state) => state.notificationsEnabled,
   )
@@ -75,6 +86,20 @@ export function AppShell({ children }: AppShellProps) {
   const updateStatusMutation = useUpdateCurrentUserStatusMutation()
   const pageLabel = getAppNavLabel(location.pathname)
   const content = children ?? <Outlet />
+  const statusChangedAt = user?.statusChangedAt ?? null
+  const statusDuration = formatStatusDuration(statusChangedAt, statusNowMs)
+
+  useEffect(() => {
+    if (!statusChangedAt) return
+
+    const timer = window.setInterval(() => {
+      setStatusNowMs(Date.now())
+    }, 30000)
+
+    return () => {
+      window.clearInterval(timer)
+    }
+  }, [statusChangedAt])
 
   function handleToggleNotifications() {
     if (
@@ -120,22 +145,38 @@ export function AppShell({ children }: AppShellProps) {
 
           <div className="flex items-center gap-2">
             {user?.role === 'agent' ? (
-              <Select
-                disabled={updateStatusMutation.isPending}
-                onValueChange={handleStatusChange}
-                value={user.status}
-              >
-                <SelectTrigger className="hidden min-w-28 sm:flex" size="sm">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {statusOptions.map((status) => (
-                    <SelectItem key={status} value={status}>
-                      {status}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <div className="flex items-center gap-2 rounded-md border border-border bg-card px-2 py-1">
+                <span
+                  className={cn(
+                    'size-2 rounded-full',
+                    statusToneClasses[user.status],
+                  )}
+                />
+                <Select
+                  disabled={updateStatusMutation.isPending}
+                  onValueChange={handleStatusChange}
+                  value={user.status}
+                >
+                  <SelectTrigger
+                    className="h-7 min-w-24 border-0 bg-transparent px-0 shadow-none focus-visible:ring-0"
+                    size="sm"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {statusOptions.map((status) => (
+                      <SelectItem key={status} value={status}>
+                        {statusLabels[status]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {statusDuration ? (
+                  <span className="hidden border-l border-border pl-2 text-xs text-muted-foreground tabular-nums md:inline">
+                    {statusDuration}
+                  </span>
+                ) : null}
+              </div>
             ) : null}
             <Button
               onClick={handleToggleNotifications}

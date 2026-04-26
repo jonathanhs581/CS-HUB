@@ -40,6 +40,7 @@ export type MonitoringAgent = {
   last_active_at: number | null
   name: string
   status: AppUserStatus
+  status_changed_at: number | null
   ticket_count: number
   tickets: MonitoringAgentTicket[]
   unread_count: number

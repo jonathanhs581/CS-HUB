@@ -1,3 +1,4 @@
+import type { AppUserStatus } from '@/features/auth/types'
 import type { Contact } from '@/features/sessions/types'
 
 export type NewMessageEvent = {
@@ -67,7 +68,8 @@ export type QrEvent = {
 }
 
 export type UserStatusUpdateEvent = {
+  changedAt?: number | null
   name?: string
-  status: string
+  status: AppUserStatus
   userId: string
 }

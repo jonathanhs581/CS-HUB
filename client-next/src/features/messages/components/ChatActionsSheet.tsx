@@ -2,6 +2,7 @@ import { useState } from 'react'
 import {
   CheckCircle2Icon,
   LoaderCircleIcon,
+  MoreVerticalIcon,
   NotebookTabsIcon,
   SendIcon,
   Trash2Icon,
@@ -28,6 +29,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import {
   Sheet,
   SheetContent,
@@ -80,6 +88,88 @@ type AgentOptionProps = {
 }
 
 const tagOptions = contactTagOptions.filter((tag) => tag !== 'all')
+
+export function ChatQuickActionsMenu({ contact }: ChatActionsSheetProps) {
+  const { user } = useAppAuth()
+  const agentsQuery = useAgentsQuery()
+  const assignMutation = useAssignContactMutation()
+  const transferMutation = useTransferContactMutation()
+  const closeTicketMutation = useCloseTicketMutation()
+
+  const agents = agentsQuery.data ?? []
+  const isAgent = user?.role === 'agent'
+  const canAssign = user?.role === 'super_admin' || user?.role === 'supervisor'
+  const canTransfer = isAgent || canAssign
+  const isClosed = contact.ticket_status === 'closed'
+
+  const availableAgents = isAgent
+    ? agents.filter(
+        (agent) => agent.status === 'online' && agent.id !== user?.id,
+      )
+    : agents
+
+  function submitAssignment(selectedAgentId: string) {
+    if (!selectedAgentId) return
+
+    if (isAgent) {
+      transferMutation.mutate({
+        jid: contact.jid,
+        sessionId: contact.session_id,
+        userId: selectedAgentId,
+      })
+      return
+    }
+
+    assignMutation.mutate({
+      jid: contact.jid,
+      sessionId: contact.session_id,
+      userId: selectedAgentId,
+    })
+  }
+
+  function closeTicket() {
+    closeTicketMutation.mutate({
+      jid: contact.jid,
+      sessionId: contact.session_id,
+    })
+  }
+
+  if (isClosed) return null
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger className="inline-flex shrink-0 items-center justify-center gap-1 rounded-[min(var(--radius-md),12px)] border border-border bg-background px-2 h-7 text-[0.8rem] font-medium transition-all hover:bg-muted hover:text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50">
+        <MoreVerticalIcon className="size-4" />
+        Actions
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-56">
+        {canTransfer && availableAgents.length > 0 && (
+          <>
+            {availableAgents.map((agent) => (
+              <DropdownMenuItem
+                disabled={isAgent ? agent.status !== 'online' : false}
+                key={agent.id}
+                onClick={() => submitAssignment(agent.id)}
+              >
+                <AgentOption agent={agent} />
+              </DropdownMenuItem>
+            ))}
+            <DropdownMenuSeparator />
+          </>
+        )}
+        <DropdownMenuItem
+          className="text-destructive focus:bg-destructive/10 focus:text-destructive"
+          disabled={closeTicketMutation.isPending}
+          onClick={closeTicket}
+          variant="destructive"
+        >
+          <CheckCircle2Icon className="mr-2 size-4" />
+          Close ticket
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
 
 export function ChatActionsSheet({ contact }: ChatActionsSheetProps) {
   const [open, setOpen] = useState(false)

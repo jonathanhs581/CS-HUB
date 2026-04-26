@@ -6,6 +6,8 @@ import { io, type Socket } from 'socket.io-client'
 import { toast } from 'sonner'
 
 import { API_BASE } from '@/config/env'
+import { currentUserQueryKey } from '@/features/auth/queries'
+import type { AppUser } from '@/features/auth/types'
 import {
   messagesQueryKey,
   type MessagesQueryKeyParams,
@@ -186,6 +188,18 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
 
     socket.on('user-status-update', (event: UserStatusUpdateEvent) => {
       if (!event.userId) return
+
+      const currentUser = queryClientRef.current.getQueryData<AppUser>(
+        currentUserQueryKey,
+      )
+
+      if (currentUser?.id === event.userId) {
+        queryClientRef.current.setQueryData<AppUser>(currentUserQueryKey, {
+          ...currentUser,
+          status: event.status,
+          statusChangedAt: event.changedAt ?? currentUser.statusChangedAt,
+        })
+      }
 
       runAllInBackground([
         queryClientRef.current.invalidateQueries({ queryKey: ['users'] }),

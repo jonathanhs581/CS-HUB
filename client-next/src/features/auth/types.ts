@@ -14,4 +14,5 @@ export type AppUser = {
   email: string
   role: AppRole
   status: AppUserStatus
+  statusChangedAt: number | null
 }

@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useState } from 'react'
 import {
   AlertTriangleIcon,
   CheckCircle2Icon,
@@ -71,6 +71,7 @@ import type {
 } from '../types'
 import {
   formatActivityTime,
+  formatMonitoringDuration,
   formatMonitoringTime,
   formatWaitingMinutes,
   getActivityTone,
@@ -91,6 +92,7 @@ type MetricCardProps = {
 type AgentsTableProps = {
   agents: MonitoringAgent[]
   canReassign: boolean
+  nowMs: number
   onlineAgents: MonitoringAgent[]
   onAssign: (input: { agentId: string; jid: string; sessionId: string }) => void
   pendingAssign: boolean
@@ -133,6 +135,7 @@ function MetricCard({
 function AgentsTable({
   agents,
   canReassign,
+  nowMs,
   onlineAgents,
   onAssign,
   pendingAssign,
@@ -153,6 +156,7 @@ function AgentsTable({
         <TableRow>
           <TableHead>Agent</TableHead>
           <TableHead>Status</TableHead>
+          <TableHead>Timer</TableHead>
           <TableHead>Tickets</TableHead>
           <TableHead>Unread</TableHead>
           <TableHead>Last active</TableHead>
@@ -175,6 +179,9 @@ function AgentsTable({
                     />
                     {agent.status}
                   </span>
+                </TableCell>
+                <TableCell className="text-muted-foreground tabular-nums">
+                  {formatMonitoringDuration(agent.status_changed_at, nowMs)}
                 </TableCell>
                 <TableCell>
                   <div className="grid min-w-24 gap-1">
@@ -217,7 +224,7 @@ function AgentsTable({
               </TableRow>
               {expanded ? (
                 <TableRow>
-                  <TableCell className="bg-muted/30" colSpan={6}>
+                  <TableCell className="bg-muted/30" colSpan={7}>
                     <div className="grid gap-2">
                       {agent.tickets.map((ticket) => (
                         <div
@@ -415,6 +422,7 @@ function sortOnlineAgentsFirst(
 export function MonitoringPage() {
   const { user } = useAppAuth()
   const [days, setDays] = useState<MonitoringDays>(30)
+  const [nowMs, setNowMs] = useState(() => Date.now())
   const [queuePage, setQueuePage] = useState(1)
   const [resetDialogOpen, setResetDialogOpen] = useState(false)
   const overviewQuery = useMonitoringOverviewQuery(days)
@@ -434,6 +442,16 @@ export function MonitoringPage() {
   const activity = activityQuery.data ?? []
   const isInitialLoading =
     overviewQuery.isPending && agentsQuery.isPending && queueQuery.isPending
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now())
+    }, 30000)
+
+    return () => {
+      window.clearInterval(timer)
+    }
+  }, [])
 
   return (
     <main className="flex-1 overflow-y-auto bg-background text-foreground">
@@ -588,6 +606,7 @@ export function MonitoringPage() {
                         <AgentsTable
                           agents={agents}
                           canReassign={user?.role === 'super_admin'}
+                          nowMs={nowMs}
                           onAssign={(input) => assignMutation.mutate(input)}
                           onlineAgents={onlineAgents}
                           pendingAssign={assignMutation.isPending}

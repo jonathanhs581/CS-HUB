@@ -304,7 +304,14 @@ function CannedResponsePicker({
       </div>
       {cannedOpen ? (
         <div className="rounded-lg border border-border bg-popover p-1 shadow-sm">
-          <Command>
+          <Command
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                setCannedOpen(draftKey, false)
+                textareaRef.current?.focus()
+              }
+            }}
+          >
             <CommandInput
               autoFocus
               onValueChange={(value) => setCannedQuery(draftKey, value)}

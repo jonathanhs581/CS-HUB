@@ -15,7 +15,7 @@ import type { Contact } from '@/features/sessions/types'
 import { runInBackground } from '@/lib/async'
 import { cn } from '@/lib/utils'
 
-import { ChatActionsSheet } from './ChatActionsSheet'
+import { ChatActionsSheet, ChatQuickActionsMenu } from './ChatActionsSheet'
 import { MessageComposer } from './MessageComposer'
 import { useMessagesQuery } from '../queries'
 import type { Message } from '../types'
@@ -110,10 +110,10 @@ export function MessageThreadPanel({ contact }: MessageThreadPanelProps) {
 
 function ThreadHeader({ contact }: ThreadHeaderProps) {
   return (
-    <div className="flex min-h-14 items-center justify-end gap-4 px-4 py-1 sm:px-6">
-      <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
+    <div className="flex min-h-14 items-center justify-between gap-4 px-4 py-1 sm:px-6">
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
         {contact.tag ? (
-          <Badge variant="secondary" className="capitalize">
+          <Badge className="capitalize" variant="secondary">
             <TagIcon className="mr-1 size-3" />
             {contact.tag}
           </Badge>
@@ -123,12 +123,15 @@ function ThreadHeader({ contact }: ThreadHeaderProps) {
         ) : null}
         {contact.ticket_status ? (
           <Badge
-            variant={contact.ticket_status === 'closed' ? 'secondary' : 'default'}
             className="capitalize"
+            variant={contact.ticket_status === 'closed' ? 'secondary' : 'default'}
           >
             {contact.ticket_status}
           </Badge>
         ) : null}
+      </div>
+      <div className="flex shrink-0 items-center gap-2">
+        <ChatQuickActionsMenu contact={contact} />
         <ChatActionsSheet contact={contact} />
       </div>
     </div>

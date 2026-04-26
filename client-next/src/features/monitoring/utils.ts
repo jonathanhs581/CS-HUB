@@ -1,4 +1,4 @@
-import { formatDistanceToNowStrict, format } from 'date-fns'
+import { format, formatDistanceStrict, formatDistanceToNowStrict } from 'date-fns'
 
 import type { MonitoringActivity, MonitoringQueueItem } from './types'
 
@@ -14,6 +14,15 @@ export function formatMonitoringTime(timestamp: number | null | undefined) {
   return formatDistanceToNowStrict(new Date(timestamp * 1000), {
     addSuffix: true,
   })
+}
+
+export function formatMonitoringDuration(
+  timestamp: number | null | undefined,
+  nowMs = Date.now(),
+) {
+  if (!timestamp) return 'N/A'
+
+  return formatDistanceStrict(new Date(timestamp * 1000), new Date(nowMs))
 }
 
 export function formatActivityTime(activity: MonitoringActivity) {
