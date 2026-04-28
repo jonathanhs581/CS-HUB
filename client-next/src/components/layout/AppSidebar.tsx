@@ -9,10 +9,13 @@ import {
   LayoutDashboardIcon,
   LogOutIcon,
   MessageSquareIcon,
+  MoonIcon,
   ShieldCheckIcon,
+  SunIcon,
   UsersIcon,
   type LucideProps,
 } from 'lucide-react'
+import { useTheme } from 'next-themes'
 
 import { Badge } from '@/components/ui/badge'
 import {
@@ -106,6 +109,7 @@ export function getAppNavLabel(pathname: string) {
 export function AppSidebar() {
   const { logout, user } = useAppAuth()
   const { isMobile } = useSidebar()
+  const { resolvedTheme, setTheme } = useTheme()
   const location = useLocation()
   const visibleNavItems = appNavItems.filter((item) =>
     canViewAppNavItem(item, user?.role),
@@ -115,13 +119,17 @@ export function AppSidebar() {
     runInBackground(logout())
   }
 
+  function handleToggleTheme() {
+    setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')
+  }
+
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader>
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton size="lg" tooltip="CS HUB">
-              <span className="flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
+              <span className="flex aspect-square size-8 items-center justify-center rounded-lg bg-blue-600 text-white">
                 <MessageSquareIcon className="size-4" />
               </span>
               <span className="grid min-w-0 flex-1 text-left text-sm leading-tight">
@@ -209,6 +217,14 @@ export function AppSidebar() {
                   </div>
                 </div>
                 <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={handleToggleTheme} className="cursor-pointer">
+                  {resolvedTheme === 'dark' ? (
+                    <SunIcon className="mr-2 size-4" />
+                  ) : (
+                    <MoonIcon className="mr-2 size-4" />
+                  )}
+                  <span>{resolvedTheme === 'dark' ? 'Light mode' : 'Dark mode'}</span>
+                </DropdownMenuItem>
                 <DropdownMenuItem onClick={handleLogout} className="cursor-pointer">
                   <LogOutIcon className="mr-2 size-4" />
                   <span>Logout</span>

@@ -21,7 +21,7 @@ export function AppProviders({ children }: AppProvidersProps) {
         defaultTheme="dark"
         disableTransitionOnChange
         enableSystem={false}
-        forcedTheme="dark"
+        storageKey="power-ai-theme"
       >
         <QueryClientProvider client={queryClient}>
           <RealtimeProvider>

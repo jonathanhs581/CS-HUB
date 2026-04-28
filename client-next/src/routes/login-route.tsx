@@ -1,13 +1,15 @@
 import { SignIn } from '@clerk/clerk-react'
 
-import { powerAiClerkAppearance } from '@/features/auth/clerkAppearance'
+import { useClerkAppearance } from '@/features/auth/clerkAppearance'
 import { AuthPageShell } from '@/features/auth/components/AuthPageShell'
 
 export function LoginRoute() {
+  const appearance = useClerkAppearance()
+
   return (
     <AuthPageShell>
       <SignIn
-        appearance={powerAiClerkAppearance}
+        appearance={appearance}
         fallbackRedirectUrl="/"
         forceRedirectUrl="/"
         path="/login"
