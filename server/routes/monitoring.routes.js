@@ -51,10 +51,10 @@ router.get('/overview', asyncHandler(async (req, res) => {
             _sum: { unreadCount: true }
         }),
         prisma.contact.count({
-            where: { assignedTo: null, ...rc }
+            where: { assignedTo: null, ticketStatus: 'open', ...rc }
         }),
         prisma.contact.count({
-            where: { tag: 'urgent', ...rc }
+            where: { tag: 'urgent', ticketStatus: 'open', ...rc }
         }),
         // Use include + _count to get session stats in ONE query (no N+1)
         prisma.session.findMany({
@@ -179,7 +179,7 @@ router.get('/queue', asyncHandler(async (req, res) => {
     const limit = Math.min(100, Math.max(1, parseInt(req.query.limit) || 50));
     const skip = (page - 1) * limit;
 
-    const whereClause = { assignedTo: null, ...rc };
+    const whereClause = { assignedTo: null, ticketStatus: 'open', ...rc };
 
     const [total, queue] = await Promise.all([
         prisma.contact.count({ where: whereClause }),
@@ -238,13 +238,13 @@ router.get('/activity', asyncHandler(async (req, res) => {
 
         if (l.action === 'user_status') {
             type = 'status';
-            detail = `berubah status → ${l.detail || l.targetLabel || 'Unknown'}`;
+            detail = `changed status to ${l.detail || l.targetLabel || 'Unknown'}`;
         } else if (l.action === 'contact_assigned') {
             type = 'assign';
-            detail = `dialihkan ke ${l.targetLabel || 'Agent'} oleh ${l.userName || 'System'}`;
+            detail = `transferred to ${l.targetLabel || 'Agent'} by ${l.userName || 'System'}`;
         } else if (l.action === 'message_sent') {
             type = 'reply';
-            detail = `membalas ke ${l.targetLabel}: '${l.detail || '...'}'`;
+            detail = `replied to ${l.targetLabel}: '${l.detail || '...'}'`;
         }
 
         feed.push({
@@ -281,8 +281,8 @@ router.get('/activity', asyncHandler(async (req, res) => {
             const contact = contactMap[`${m.sessionId}|${m.remoteJid}`];
             let unassigned = contact && !contact.assignedTo;
             let customerName = contact?.name || m.remoteJid.split('@')[0];
-            let detail = `Chat baru masuk: ${customerName}`;
-            if (unassigned) detail += ' (belum di-assign)';
+            let detail = `New message from ${customerName}`;
+            if (unassigned) detail += ' (unassigned)';
 
             feed.push({
                 id: `msg_${m.id}`,
