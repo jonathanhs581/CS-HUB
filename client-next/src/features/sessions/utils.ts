@@ -49,6 +49,18 @@ export function formatContactDisplayName(contact: Contact) {
   return number ? `+${number}` : 'Unknown'
 }
 
+export function extractPhoneFromJid(jid?: string | null) {
+  if (!jid) return ''
+  if (isGroupJid(jid)) return ''
+  const raw = jid.split('@')[0]
+  return raw ? `+${raw}` : ''
+}
+
+export function hasRealName(contact: Contact) {
+  const name = contact.name ?? ''
+  return name.length > 0 && !/^\d+$/.test(name)
+}
+
 export function formatTimestamp(timestamp?: number | null) {
   if (!timestamp) return ''
 

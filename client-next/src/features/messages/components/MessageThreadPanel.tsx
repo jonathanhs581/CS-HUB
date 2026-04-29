@@ -15,6 +15,12 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useAppAuth } from '@/features/auth/hooks/useAppAuth'
 import { useSlaSettingsQuery } from '@/features/settings/queries'
 import type { Contact } from '@/features/sessions/types'
+import {
+  extractPhoneFromJid,
+  formatContactDisplayName,
+  hasRealName,
+  isGroupJid,
+} from '@/features/sessions/utils'
 import { useAgentsQuery } from '@/features/users/queries'
 import { runInBackground } from '@/lib/async'
 import { cn } from '@/lib/utils'
@@ -126,34 +132,45 @@ function ThreadHeader({ contact }: ThreadHeaderProps) {
   const assignedAgent = isSuperAdmin && contact.assigned_to
     ? (agentsQuery.data ?? []).find((a) => a.id === contact.assigned_to)
     : null
+  const displayName = formatContactDisplayName(contact)
+  const showPhone = hasRealName(contact) && !isGroupJid(contact.jid)
+  const phone = showPhone ? extractPhoneFromJid(contact.jid) : ''
 
   return (
     <div className="flex min-h-14 items-center justify-between gap-4 px-4 py-1 sm:px-6">
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
-        {contact.tag ? (
-          <Badge className="capitalize" variant="secondary">
-            <TagIcon className="mr-1 size-3" />
-            {contact.tag}
-          </Badge>
-        ) : null}
-        {contact.ticket_number ? (
-          <Badge variant="outline">{contact.ticket_number}</Badge>
-        ) : null}
-        {contact.ticket_status ? (
-          <Badge
-            className="capitalize"
-            variant={isClosed ? 'secondary' : 'default'}
-          >
-            {contact.ticket_status}
-          </Badge>
-        ) : null}
-        <SlaTimer assignedAt={contact.assigned_at} isClosed={isClosed} />
-        {assignedAgent ? (
-          <Badge variant="outline">
-            <UserIcon className="mr-1 size-3" />
-            {assignedAgent.name}
-          </Badge>
-        ) : null}
+      <div className="flex min-w-0 items-center gap-3">
+        <div className="min-w-0">
+          <p className="truncate text-sm font-medium">{displayName}</p>
+          {phone ? (
+            <p className="text-xs text-muted-foreground">{phone}</p>
+          ) : null}
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {contact.tag ? (
+            <Badge className="capitalize" variant="secondary">
+              <TagIcon className="mr-1 size-3" />
+              {contact.tag}
+            </Badge>
+          ) : null}
+          {contact.ticket_number ? (
+            <Badge variant="outline">{contact.ticket_number}</Badge>
+          ) : null}
+          {contact.ticket_status ? (
+            <Badge
+              className="capitalize"
+              variant={isClosed ? 'secondary' : 'default'}
+            >
+              {contact.ticket_status}
+            </Badge>
+          ) : null}
+          <SlaTimer assignedAt={contact.assigned_at} isClosed={isClosed} />
+          {assignedAgent ? (
+            <Badge variant="outline">
+              <UserIcon className="mr-1 size-3" />
+              {assignedAgent.name}
+            </Badge>
+          ) : null}
+        </div>
       </div>
       <div className="flex shrink-0 items-center gap-2">
         <ChatQuickActionsMenu contact={contact} />

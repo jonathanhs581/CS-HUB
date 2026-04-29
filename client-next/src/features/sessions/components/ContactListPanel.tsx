@@ -21,9 +21,11 @@ import { useDashboardStore } from '../stores/dashboard.store'
 import type { Contact, TicketStatus } from '../types'
 import {
   contactTagOptions,
+  extractPhoneFromJid,
   formatContactDisplayName,
   formatTimestamp,
   getContactKey,
+  hasRealName,
   isGroupJid,
   isValidChatJid,
   type ContactTagFilter,
@@ -242,6 +244,8 @@ function ContactRow({
 }) {
   const displayName = formatContactDisplayName(contact)
   const initial = displayName.replace('+', '').charAt(0).toUpperCase() || '?'
+  const showPhone = hasRealName(contact) && !isGroupJid(contact.jid)
+  const phone = showPhone ? extractPhoneFromJid(contact.jid) : ''
 
   return (
     <button
@@ -262,6 +266,10 @@ function ContactRow({
               {formatTimestamp(contact.last_timestamp)}
             </span>
           </div>
+
+          {phone ? (
+            <p className="mt-0.5 text-xs text-muted-foreground">{phone}</p>
+          ) : null}
 
           <p className="mt-1 line-clamp-1 text-sm text-muted-foreground">
             {contact.last_message || 'No messages yet'}
