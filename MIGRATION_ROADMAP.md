@@ -1,71 +1,111 @@
-# 🚀 Enterprise Migration Roadmap (WA Dashboard)
+# CS HUB — Enterprise Migration Roadmap
 
-Dokumen ini berisi urutan langkah perbaikan (refactoring) dari fase Development Lokal (MVP) menuju skala Production (Enterprise-ready).
+This document outlines the phased improvement plan from MVP development to production-scale (enterprise-ready).
 
-> **STATUS:** Diskusi Perencanaan
-> **ATURAN EKSEKUSI:** Kerjakan satu per satu secara berurutan. Jangan lompat fase.
-
----
-
-## Fase 1: Perbaikan Fondasi (Mencegah Kehilangan Data)
-*Prioritas Tertinggi: Menghindari limitasi SQLite (Ram/File) agar web bisa di-deploy ke Serverless (Vercel).*
-
-- [ ] **Langkah 1.1: Migrasi Database Utama ke Supabase (PostgreSQL)**
-  - Daftar dan siapkan project di Supabase.
-  - Buat ulang skema tabel (`users, contacts, messages, sessions, audit_logs`, dll) di dalam Supabase via SQL Editor.
-  - Ubah pustaka `sql.js` (SQLite) di `server/db.js` agar menggunakan `@supabase/supabase-js`.
-  - Pastikan semua _query_ CRUD (Create, Read, Update, Delete) berubah menjadi sintaks asinkronus Supabase.
-
-- [ ] **Langkah 1.2: Memindah Sistem Penyimpanan "Kunci" WhatsApp Baileys**
-  - Buat script _Custom Auth State_ untuk pustaka Baileys.
-  - Alihkan penyimpanan kredensial `useMultiFileAuthState` dari folder fisik (`/sessions`) menuju ke tabel Supabase.
-  - Uji kemudi: Coba matikan/restart server Node lokal, dan pastikan sesi QR tidak putus/reset.
+> **STATUS:** In Progress
+> **RULE:** Complete one phase at a time. Do not skip phases.
 
 ---
 
-## Fase 2: Robustisasi Kode (Anti Server Crash)
-*Memastikan jika Meta/WhatsApp ngirim Payload yang korup, server Node.js tidak mati mendadak.*
+## Phase 1: Foundation (Data & Auth)
 
-- [ ] **Langkah 2.1: Migrasi ke TypeScript (Tipe Statis)**
-  - Konversi semua `*.js` di folder `server/` ke `*.ts`.
-  - Ekspor/impor _Interface_ ketat atas semua variabel dari Supabase dan event `baileys`.
-  - Pasang TypeScript Compiler (`tsc`) pada build script.
-- [ ] **Langkah 2.2: Pasang ESLint dan Global Error Handler**
-  - Tangkap dan amankan seluruh `unhandledRejection` (Error Asinkronus) di file Express & Socket.io.
-  - Pastikan setiap blok `try/catch` mengembalikan response JSON yang rapi, bukan malah menghentikan _event loop_.
+- [x] **Step 1.1: Migrate Database to Supabase (PostgreSQL + Prisma)**
+  - PostgreSQL hosted on Supabase with Prisma ORM.
+  - Singleton connection pooling via PgBouncer.
+  - All CRUD operations use Prisma with async/await.
+  - 10 database models: sessions, contacts, messages, users, internal_notes, audit_logs, canned_responses, system_settings, ticket_history, agent_state_logs.
 
----
+- [x] **Step 1.2: Clerk Authentication Integration**
+  - Replaced legacy auth with Clerk (JWT-based enterprise identity).
+  - Role-based access control: super_admin, supervisor, agent, unset.
+  - Socket.IO authentication via Clerk tokens.
+  - Clerk invitation flow for user onboarding.
 
-## Fase 3: Skalabilitas (Sistem Antrean Beban Berat)
-*Berfungsi sebagai rem dan pengatur lalu lintas saat ratusan/ribuan chat membludak di waktu yang sama.*
-
-- [ ] **Langkah 3.1: Pasang Redis dan BullMQ**
-  - Install Redis lokal (lewat WSL / Docker) untuk keperluan _development_.
-  - Integrasikan `BullMQ` (Pustaka antrean memori).
-- [ ] **Langkah 3.2: Arsitektur _Worker_ Antrean**
-  - Hapus logika _langsung tulis ke Database_ di dalam fungsi perantara Baileys (`messages.upsert`).
-  - Ganti dengan `Queue.add('incoming-chat', data)`.
-  - Buat **Worker Node.js** tersendiri yang tugasnya narik data dari `Queue` sedikit demi sedikit untuk dimasukkan ke Supabase secara aman.
+- [ ] **Step 1.3: Move Baileys Auth State from Filesystem to Database**
+  - Create custom auth state adapter for Baileys.
+  - Move `useMultiFileAuthState` credentials from `/auth_sessions` to Supabase tables.
+  - Enables serverless deployment and multi-instance scaling.
+  - Test: restart server and verify WhatsApp sessions survive.
 
 ---
 
-## Fase 4: Pemisahan Jeroan (Microservices)
-*Memisahkan Otak dan Tangan aplikasi agar performa UI tidak terganggu kerja sistem Bot.*
+## Phase 2: Code Robustness (Anti-Crash & Type Safety)
 
-- [ ] **Langkah 4.1: Dekopling Repo**
-  - Pisahkan / Buat 3 Server Logis:
-    1. **Dashboard Frontend:** Hanya berisi React / UI Vite.
-    2. **WhatsApp Bot Worker:** Hanya menjalankan proses Baileys + Antrean Redis.
-    3. **Dashboard WebSockets API:** Mengelola Socket.io, login manajer, dan Auth.
+- [ ] **Step 2.1: Migrate Server to TypeScript**
+  - Convert all `*.js` in `server/` to `*.ts`.
+  - Add strict interfaces for Supabase models and Baileys events.
+  - Add TypeScript Compiler (`tsc`) to build scripts.
+
+- [x] **Step 2.2: Global Error Handlers & Crash Recovery**
+  - `unhandledRejection` handler — logs but does not crash the server.
+  - `uncaughtException` handler — tracks sequential crashes (3 in 30s = shutdown).
+  - Crash log file (`crash.log`) for post-mortem debugging.
+  - Graceful shutdown with connection drain and DB state preservation.
+
+- [x] **Step 2.3: Client TypeScript React Migration**
+  - `client-next` is fully TypeScript with React 19 + Vite 8.
+  - shadcn/ui components with Base UI (not Radix).
+  - TanStack Query for server state, Zustand + Immer for client state.
+  - TanStack Form + Zod for form validation.
+  - Legacy `client` folder is deprecated.
 
 ---
 
-## Fase 5: Go Live (Deployment Eksekusi Akhir)
-*Meluncurkan layanan ke internet untuk bisa diakses oleh Klien / Agen secara umum.*
+## Phase 3: Scalability (High-Load Message Queue)
 
-- [ ] **Langkah 5.1: Konfigurasi Deployment**
-  - Bersihkan semua `.env`. Pisahkan struktur antara `Development`, `Staging`, dan `Production`.
-  - Deploy **Dashboard Frontend** (Repo 1) menuju akun **Vercel** gratis.
-  - Deploy **WhatsApp Bot Worker & API Server** (Repo 2 & 3) menuju penyedia Docker/PaaS yang tahan lama seperti **Railway / Render / VPS Server Hostinger**.
-- [ ] **Langkah 5.2: Monitoring (Opsional)**
-  - Sambungkan sistem *error tracking* seperti Sentry agar ketika sistem ada yang _crash_, laporan error langsung masuk ke Email tim Developer.
+*Handles traffic spikes when hundreds/thousands of chats arrive simultaneously.*
+
+- [ ] **Step 3.1: Install Redis and BullMQ**
+  - Set up Redis locally (WSL / Docker) for development.
+  - Integrate BullMQ message queue library.
+
+- [ ] **Step 3.2: Queue Worker Architecture**
+  - Replace direct DB writes inside Baileys `messages.upsert` handler.
+  - Enqueue with `Queue.add('incoming-chat', data)`.
+  - Create a dedicated Node.js worker that pulls from the queue and writes to Supabase safely.
+
+---
+
+## Phase 4: Microservices (Independent Scaling)
+
+*Separate the brain and hands so UI performance is not affected by bot/engine workloads.*
+
+- [ ] **Step 4.1: Decouple into 3 Services**
+  1. **Dashboard Frontend** — React / Vite UI only.
+  2. **WhatsApp Bot Worker** — Baileys engine + Redis queue only.
+  3. **WebSocket API Server** — Socket.IO, auth manager, and REST API.
+
+---
+
+## Phase 5: Go Live (Production Deployment)
+
+*Ship the service to the internet for client and agent access.*
+
+- [ ] **Step 5.1: Deployment Configuration**
+  - Separate `.env` for Development, Staging, and Production.
+  - Deploy **Dashboard Frontend** to **Vercel**.
+  - Deploy **WhatsApp Bot Worker & API Server** to **Railway / Render / VPS**.
+  - Add HTTPS enforcement (HSTS via Helmet).
+
+- [ ] **Step 5.2: Production Monitoring**
+  - Integrate error tracking (e.g. Sentry) for crash alerts.
+  - Replace `console.log` with structured logging service.
+  - Set up uptime monitoring and alerting.
+
+---
+
+## Completed Features (Built During MVP Phase)
+
+- [x] Multi-WhatsApp session management with QR scanning
+- [x] Smart auto-assignment (least-busy agent routing)
+- [x] Ticket lifecycle with strict SLA (yellow/red thresholds)
+- [x] First Response Time (FRT) tracking with day-over-day trend
+- [x] Real-time updates via Socket.IO
+- [x] Full audit trail (user, action, IP, timestamp)
+- [x] Executive dashboard with live KPIs, hourly traffic, agent leaderboard
+- [x] Monitoring panel with live activity feed
+- [x] Dark/light theme toggle with persistent preference
+- [x] Canned responses (quick reply templates)
+- [x] Media upload to Supabase Storage (up to 50MB)
+- [x] Periodic health check (revives dead sessions every 2 minutes)
+- [x] Exponential backoff reconnection (up to 10 attempts per session)

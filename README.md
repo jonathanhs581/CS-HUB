@@ -1,102 +1,164 @@
-# CS HUB 🚀
+# CS HUB
 
-CS HUB is a scalable, modern **Omnichannel WhatsApp Dashboard** built for businesses to manage multiple WhatsApp numbers, automatically assign chats to human agents, and gain actionable insights through audit logging and real-time monitoring.
+CS HUB is a scalable, modern **Omnichannel WhatsApp Customer Service Dashboard** that enables businesses to manage multiple WhatsApp numbers from a single platform, with intelligent chat routing, SLA tracking, and real-time analytics.
 
-## 🏗️ Technology Stack
-- **Backend**: Node.js (Express)
-- **Frontend**: React (Vite)
-- **Database**: PostgreSQL (Hosted on Supabase)
-- **ORM**: Prisma
-- **Real-Time Engine**: Socket.IO
-- **WhatsApp API**: Baileys (Lightweight WA Web API)
+## Technology Stack
 
-## ✨ Key Features
-- **Multi-Device Support**: Connect and manage multiple WhatsApp numbers simultaneously without interference from isolated sessions.
-- **Auto-Assign Tickets**: Smart concurrency handling that automatically assigns incoming customer chats to the most available online agent using Prisma Transactions to prevent race conditions.
-- **Asynchronous Media Handling**: Robust media download and storage mechanism capable of supporting file sizes up to 50MB using asynchronous streaming.
-- **Real-Time Synchronization**: Instant socket-driven updates across all connected agents for messages, status changes, and queued conversations.
-- **Detailed Audit Logging**: Comprehensive tracking of agent actions (ticket transfers, message sending, resolution) for performance metrics.
-- **Singleton Connection Pooling**: Production-grade database connection management for optimal throughput on hosted environments like Supabase.
+| Layer | Technology |
+|---|---|
+| **Frontend** | React 19 + TypeScript + Tailwind CSS + shadcn/ui |
+| **Backend** | Node.js + Express + Socket.IO |
+| **Database** | PostgreSQL (Supabase) + Prisma ORM |
+| **WhatsApp** | Baileys (multi-session engine) |
+| **Auth** | Clerk (JWT-based enterprise identity) |
+| **Storage** | Supabase Cloud Storage (media up to 50 MB) |
+| **State** | TanStack Query + Zustand + Immer |
 
----
+## Key Features
 
-## 🛠️ Local Development Setup
+- **Multi-WhatsApp Management** — Connect unlimited WhatsApp numbers, each isolated by session
+- **Smart Auto-Assignment** — Least-busy agent routing with configurable capacity (default: 20 tickets/agent)
+- **Ticket Lifecycle with Strict SLA** — 2-tier SLA timers (yellow: 15 min, red: 60 min), auto-resets on new message after close
+- **First Response Time (FRT)** — Measured per ticket with day-over-day trend analysis
+- **Channel Isolation** — Contacts and messages separated per WhatsApp number with unique ticket prefixes
+- **Real-Time Synchronization** — Instant Socket.IO updates for messages, status changes, and assignments
+- **Executive Dashboard** — Live KPIs: queue count, SLA breaches, hourly traffic, agent leaderboard
+- **Monitoring Panel** — Real-time agent workload, unassigned queue, and live activity feed
+- **Full Audit Trail** — Every action logged with user identity, timestamp, and IP address
+- **Canned Responses** — Quick reply templates with keyboard shortcuts
+- **Dark/Light Theme** — Persistent theme toggle
+- **Media Handling** — Async download and cloud storage up to 50 MB per file
+- **Crash Recovery** — Exponential backoff reconnection, periodic health checks, crash logging
 
-Follow these steps to set up the project locally.
+## Role-Based Access
+
+| Role | Access |
+|---|---|
+| **Super Admin** | Full control: sessions, users, settings, audit logs |
+| **Supervisor** | Monitoring, analytics, canned responses, ticket reassignment |
+| **Agent** | Assigned conversations only — send messages, notes, close/transfer |
+| **Unset** | Blocked until admin activates account |
+
+## Project Structure
+
+```
+Power-AI/
+├── client-next/       # Active frontend (React 19 + TypeScript)
+├── client/            # Legacy frontend (deprecated)
+├── server/            # Backend (Node.js + Express)
+│   ├── prisma/        # Database schema and migrations
+│   ├── routes/        # API route handlers
+│   ├── middleware/     # Auth and role middleware
+│   ├── utils/         # Helpers (audit logger, auto-assign, etc.)
+│   └── index.js       # Server entry point
+└── package.json       # Root package (shared dependencies)
+```
+
+## Local Development Setup
 
 ### 1. Prerequisites
 - **Node.js** (v18+)
-- **Supabase Account** (You will need to create a PostgreSQL database, preferably in the Singapore `ap-southeast-1` region for low latency)
+- **Supabase Account** — PostgreSQL database (recommended: `ap-southeast-1` region)
+- **Clerk Account** — For authentication (create an application at [clerk.com](https://clerk.com))
 
-### 2. Configure Environment Variables
-Inside the `server/` directory, create a `.env` file based on the provided example. You must supply your Supabase connection strings here:
+### 2. Configure Server Environment
+
+Create a `.env` file in the `server/` directory:
 
 ```env
 # server/.env
 
-# The standard database connection URL used by Prisma for regular queries
-DATABASE_URL="postgresql://postgres.[YOUR_PROJECT_REF]:[YOUR_PASSWORD]@aws-0-ap-southeast-1.pooler.supabase.com:6543/postgres?pgbouncer=true"
+# Supabase Database (Prisma)
+DATABASE_URL="postgresql://postgres.[PROJECT_REF]:[PASSWORD]@aws-0-ap-southeast-1.pooler.supabase.com:6543/postgres?pgbouncer=true"
+DIRECT_URL="postgresql://postgres.[PROJECT_REF]:[PASSWORD]@aws-0-ap-southeast-1.pooler.supabase.com:5432/postgres"
 
-# the direct connection URL used for running migrations and pushing schemas
-DIRECT_URL="postgresql://postgres.[YOUR_PROJECT_REF]:[YOUR_PASSWORD]@aws-0-ap-southeast-1.pooler.supabase.com:5432/postgres"
+# Supabase Storage (Media Uploads)
+SUPABASE_PROJECT_URL="https://[PROJECT_ID].supabase.co"
+SUPABASE_ANON_KEY="your-anon-key-here"
 
-# Other configuration
+# Clerk Backend
+CLERK_SECRET_KEY="sk_test_..."
+CLERK_BOOTSTRAP_SUPER_ADMIN_EMAIL="your-email@example.com"
+
+# Server
 PORT=3001
 NODE_ENV=development
-
-# Supabase Storage Configuration (For Media Uploads)
-SUPABASE_PROJECT_URL="https://[YOUR_PROJECT_ID].supabase.co"
-SUPABASE_ANON_KEY="your-anon-key-here"
+CORS_ORIGIN="http://localhost:5173"
 ```
 
-### 3. Cloud Storage Setup (Supabase)
-CS HUB uses Supabase Storage to store all incoming and outgoing WhatsApp media (images, documents, videos). 
-To ensure media formatting works and the backend can upload efficiently:
+### 3. Configure Client Environment
+
+Create a `.env` file in the `client-next/` directory:
+
+```env
+# client-next/.env
+
+VITE_API_URL=http://localhost:3001/api
+VITE_CLERK_PUBLISHABLE_KEY="pk_test_..."
+VITE_SUPABASE_URL="https://[PROJECT_ID].supabase.co"
+VITE_SUPABASE_ANON_KEY="your-anon-key-here"
+```
+
+### 4. Supabase Storage Setup
 
 1. Open your Supabase Dashboard and go to **Storage**.
-2. Create a new bucket and name it exactly `whatsapp-media`.
-3. Set the bucket as **Public** so that the frontend can read the images directly.
-4. Go to **Storage Configuration -> Policies** and create a new policy for the `whatsapp-media` bucket:
-   - **Allowed Operations**: `SELECT` and `INSERT`.
-   - **Target Roles**: `anon` or `public` (this allows the backend and frontend to safely insert media using the anonymous API key).
+2. Create a bucket named `whatsapp-media`.
+3. Set the bucket as **Public**.
+4. Under **Storage > Policies**, create a policy for `whatsapp-media`:
+   - **Allowed Operations**: `SELECT` and `INSERT`
+   - **Target Roles**: `anon` or `public`
 
-### 4. Backend Setup & Database Sync
-Navigate to the server directory, install dependencies, and sync the Prisma schema to your remote Supabase database:
+### 5. Install Dependencies and Sync Database
 
 ```bash
+# Server
 cd server
 npm install
-
-# Push the Prisma schema to create tables and indexes on Supabase
 npx prisma db push
+
+# Client
+cd client-next
+npm install
 ```
 
-### 5. Running the Dashboard
-You need to run both the backend server and the frontend client simultaneously.
+### 6. Run the Application
 
-**Start the Backend Server (Term 1):**
+**Start the Backend Server:**
 ```bash
 cd server
 npm run dev
 ```
-*The server runs on `http://localhost:3001`*
+*Runs on `http://localhost:3001`*
 
-**Start the Frontend Client (Term 2):**
+**Start the Frontend Client:**
 ```bash
-cd client
-npm install
+cd client-next
 npm run dev
 ```
-*The frontend runs on `http://localhost:5173`*
+*Runs on `http://localhost:5173`*
 
----
+## Usage
 
-## 📖 Usage Guide
+1. Open **http://localhost:5173** in your browser.
+2. Sign up via Clerk (the first user matching `CLERK_BOOTSTRAP_SUPER_ADMIN_EMAIL` becomes Super Admin).
+3. Click **"Add Number"** on the dashboard and enter a session name (e.g. "Sales WA").
+4. A QR code will appear. Scan it using WhatsApp (Settings > Linked Devices > Link a Device).
+5. Once connected, incoming chats sync to the dashboard automatically.
+6. Invite agents via the **Users** page — they will receive a Clerk email invitation.
 
-1. Open your browser and navigate to **http://localhost:5173**
-2. Use the default Super Admin credentials to log in:
-   - **Email:** `admin@wadashboard.com`
-   - **Password:** `Admin1234!`
-3. Click the **"Add Number"** icon on the sidebar and enter a session name (e.g. "Support WA").
-4. A QR Code will appear. Scan it using your WhatsApp application (Settings → Linked Devices → Link a Device).
-5. Once connected, your device will begin syncing incoming chats to the dashboard!
+## API Endpoints
+
+| Endpoint | Auth | Roles |
+|---|---|---|
+| `GET /api/health` | Public | — |
+| `GET /api/auth/me` | Bearer | Any |
+| `PATCH /api/auth/status` | Bearer | Any |
+| `GET/POST /api/sessions` | Bearer | GET: Any, POST: super_admin |
+| `GET /api/sessions/assigned` | Bearer | Any |
+| `GET/PATCH /api/sessions/:id/contacts/:jid/*` | Bearer | Role-scoped |
+| `GET/PATCH/DELETE /api/users` | Bearer | super_admin |
+| `GET/PATCH /api/settings` | Bearer | super_admin |
+| `GET/POST/PATCH/DELETE /api/canned-responses` | Bearer | GET: Any, CUD: super_admin, supervisor |
+| `GET /api/audit-logs` | Bearer | super_admin |
+| `GET /api/monitoring/*` | Bearer | super_admin, supervisor |
+| `GET /api/dashboard/summary` | Bearer | super_admin, supervisor |
