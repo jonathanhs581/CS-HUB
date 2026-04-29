@@ -287,4 +287,118 @@ router.get('/summary', asyncHandler(async (req, res) => {
     });
 }));
 
+function escapeCsv(value) {
+    if (value == null) return '""';
+    const str = String(value);
+    return `"${str.replace(/"/g, '""')}"`;
+}
+
+function formatCsvTimestamp(ts) {
+    if (!ts) return '';
+    const d = new Date(ts * 1000);
+    return d.toISOString().replace('T', ' ').slice(0, 19);
+}
+
+function extractPhone(jid) {
+    if (!jid) return '';
+    return jid.split('@')[0];
+}
+
+/**
+ * GET /api/dashboard/export
+ *
+ * Export all tickets within a date range as CSV.
+ * Query params:
+ *   - date: ISO date string (default: today)
+ *   - channel: "whatsapp" | "all" (default: "all")
+ */
+router.get('/export', asyncHandler(async (req, res) => {
+    const { date, channel } = req.query;
+    const { startTs, endTs } = getDayBounds(date);
+    const channelFilter = channel && channel !== 'all' ? { channel } : {};
+
+    const [agentMap, sessionMap] = await Promise.all([
+        prisma.user.findMany({
+            where: { role: { in: ['agent', 'super_admin', 'supervisor'] } },
+            select: { id: true, name: true },
+        }),
+        prisma.session.findMany({
+            select: { id: true, name: true },
+        }),
+    ]);
+
+    const agents = Object.fromEntries(agentMap.map(a => [a.id, a.name]));
+    const sessions = Object.fromEntries(sessionMap.map(s => [s.id, s.name]));
+
+    const header = [
+        'Ticket Number',
+        'Customer',
+        'Phone',
+        'Channel',
+        'Agent',
+        'Status',
+        'Tag',
+        'Opened At',
+        'Closed At',
+        'FRT (minutes)',
+    ].map(escapeCsv).join(',');
+
+    const rows = [];
+
+    const openTickets = await prisma.contact.findMany({
+        where: {
+            ticketOpenedAt: { gte: startTs, lt: endTs },
+            ...channelFilter,
+        },
+        orderBy: { ticketOpenedAt: 'desc' },
+    });
+
+    for (const t of openTickets) {
+        const frtMinutes = t.firstRespondedAt && t.ticketOpenedAt
+            ? Math.round((t.firstRespondedAt - t.ticketOpenedAt) / 60)
+            : '';
+        rows.push([
+            escapeCsv(t.ticketNumber),
+            escapeCsv(t.name || ''),
+            escapeCsv(extractPhone(t.jid)),
+            escapeCsv(sessions[t.sessionId] || ''),
+            escapeCsv(agents[t.assignedTo] || ''),
+            escapeCsv(t.ticketStatus || 'open'),
+            escapeCsv(t.tag || ''),
+            escapeCsv(formatCsvTimestamp(t.ticketOpenedAt)),
+            escapeCsv(''),
+            escapeCsv(frtMinutes),
+        ].join(','));
+    }
+
+    const closedTickets = await prisma.ticketHistory.findMany({
+        where: {
+            openedAt: { gte: startTs, lt: endTs },
+        },
+        orderBy: { closedAt: 'desc' },
+    });
+
+    for (const t of closedTickets) {
+        rows.push([
+            escapeCsv(t.ticketNumber),
+            escapeCsv(t.contactName || ''),
+            escapeCsv(extractPhone(t.jid)),
+            escapeCsv(sessions[t.sessionId] || ''),
+            escapeCsv(t.assignedName || agents[t.assignedTo] || ''),
+            escapeCsv('closed'),
+            escapeCsv(''),
+            escapeCsv(formatCsvTimestamp(t.openedAt)),
+            escapeCsv(formatCsvTimestamp(t.closedAt)),
+            escapeCsv(''),
+        ].join(','));
+    }
+
+    const csv = [header, ...rows].join('\n');
+    const filename = `cs-hub-tickets-${date || 'today'}.csv`;
+
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.send(csv);
+}));
+
 module.exports = router;

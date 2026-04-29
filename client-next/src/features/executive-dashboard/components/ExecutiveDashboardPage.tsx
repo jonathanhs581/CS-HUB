@@ -1,5 +1,4 @@
 import { useMemo, useState } from 'react'
-import { format } from 'date-fns'
 import {
   ArrowDownIcon,
   ArrowUpIcon,
@@ -51,18 +50,17 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { runInBackground } from '@/lib/async'
-import { downloadTextFile } from '@/lib/download'
 import { cn } from '@/lib/utils'
 
 import { useExecutiveDashboardRealtime } from '../hooks/useExecutiveDashboardRealtime'
 import { useExecutiveDashboardSummaryQuery } from '../queries'
+import { exportDashboardCsv } from '../services'
 import type {
   ExecutiveChannel,
   LeaderboardSortKey,
   SortDirection,
 } from '../types'
 import {
-  createLeaderboardCsv,
   getResolutionData,
   getStatusTone,
   getTodayInputValue,
@@ -177,18 +175,16 @@ export function ExecutiveDashboardPage() {
     runInBackground(summaryQuery.refetch())
   }
 
-  function downloadLeaderboardCsv() {
-    if (!summary) return
-
-    const csv = createLeaderboardCsv(summary)
-    const filename = `dashboard-export-${format(new Date(), 'yyyy-MM-dd')}.csv`
-
-    downloadTextFile({
-      content: csv,
-      filename,
-      type: 'text/csv;charset=utf-8',
-    })
-    toast.success('Dashboard CSV exported')
+  function handleExportCsv() {
+    runInBackground(
+      exportDashboardCsv({ channel, date }).then(() => {
+        toast.success('CSV exported')
+      }).catch((err: unknown) => {
+        const message = err instanceof Error ? err.message : 'Unknown error'
+        toast.error(`Export failed: ${message}`)
+        console.error('[Export CSV]', err)
+      }),
+    )
   }
 
   return (
@@ -237,7 +233,7 @@ export function ExecutiveDashboardPage() {
             </Button>
             <Button
               disabled={!summary}
-              onClick={downloadLeaderboardCsv}
+              onClick={handleExportCsv}
               type="button"
               variant="secondary"
             >
