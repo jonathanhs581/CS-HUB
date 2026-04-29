@@ -39,21 +39,6 @@ CS HUB is a scalable, modern **Omnichannel WhatsApp Customer Service Dashboard**
 | **Agent** | Assigned conversations only — send messages, notes, close/transfer |
 | **Unset** | Blocked until admin activates account |
 
-## Project Structure
-
-```
-Power-AI/
-├── client-next/       # Active frontend (React 19 + TypeScript)
-├── client/            # Legacy frontend (deprecated)
-├── server/            # Backend (Node.js + Express)
-│   ├── prisma/        # Database schema and migrations
-│   ├── routes/        # API route handlers
-│   ├── middleware/     # Auth and role middleware
-│   ├── utils/         # Helpers (audit logger, auto-assign, etc.)
-│   └── index.js       # Server entry point
-└── package.json       # Root package (shared dependencies)
-```
-
 ## Local Development Setup
 
 ### 1. Prerequisites
@@ -146,19 +131,3 @@ npm run dev
 5. Once connected, incoming chats sync to the dashboard automatically.
 6. Invite agents via the **Users** page — they will receive a Clerk email invitation.
 
-## API Endpoints
-
-| Endpoint | Auth | Roles |
-|---|---|---|
-| `GET /api/health` | Public | — |
-| `GET /api/auth/me` | Bearer | Any |
-| `PATCH /api/auth/status` | Bearer | Any |
-| `GET/POST /api/sessions` | Bearer | GET: Any, POST: super_admin |
-| `GET /api/sessions/assigned` | Bearer | Any |
-| `GET/PATCH /api/sessions/:id/contacts/:jid/*` | Bearer | Role-scoped |
-| `GET/PATCH/DELETE /api/users` | Bearer | super_admin |
-| `GET/PATCH /api/settings` | Bearer | super_admin |
-| `GET/POST/PATCH/DELETE /api/canned-responses` | Bearer | GET: Any, CUD: super_admin, supervisor |
-| `GET /api/audit-logs` | Bearer | super_admin |
-| `GET /api/monitoring/*` | Bearer | super_admin, supervisor |
-| `GET /api/dashboard/summary` | Bearer | super_admin, supervisor |
