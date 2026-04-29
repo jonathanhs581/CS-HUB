@@ -10,13 +10,21 @@ server/media/
 
 # Build output
 client/dist/
+client-next/dist/
 
 # Environment
 .env
 .env.local
-client/.env
-server/.env
 .env.*.local
+client/.env
+client/.env.local
+client/.env.*.local
+server/.env
+server/.env.local
+server/.env.*.local
+client-next/.env
+client-next/.env.local
+client-next/.env.*.local
 
 # OS files
 .DS_Store
@@ -30,3 +38,4 @@ desktop.ini
 # Logs
 *.log
 npm-debug.log*
+crash.log
