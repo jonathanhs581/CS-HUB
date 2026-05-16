@@ -1,0 +1,310 @@
+import express from 'express'
+import http from 'node:http'
+import { Server } from 'socket.io'
+import cors from 'cors'
+import fs from 'node:fs'
+import path from 'node:path'
+import 'dotenv/config'
+import helmet from 'helmet'
+import compression from 'compression'
+import rateLimit from 'express-rate-limit'
+
+import { initDB, prisma } from './db'
+import { sendMessage, restoreAllSessions } from './sessionManager'
+import { verifyToken } from '@clerk/backend'
+import { logAudit } from './utils/auditLogger'
+import { findOrCreateUser } from './middleware/authMiddleware'
+import { addSocket, removeSocket, markUserOnline, markUserOffline } from './utils/socketRoomManager'
+import { assignPendingContactsToAgent } from './utils/autoAssign'
+import { ROLES } from './utils/constants'
+
+import authRoutes from './routes/auth.routes'
+import usersRoutes from './routes/users.routes'
+import sessionsRoutes from './routes/sessions.routes'
+import settingsRoutes from './routes/settings.routes'
+import cannedRoutes from './routes/canned.routes'
+import auditRoutes from './routes/audit.routes'
+import monitoringRoutes from './routes/monitoring.routes'
+import dashboardRoutes from './routes/dashboard.routes'
+
+let isReady = false
+
+const app = express()
+const server = http.createServer(app)
+
+const allowedOrigins = process.env.CORS_ORIGIN
+  ? process.env.CORS_ORIGIN.split(',')
+  : ['http://localhost:5173', 'http://localhost:3000']
+
+const io = new Server(server, {
+  cors: {
+    origin: allowedOrigins,
+    methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS', 'PUT'],
+  },
+  pingInterval: 25000,
+  pingTimeout: 20000,
+})
+
+app.use(helmet({
+  crossOriginResourcePolicy: { policy: 'cross-origin' },
+}))
+app.use(compression())
+app.use(cors({ origin: allowedOrigins }))
+app.use(express.json())
+
+const globalLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 100,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many requests, please try again later' },
+  skip: (req) => req.method === 'GET' && req.path === '/auth/me',
+})
+app.use('/api/', globalLimiter)
+
+const userMgmtLimiter = rateLimit({ windowMs: 60_000, max: 60, message: { error: 'Rate limit exceeded on user management' } })
+app.use('/api/users', userMgmtLimiter)
+
+const uploadLimiter = rateLimit({ windowMs: 60_000, max: 20, message: { error: 'Too many uploads, slow down' } })
+app.use('/api/sessions/:id/send-media', uploadLimiter)
+
+app.use((req, res, next) => {
+  const start = Date.now()
+  res.on('finish', () => {
+    const duration = Date.now() - start
+    console.log(`[HTTP] ${req.method} ${req.originalUrl} → ${res.statusCode} (${duration}ms)`)
+  })
+  next()
+})
+
+app.set('io', io)
+
+app.get('/api/health', (_req, res) => {
+  const dbStatus = isReady ? 'connected' : 'initializing'
+  res.json({
+    status: 'OK',
+    uptime: process.uptime(),
+    timestamp: new Date().toISOString(),
+    database: dbStatus,
+    memory: {
+      rss: `${Math.round(process.memoryUsage().rss / 1024 / 1024)}MB`,
+      heapUsed: `${Math.round(process.memoryUsage().heapUsed / 1024 / 1024)}MB`,
+    },
+  })
+})
+
+app.use('/api/auth', authRoutes)
+app.use('/api/users', usersRoutes)
+app.use('/api/sessions', sessionsRoutes)
+app.use('/api/settings', settingsRoutes)
+app.use('/api/canned-responses', cannedRoutes)
+app.use('/api/audit-logs', auditRoutes)
+app.use('/api/monitoring', monitoringRoutes)
+app.use('/api/dashboard', dashboardRoutes)
+
+io.use(async (socket, next) => {
+  if (!isReady) {
+    console.warn('[SocketAuth] Rejected connection — server not ready yet')
+    return next(new Error('Server starting up, please retry'))
+  }
+
+  const token = (socket.handshake.auth as any)?.token as string | undefined
+  if (!token) return next(new Error('Unauthorized'))
+
+  try {
+    const payload = await verifyToken(token, {
+      secretKey: process.env.CLERK_SECRET_KEY,
+      authorizedParties: allowedOrigins,
+    })
+
+    if (!payload.sub) return next(new Error('Unauthorized'))
+
+    const user = await findOrCreateUser(payload)
+
+    if (user.role === ROLES.UNSET) {
+      return next(new Error('Account pending approval'))
+    }
+
+    ;(socket as any).user = {
+      userId: user.id,
+      role: user.role,
+      name: user.name || 'Unknown',
+    }
+    next()
+  } catch (err) {
+    console.error('[SocketAuth] Validation failed:', (err as Error).message)
+    next(new Error('Unauthorized'))
+  }
+})
+
+interface SocketUser {
+  userId: string
+  role: string
+  name: string
+}
+
+io.on('connection', (socket) => {
+  const { userId, role, name } = (socket as any).user as SocketUser
+  console.log(`[Socket] Connected: ${socket.id} | user=${userId} | role=${role} | name=${name}`)
+
+  if (role === ROLES.SUPER_ADMIN) {
+    socket.join('superadmin')
+  } else {
+    socket.join(`agent_${userId}`)
+  }
+
+  addSocket(userId, socket.id)
+  markUserOnline(io, userId).catch(err => console.error('[Socket] markUserOnline error:', (err as Error).message))
+
+  if (role === ROLES.AGENT) {
+    setImmediate(() => assignPendingContactsToAgent(userId, io))
+  }
+
+  const msgTimestamps: number[] = []
+  socket.on('send-message', async ({ sessionId, jid, text }: { sessionId: string; jid: string; text: string }) => {
+    const now = Date.now()
+    msgTimestamps.push(now)
+    while (msgTimestamps.length > 0 && msgTimestamps[0] < now - 60000) msgTimestamps.shift()
+    if (msgTimestamps.length > 30) {
+      return socket.emit('message-error', { error: 'Rate limit exceeded. Max 30 messages/minute.' })
+    }
+
+    try {
+      if (role === ROLES.AGENT) {
+        const contact = await prisma.contact.findUnique({
+          where: { sessionId_jid: { sessionId, jid } },
+          select: { assignedTo: true },
+        })
+        if (!contact || contact.assignedTo !== userId) {
+          return socket.emit('message-error', { error: 'You are not assigned to this contact' })
+        }
+      }
+
+      const result = await sendMessage(sessionId, jid, text)
+      logAudit({ userId, userName: name, userRole: role, action: 'message_sent', targetType: 'contact', targetId: jid, detail: (text || '').substring(0, 50), ipAddress: socket.handshake.address }).catch(() => {})
+      socket.emit('message-sent', {
+        sessionId,
+        remoteJid: jid,
+        messageText: text,
+        timestamp: result.timestamp,
+        messageId: result.messageId,
+        isFromMe: true,
+      })
+    } catch (err) {
+      console.error('[send-message] Error:', (err as Error).message)
+      socket.emit('message-error', { error: 'Failed to send message' })
+    }
+  })
+
+  socket.on('disconnect', () => {
+    const isFullyOffline = removeSocket(userId, socket.id)
+    if (isFullyOffline) {
+      markUserOffline(io, userId).catch(err => console.error('[Socket] markUserOffline error:', (err as Error).message))
+    }
+  })
+})
+
+app.use((_req, res) => {
+  res.status(404).json({ error: 'Route not found' })
+})
+
+app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  console.error('[GlobalError]', err.stack || err.message)
+  if (!res.headersSent) {
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+const CRASH_LOG_PATH = path.join(__dirname, 'crash.log')
+
+function writeCrashLog(type: string, err: unknown) {
+  try {
+    const timestamp = new Date().toISOString()
+    const entry = `\n[${timestamp}] ${type}\n${(err as any)?.stack || err}\n${'─'.repeat(60)}\n`
+    fs.appendFileSync(CRASH_LOG_PATH, entry)
+  } catch (_) {}
+}
+
+process.on('unhandledRejection', (reason) => {
+  console.error('\n[UnhandledRejection] Promise rejection not caught:')
+  console.error((reason as any)?.stack || reason)
+  writeCrashLog('UnhandledRejection', reason)
+})
+
+let uncaughtCount = 0
+let lastUncaughtTime = 0
+
+process.on('uncaughtException', (err: Error, origin: string) => {
+  const now = Date.now()
+  console.error('\n[UncaughtException] FATAL ERROR:')
+  console.error('  Origin:', origin)
+  console.error(err.stack || err)
+  writeCrashLog(`UncaughtException (origin: ${origin})`, err)
+
+  if (now - lastUncaughtTime < 30000) {
+    uncaughtCount++
+  } else {
+    uncaughtCount = 1
+  }
+  lastUncaughtTime = now
+
+  if (uncaughtCount >= 3) {
+    console.error('[UncaughtException] 3 crashes in 30s — process state is unrecoverable. Shutting down.')
+    gracefulShutdown('UNCAUGHT_EXCEPTION_FLOOD')
+    return
+  }
+
+  const fatalPatterns = ['ENOMEM', 'ERR_IPC_CHANNEL_CLOSED', 'ERR_WORKER_OUT_OF_MEMORY']
+  const isTrulyFatal = fatalPatterns.some(p => ((err as any).code || err.message || '').includes(p))
+
+  if (isTrulyFatal) {
+    console.error('[UncaughtException] Fatal system error — shutting down gracefully.')
+    gracefulShutdown('FATAL_UNCAUGHT_EXCEPTION')
+  } else {
+    console.error('[UncaughtException] Non-fatal — server will attempt to continue running.\n')
+  }
+})
+
+let isShuttingDown = false
+
+function gracefulShutdown(reason = 'UNKNOWN') {
+  if (isShuttingDown) return
+  isShuttingDown = true
+  console.log(`\n[Shutdown] Graceful shutdown initiated (reason: ${reason})`)
+
+  server.close(() => {
+    console.log('[Shutdown] HTTP server closed — no more connections.')
+  })
+
+  try {
+    io.disconnectSockets(true)
+  } catch (_) {}
+
+  setTimeout(() => {
+    console.error('[Shutdown] Drain timeout reached — forcing exit.')
+    process.exit(1)
+  }, 5000).unref()
+}
+
+const PORT = process.env.PORT || 3001
+
+async function start() {
+  await initDB()
+  isReady = true
+  console.log('[Startup] Database initialized. Server is ready.')
+
+  server.listen(typeof PORT === 'string' ? parseInt(PORT) : PORT, () => {
+    console.log(`\nWA Dashboard server running on http://localhost:${PORT}\n`)
+
+    restoreAllSessions(io).catch((err) => {
+      console.error('[Startup] restoreAllSessions failed (non-fatal):', (err as Error).message)
+      writeCrashLog('restoreAllSessions', err)
+    })
+  })
+}
+
+start().catch((err) => {
+  console.error('[Startup] FATAL: Server failed to start:', (err as Error).stack || err)
+  writeCrashLog('StartupFailure', err)
+  process.exit(1)
+})
