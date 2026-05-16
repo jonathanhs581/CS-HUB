@@ -368,5 +368,6 @@ function invalidateAssignedContacts(
 function isAssignedContactsKeyParams(value: unknown, sessionId: string) {
   if (!value || typeof value !== 'object') return false
 
-  return (value as { sessionId?: unknown }).sessionId === sessionId
+  const params = value as { sessionId?: unknown }
+  return params.sessionId === sessionId || params.sessionId === null || params.sessionId === 'all'
 }

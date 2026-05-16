@@ -4,6 +4,8 @@ import { toast } from 'sonner'
 import { messagesQueryKey } from '@/features/messages/queries'
 import { runAllInBackground, runInBackground } from '@/lib/async'
 
+import { useDashboardStore } from './stores/dashboard.store'
+
 import {
   assignContact,
   closeTicket,
@@ -16,7 +18,6 @@ import {
   transferContact,
 } from './services'
 import { assignedContactsQueryKey, sessionsQueryKey } from './queries'
-import { useDashboardStore } from './stores/dashboard.store'
 import type { Contact, ContactTag, Session } from './types'
 
 type SetContactTagVariables = {
@@ -249,6 +250,7 @@ export function useTransferContactMutation() {
           }),
         }),
       )
+      useDashboardStore.getState().setSelectedContactKey(null)
       toast.success('Chat transferred')
     },
     onError: () => {
@@ -258,13 +260,16 @@ export function useTransferContactMutation() {
 }
 
 function invalidateContactLists(queryClient: QueryClient, sessionId: string) {
-  const invalidations = (['open', 'closed'] as const).map((status) =>
+  runAllInBackground([
     queryClient.invalidateQueries({
-      queryKey: assignedContactsQueryKey({ sessionId, status }),
+      predicate: (query) =>
+        query.queryKey[0] === 'sessions' &&
+        query.queryKey[1] === 'assigned-contacts' &&
+        (query.queryKey[2]?.sessionId === sessionId ||
+          query.queryKey[2]?.sessionId === null ||
+          query.queryKey[2]?.sessionId === 'all'),
     }),
-  )
-
-  runAllInBackground(invalidations)
+  ])
 }
 
 function patchAssignedContact(response: unknown, contact: Contact) {
