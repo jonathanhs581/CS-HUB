@@ -47,7 +47,7 @@ function getCannedResponseFormValues(
   if (!response) return emptyCannedResponseInput
 
   return {
-    category: response.category ?? 'umum',
+    category: response.category ?? 'general',
     content: response.content,
     session_id: response.sessionId,
     shortcut: response.shortcut,
@@ -111,7 +111,7 @@ export function CannedResponseFormDialog({
     }
 
     form.reset({
-      category: responseCategory ?? 'umum',
+      category: responseCategory ?? 'general',
       content: responseContent ?? '',
       session_id: responseSessionId ?? '',
       shortcut: responseShortcut ?? '',

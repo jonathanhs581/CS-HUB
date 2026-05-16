@@ -43,7 +43,7 @@ router.post('/', authMiddleware, requireRole('super_admin'), asyncHandler(async 
     // Check if user already exists in local DB
     const existingUser = await prisma.user.findFirst({ where: { email: cleanEmail } });
     if (existingUser) {
-        return res.status(409).json({ error: 'Email sudah terdaftar' });
+        return res.status(409).json({ error: 'Email already registered' });
     }
 
     // Invitation metadata stays on Clerk. Local row makes pending access visible immediately.

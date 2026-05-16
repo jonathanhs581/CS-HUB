@@ -1,15 +1,15 @@
 import type { CannedResponseInput } from './types'
 
 export const cannedCategoryOptions = [
-  'umum',
+  'general',
   'billing',
-  'teknis',
-  'komplain',
+  'technical',
+  'complaint',
   'refund',
 ]
 
 export const emptyCannedResponseInput: CannedResponseInput = {
-  category: 'umum',
+  category: 'general',
   content: '',
   session_id: null,
   shortcut: '/',

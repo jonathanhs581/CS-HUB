@@ -93,10 +93,10 @@ export function ContactListPanel() {
       {
         all: 0,
         billing: 0,
-        komplain: 0,
+        complaint: 0,
         refund: 0,
-        teknis: 0,
-        umum: 0,
+        technical: 0,
+        general: 0,
         urgent: 0,
       },
     )

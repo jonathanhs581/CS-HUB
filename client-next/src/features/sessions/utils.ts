@@ -6,10 +6,10 @@ export const contactTagOptions = [
   'all',
   'urgent',
   'billing',
-  'teknis',
-  'komplain',
+  'technical',
+  'complaint',
   'refund',
-  'umum',
+  'general',
 ] as const
 
 export type ContactTagFilter = (typeof contactTagOptions)[number]

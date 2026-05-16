@@ -501,7 +501,7 @@ async function createSession(sessionId, sessionName, io) {
 
                 // System message indicating new ticket
                 const sysMsgId = `sys_${Date.now()}_${Math.random().toString(36).substring(2,6)}`;
-                const sysText = `🎫 Tiket baru ${newTicketNumber} dibuat otomatis (pesan baru setelah tiket sebelumnya ditutup)`;
+                const sysText = `🎫 Ticket ${newTicketNumber} created automatically (new message after previous ticket was closed)`;
                 await tx.message.create({
                     data: {
                         sessionId, remoteJid, sender: 'system', messageText: sysText,
@@ -524,7 +524,7 @@ async function createSession(sessionId, sessionName, io) {
                 emitGlobal(io, 'ticket-new', { sessionId, jid: remoteJid, ticketNumber: newTicketNumber, contact: mapContact(updatedContact) });
                 emitGlobal(io, 'new-message', {
                     sessionId, remoteJid, sender: 'system',
-                    messageText: `🎫 Tiket baru ${newTicketNumber} dibuat otomatis (pesan baru setelah tiket sebelumnya ditutup)`,
+                    messageText: `🎫 Ticket ${newTicketNumber} created automatically (new message after previous ticket was closed)`,
                     timestamp: nowTs, isFromMe: false, messageId: `sys_${nowTs}`, isGroup: false
                 });
             }

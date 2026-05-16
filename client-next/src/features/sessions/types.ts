@@ -11,10 +11,10 @@ export type TicketStatus = 'open' | 'closed'
 
 export type ContactTag =
   | 'billing'
-  | 'teknis'
-  | 'komplain'
+  | 'technical'
+  | 'complaint'
   | 'refund'
-  | 'umum'
+  | 'general'
   | 'urgent'
   | string
 

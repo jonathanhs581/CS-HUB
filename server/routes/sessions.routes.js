@@ -520,7 +520,7 @@ router.delete('/:sessionId/contacts/:jid/notes/:noteId', authMiddleware, async (
 router.patch('/:sessionId/contacts/:jid/tag', authMiddleware, requireRole('super_admin', 'supervisor'), async (req, res) => {
     try {
         const { tag } = req.body;
-        const validTags = ['billing', 'teknis', 'komplain', 'refund', 'umum', 'urgent', null];
+        const validTags = ['billing', 'technical', 'complaint', 'refund', 'general', 'urgent', null];
         if (tag !== undefined && !validTags.includes(tag)) return res.status(400).json({ error: 'Invalid tag value' });
 
         await prisma.contact.update({
@@ -555,7 +555,7 @@ router.post('/:sessionId/contacts/:jid/close', authMiddleware, async (req, res) 
 
         const closeTs = Math.floor(Date.now() / 1000);
         const sysMsgId = `sys_${Date.now()}_${Math.random().toString(36).substring(2,6)}`;
-        const sysText = `🚫 Tiket ${contact.ticketNumber || ''} ditutup oleh ${req.user.name}`;
+        const sysText = `🚫 Ticket ${contact.ticketNumber || ''} closed by ${req.user.name}`;
 
         // Archive ticket to TicketHistory for SLA tracking & search
         if (contact.ticketNumber) {

@@ -25,7 +25,7 @@ router.get('/', authMiddleware, asyncHandler(async (req, res) => {
 }));
 
 router.post('/', authMiddleware, requireRole(ROLES.SUPER_ADMIN, ROLES.SUPERVISOR), asyncHandler(async (req, res) => {
-    const { title, shortcut, content, category = 'umum', session_id = null } = req.body;
+    const { title, shortcut, content, category = 'general', session_id = null } = req.body;
     
     if (!title?.trim() || !shortcut?.trim() || !content?.trim()) {
         return res.status(400).json({ error: 'title, shortcut, and content are required' });

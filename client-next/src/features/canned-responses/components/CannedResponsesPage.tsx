@@ -100,7 +100,7 @@ export function CannedResponsesPage() {
                     <TableCell className="font-medium">{response.title}</TableCell>
                     <TableCell>
                       <Badge variant="secondary">
-                        {response.category ?? 'umum'}
+                        {response.category ?? 'general'}
                       </Badge>
                     </TableCell>
                     <TableCell className="text-muted-foreground">
