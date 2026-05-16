@@ -3,7 +3,6 @@ import makeWASocket, {
   DisconnectReason,
   makeCacheableSignalKeyStore,
   fetchLatestBaileysVersion,
-  downloadMediaMessage,
   type WASocket,
 } from '@whiskeysockets/baileys'
 import path from 'node:path'
@@ -11,12 +10,9 @@ import fs from 'node:fs'
 import qrcode from 'qrcode'
 import type { Server } from 'socket.io'
 import { prisma } from './db'
-import { emitToAssignedAndAdmins, emitGlobal, emitToSuperAdmins } from './utils/socketRoomManager'
-import { mapContact } from './utils/fieldMapper'
-import { uploadMedia } from './utils/supabaseStorage'
-import { generateTicketNumber, deriveChannelPrefix } from './utils/ticketGenerator'
-import { autoAssignContact } from './utils/autoAssign'
-import { logAudit } from './utils/auditLogger'
+import { emitGlobal, emitToSuperAdmins } from './utils/socketRoomManager'
+import { processMessage } from './utils/messageProcessor'
+import { updateExistingChatsFromHistory, updateExistingContactNames, emitHistorySyncSoon } from './utils/historySync'
 
 const activeSessions = new Map<string, WASocket>()
 const reconnectAttempts = new Map<string, number>()
@@ -24,7 +20,6 @@ const exhaustedSessions = new Set<string>()
 const reconnectingSessions = new Set<string>()
 const sessionParticipantNames = new Map<string, Map<string, string>>()
 const forceDeletedSessions = new Set<string>()
-const historySyncTimers = new Map<string, NodeJS.Timeout>()
 
 let _ioRef: Server | null = null
 
@@ -35,152 +30,6 @@ if (!fs.existsSync(AUTH_DIR)) {
 
 function hasStoredAuth(sessionId: string) {
   return fs.existsSync(path.join(AUTH_DIR, sessionId, 'creds.json'))
-}
-
-function emitHistorySyncSoon(io: Server, sessionId: string) {
-  const existing = historySyncTimers.get(sessionId)
-  if (existing) clearTimeout(existing)
-
-  const timer = setTimeout(() => {
-    historySyncTimers.delete(sessionId)
-    emitGlobal(io, 'history-sync', { sessionId })
-  }, 500)
-
-  historySyncTimers.set(sessionId, timer)
-}
-
-function normalizeTimestamp(value: any): number {
-  if (!value) return 0
-  if (typeof value === 'object') return value.low || value.toNumber?.() || Number(value) || 0
-  return Number(value) || 0
-}
-
-function chunkArray<T>(items: T[], size = 50): T[][] {
-  const chunks: T[][] = []
-  for (let i = 0; i < items.length; i += size) chunks.push(items.slice(i, i + size))
-  return chunks
-}
-
-async function runBatchedTransactions(operations: Promise<any>[], batchSize = 50) {
-  for (const batch of chunkArray(operations, batchSize)) {
-    await prisma.$transaction(batch)
-  }
-}
-
-async function updateExistingChatsFromHistory(sessionId: string, chats: any[]) {
-  const validChats = (chats || []).filter(chat => chat.id && chat.id !== 'status@broadcast')
-  if (validChats.length === 0) return 0
-
-  const chatByJid = new Map<string, any>()
-  for (const chat of validChats) chatByJid.set(chat.id, chat)
-
-  const existingContacts = await prisma.contact.findMany({
-    where: { sessionId, jid: { in: [...chatByJid.keys()] } },
-    select: { jid: true, name: true, lastMessage: true, lastTimestamp: true },
-  })
-
-  const updates: Promise<any>[] = []
-  for (const existing of existingContacts) {
-    const chat = chatByJid.get(existing.jid)
-    if (!chat) continue
-
-    const fallbackName = existing.jid.split('@')[0]
-    const name = chat.name || fallbackName
-    const lastTs = normalizeTimestamp(chat.conversationTimestamp)
-    const lastMsg = chat.lastMessage?.message ? (extractMessageText(chat.lastMessage) || '') : ''
-
-    const data: any = {}
-    if ((!existing.name || existing.name === '') && name) data.name = name
-    if (lastMsg && lastMsg !== existing.lastMessage) data.lastMessage = lastMsg
-    if (lastTs > (existing.lastTimestamp || 0)) data.lastTimestamp = lastTs
-
-    if (Object.keys(data).length > 0) {
-      updates.push(prisma.contact.update({
-        where: { sessionId_jid: { sessionId, jid: existing.jid } },
-        data,
-      }))
-    }
-  }
-
-  await runBatchedTransactions(updates)
-  return updates.length
-}
-
-async function updateExistingContactNames(sessionId: string, contacts: any[]) {
-  const validContacts = (contacts || []).filter(contact => contact.id && contact.id !== 'status@broadcast')
-  if (validContacts.length === 0) return 0
-
-  const nameByJid = new Map<string, string>()
-  for (const contact of validContacts) {
-    const fallbackName = contact.id.split('@')[0]
-    const name = contact.name || contact.notify || fallbackName
-    if (name && name !== fallbackName) nameByJid.set(contact.id, name)
-  }
-
-  if (nameByJid.size === 0) return 0
-
-  const existingContacts = await prisma.contact.findMany({
-    where: { sessionId, jid: { in: [...nameByJid.keys()] } },
-    select: { jid: true, name: true },
-  })
-
-  const updates: Promise<any>[] = []
-  for (const existing of existingContacts) {
-    const name = nameByJid.get(existing.jid)
-    if (name && name !== existing.name) {
-      updates.push(prisma.contact.update({
-        where: { sessionId_jid: { sessionId, jid: existing.jid } },
-        data: { name },
-      }))
-    }
-  }
-
-  await runBatchedTransactions(updates)
-  return updates.length
-}
-
-function extractMessageText(msg: any): string | null {
-  try {
-    if (!msg || !msg.message) return null
-
-    const m = msg.message
-    if (!m || typeof m !== 'object') return null
-
-    if (m.conversation) return m.conversation
-    if (m.extendedTextMessage && m.extendedTextMessage.text) return m.extendedTextMessage.text
-
-    if (m.imageMessage && m.imageMessage.caption) return m.imageMessage.caption
-    if (m.videoMessage && m.videoMessage.caption) return m.videoMessage.caption
-    if (m.documentMessage && m.documentMessage.caption) return m.documentMessage.caption
-
-    if (m.imageMessage) return '[Image]'
-    if (m.videoMessage) return '[Video]'
-    if (m.audioMessage) return '[Audio]'
-    if (m.stickerMessage) return '[Sticker]'
-    if (m.documentMessage) return `[Document: ${(m.documentMessage && m.documentMessage.title) || 'file'}]`
-    if (m.contactMessage) return `[Contact: ${(m.contactMessage && m.contactMessage.displayName) || 'unknown'}]`
-    if (m.locationMessage) return '[Location]'
-
-    if (m.reactionMessage) return null
-    if (m.protocolMessage) return null
-    if (m.senderKeyDistributionMessage) return null
-
-    return '[Media]'
-  } catch (err) {
-    console.error('[extractMessageText] TypeError caught:', (err as Error).message)
-    return null
-  }
-}
-
-function sanitizeText(text: string | null | undefined, maxLength = 10000): string | null | undefined {
-  if (!text || typeof text !== 'string') return text
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#x27;')
-    .substring(0, maxLength)
 }
 
 const MAX_RECONNECT_ATTEMPTS = 10
@@ -206,289 +55,6 @@ function classifyDisconnect(statusCode: number | undefined): 'fatal' | 'conflict
 function fatalErrorMessage(statusCode: number): string {
   if (statusCode === 403) return 'WhatsApp account is temporarily or permanently banned.'
   return 'Session credentials revoked. The linked device was removed from WhatsApp.'
-}
-
-async function processMessage(
-  msg: any,
-  sessionId: string,
-  io: Server,
-  sock: WASocket,
-  participantNames: Map<string, string>,
-  emitToFrontend: boolean,
-) {
-  if (!msg.message) return
-  const remoteJid = msg.key?.remoteJid
-  if (!remoteJid || remoteJid === 'status@broadcast') return
-
-  let messageText = extractMessageText(msg)
-
-  let media_url: string | null = null
-  let media_type: string | null = null
-  let media_filename: string | null = null
-  let media_size: number | null = null
-
-  const m = msg.message
-  let mediaMessage = m?.imageMessage || m?.documentMessage || m?.audioMessage || m?.videoMessage || m?.stickerMessage
-
-  if (!mediaMessage && m?.ephemeralMessage?.message) {
-    const em = m.ephemeralMessage.message
-    mediaMessage = em.imageMessage || em.documentMessage || em.audioMessage || em.videoMessage || em.stickerMessage
-  }
-  if (!mediaMessage && m?.viewOnceMessage?.message) {
-    const vm = m.viewOnceMessage.message
-    mediaMessage = vm.imageMessage || vm.documentMessage || vm.audioMessage || vm.videoMessage || vm.stickerMessage
-  }
-
-  const isFromMe = msg.key.fromMe ? 1 : 0
-  const timestamp = msg.messageTimestamp
-    ? (typeof msg.messageTimestamp === 'object'
-      ? (msg.messageTimestamp.low || (msg.messageTimestamp as any).toNumber?.() || Number(msg.messageTimestamp))
-      : Number(msg.messageTimestamp))
-    : Math.floor(Date.now() / 1000)
-
-  const isGroup = remoteJid.endsWith('@g.us')
-
-  let sender: string
-  if (isGroup) {
-    const participant = msg.key.participant || ''
-    sender = await resolveParticipantName(participant, msg.pushName || '', sessionId, participantNames)
-  } else {
-    sender = msg.pushName || remoteJid.split('@')[0]
-  }
-
-  messageText = sanitizeText(messageText) as string | null
-  sender = sanitizeText(sender, 200) as string
-
-  const messageId = msg.key.id || `msg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
-
-  if (mediaMessage) {
-    try {
-      const MAX_MEDIA_SIZE_BYTES = 50 * 1024 * 1024
-      const estimatedSize = mediaMessage.fileLength
-        ? (typeof mediaMessage.fileLength === 'object'
-          ? (mediaMessage.fileLength.low || Number(mediaMessage.fileLength))
-          : Number(mediaMessage.fileLength))
-        : 0
-
-      if (estimatedSize > MAX_MEDIA_SIZE_BYTES) {
-        console.warn(`[${sessionId}] ⚠️  Media too large (${(estimatedSize / 1024 / 1024).toFixed(1)}MB > 50MB limit). Skipping download for ${remoteJid}`)
-        if (!messageText) messageText = `[Media: File too large to download]`
-      } else {
-        const buffer = await downloadMediaMessage(msg, 'buffer', {}, {
-          logger: console,
-          reuploadRequest: sock.updateMediaMessage,
-        } as any)
-
-        if (buffer.length > MAX_MEDIA_SIZE_BYTES) {
-          console.warn(`[${sessionId}] ⚠️  Downloaded media exceeds 50MB (${(buffer.length / 1024 / 1024).toFixed(1)}MB). Discarding.`)
-          if (!messageText) messageText = `[Media: File too large to store]`
-        } else {
-          let ext = 'bin'
-          let folder = 'documents'
-
-          if (mediaMessage.mimetype) {
-            media_type = mediaMessage.mimetype
-            if (media_type!.includes('image')) { ext = 'jpg'; folder = 'images' }
-            else if (media_type!.includes('video')) { ext = 'mp4'; folder = 'video' }
-            else if (media_type!.includes('audio')) { ext = 'mp4'; folder = 'audio' }
-            if (msg.message.stickerMessage || m?.ephemeralMessage?.message?.stickerMessage) { ext = 'webp'; folder = 'images' }
-          }
-
-          if (mediaMessage.fileName) {
-            media_filename = mediaMessage.fileName
-            const parts = media_filename!.split('.')
-            if (parts.length > 1) ext = parts[parts.length - 1]
-          } else {
-            media_filename = `media_${timestamp}.${ext}`
-          }
-
-          media_size = buffer.length
-
-          const uniqueFilename = `${sessionId}_${messageId}_${timestamp}.${ext}`
-
-          try {
-            media_url = await uploadMedia(buffer, uniqueFilename, media_type || 'application/octet-stream')
-          } catch (uploadErr) {
-            console.error(`[${sessionId}] Supabase upload failed for ${uniqueFilename}:`, uploadErr)
-            media_url = null
-          }
-
-          if (!messageText) messageText = `[Media: ${media_filename}]`
-        }
-      }
-    } catch (err) {
-      console.error('Failed to download media:', (err as Error).message)
-    }
-  }
-
-  if (!messageText && !media_url) return
-
-  const existingContact = await prisma.contact.findUnique({
-    where: { sessionId_jid: { sessionId, jid: remoteJid } },
-  })
-  const contactName = existingContact?.name || (isGroup ? (remoteJid.split('@')[0]) : sender)
-
-  let unreadCountUpdate: number
-  if (isFromMe) {
-    unreadCountUpdate = existingContact?.unreadCount || 0
-  } else {
-    unreadCountUpdate = (existingContact?.unreadCount || 0) + 1
-  }
-
-  const sessionRecord = await prisma.session.findUnique({ where: { id: sessionId }, select: { name: true } })
-  const channelPrefix = deriveChannelPrefix(sessionRecord?.name)
-  const nowTs = Math.floor(Date.now() / 1000)
-
-  if (!existingContact) {
-    const ticketNumber = generateTicketNumber(channelPrefix)
-    await prisma.contact.create({
-      data: {
-        sessionId, jid: remoteJid, name: contactName,
-        lastMessage: messageText, lastTimestamp: timestamp,
-        unreadCount: isFromMe ? 0 : 1,
-        ticketNumber, ticketStatus: 'open', ticketOpenedAt: nowTs,
-      },
-    })
-    console.log(`[${sessionId}] 🎫 New ticket ${ticketNumber} created for ${remoteJid}`)
-  } else if (existingContact.ticketStatus === 'closed' && !isFromMe) {
-    const newTicketNumber = generateTicketNumber(channelPrefix)
-
-    await prisma.$transaction(async (tx) => {
-      const currentContact = await tx.contact.findUnique({ where: { sessionId_jid: { sessionId, jid: remoteJid } } })
-      if (!currentContact || currentContact.ticketStatus !== 'closed') {
-        console.log(`[${sessionId}] ℹ️  Ticket already opened by another process, skipping`)
-        return
-      }
-
-      await tx.contact.update({
-        where: { sessionId_jid: { sessionId, jid: remoteJid } },
-        data: {
-          ticketStatus: 'open',
-          ticketNumber: newTicketNumber,
-          ticketOpenedAt: nowTs,
-          assignedTo: null,
-          assignedAt: null,
-          firstRespondedAt: null,
-          lastMessage: messageText,
-          lastTimestamp: Math.max(timestamp, currentContact.lastTimestamp || 0),
-          unreadCount: 1,
-        },
-      })
-
-      const sysMsgId = `sys_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`
-      const sysText = `🎫 Ticket ${newTicketNumber} created automatically (new message after previous ticket was closed)`
-      await tx.message.create({
-        data: {
-          sessionId, remoteJid, sender: 'system', messageText: sysText,
-          timestamp: nowTs, isFromMe: 0, messageId: sysMsgId,
-        },
-      })
-    })
-
-    console.log(`[${sessionId}] 🎫 New ticket ${newTicketNumber} created (strict SLA) for ${remoteJid}`)
-
-    await logAudit({
-      userId: 'system', userName: 'System', userRole: 'system',
-      action: 'ticket_new_after_close', targetType: 'contact',
-      targetId: remoteJid, targetLabel: contactName,
-      detail: `New ticket ${newTicketNumber} created after closed ticket`,
-    })
-
-    const updatedContact = await prisma.contact.findUnique({ where: { sessionId_jid: { sessionId, jid: remoteJid } } })
-    if (updatedContact && emitToFrontend) {
-      emitGlobal(io, 'ticket-new', { sessionId, jid: remoteJid, ticketNumber: newTicketNumber, contact: mapContact(updatedContact) })
-      emitGlobal(io, 'new-message', {
-        sessionId, remoteJid, sender: 'system',
-        messageText: `🎫 Ticket ${newTicketNumber} created automatically (new message after previous ticket was closed)`,
-        timestamp: nowTs, isFromMe: false, messageId: `sys_${nowTs}`, isGroup: false,
-      })
-    }
-  } else {
-    const updateData: any = {
-      lastMessage: messageText,
-      lastTimestamp: Math.max(timestamp, existingContact.lastTimestamp || 0),
-      unreadCount: unreadCountUpdate,
-      name: (!existingContact.name || existingContact.name === '') ? contactName : existingContact.name,
-    }
-
-    if (!existingContact.ticketNumber && existingContact.ticketStatus === 'open') {
-      updateData.ticketNumber = generateTicketNumber(channelPrefix)
-      updateData.ticketOpenedAt = existingContact.ticketOpenedAt || nowTs
-      console.log(`[${sessionId}] 🎫 Backfilled ticket ${updateData.ticketNumber} for legacy contact ${remoteJid}`)
-    }
-
-    await prisma.contact.update({
-      where: { sessionId_jid: { sessionId, jid: remoteJid } },
-      data: updateData,
-    })
-  }
-
-  try {
-    await prisma.message.create({
-      data: {
-        sessionId, remoteJid, sender, messageText, timestamp,
-        isFromMe, messageId, mediaUrl: media_url, mediaType: media_type,
-        mediaFilename: media_filename, mediaSize: media_size,
-      },
-    })
-  } catch (err) {
-    if ((err as any).code !== 'P2002') console.error('Message save error:', (err as Error).message)
-  }
-
-  if (emitToFrontend) {
-    const refreshedContact = await prisma.contact.findUnique({ where: { sessionId_jid: { sessionId, jid: remoteJid } } })
-    const assignedTo = refreshedContact?.assignedTo
-
-    emitToAssignedAndAdmins(io, assignedTo, 'new-message', {
-      sessionId, remoteJid, sender, messageText, timestamp,
-      isFromMe: Boolean(isFromMe), messageId, isGroup,
-      mediaUrl: media_url, mediaType: media_type, mediaFilename: media_filename, mediaSize: media_size,
-    })
-
-    if (!isFromMe) {
-      emitToAssignedAndAdmins(io, assignedTo, 'unread-update', {
-        sessionId, remoteJid, unreadCount: unreadCountUpdate,
-      })
-
-      if (!isGroup && !assignedTo) {
-        await autoAssignContact(sessionId, remoteJid, io)
-      }
-    }
-  }
-}
-
-async function resolveParticipantName(
-  participantJid: string,
-  pushName: string,
-  sessionId: string,
-  participantNames: Map<string, string>,
-): Promise<string> {
-  if (pushName) {
-    participantNames.set(participantJid, pushName)
-    return pushName
-  }
-
-  if (participantNames.has(participantJid)) {
-    return participantNames.get(participantJid)!
-  }
-
-  const phoneJid = participantJid.replace('@lid', '@s.whatsapp.net')
-  const fromContacts = await prisma.contact.findFirst({
-    where: {
-      sessionId,
-      OR: [{ jid: participantJid }, { jid: phoneJid }],
-    },
-    select: { name: true },
-  })
-
-  if (fromContacts?.name && !/^\d{10,}$/.test(fromContacts.name)) {
-    participantNames.set(participantJid, fromContacts.name)
-    return fromContacts.name
-  }
-
-  const raw = participantJid.split('@')[0]
-  if (/^\d{7,15}$/.test(raw)) return `+${raw}`
-  return `User-${raw.slice(-4)}`
 }
 
 export async function createSession(sessionId: string, sessionName: string, io: Server): Promise<WASocket> {
@@ -567,7 +133,7 @@ export async function createSession(sessionId: string, sessionName: string, io: 
     const { connection, lastDisconnect, qr } = update
 
     if (qr) {
-      console.log(`[${sessionId}] ✅ QR code received!`)
+      console.log(`[${sessionId}] QR code received!`)
       try {
         const qrDataUrl = await qrcode.toDataURL(qr, { width: 300 })
         await prisma.session.updateMany({ where: { id: sessionId }, data: { status: 'scanning' } })
@@ -702,7 +268,7 @@ export async function createSession(sessionId: string, sessionName: string, io: 
       try {
         const currentSession = await prisma.session.findUnique({ where: { id: sessionId }, select: { status: true } })
         if (currentSession && currentSession.status !== 'connected') {
-          console.log(`[${sessionId}] 🩹 Self-healing status to 'connected' (message received while ${currentSession.status})`)
+          console.log(`[${sessionId}] Self-healing status to 'connected' (message received while ${currentSession.status})`)
           await prisma.session.updateMany({ where: { id: sessionId }, data: { status: 'connected' } })
           emitGlobal(io, 'connection-status', { sessionId, status: 'connected' })
         }
@@ -815,7 +381,7 @@ export async function sendMessage(sessionId: string, jid: string, text: string) 
         where: { sessionId_jid: { sessionId, jid } },
         data: { firstRespondedAt: timestamp },
       })
-      console.log(`[FRT] ✅ First response recorded for ${jid} at ${timestamp}`)
+      console.log(`[FRT] First response recorded for ${jid} at ${timestamp}`)
     }
   } catch (e) { /* best effort */ }
 
@@ -873,7 +439,7 @@ export async function restoreAllSessions(io: Server) {
     }
   }
 
-  console.log(`[Startup] ✅ All ${sessions.length} sessions restore initiated.`)
+  console.log(`[Startup] All ${sessions.length} sessions restore initiated.`)
 
   startHealthCheck(io)
 }
@@ -951,5 +517,5 @@ function startHealthCheck(io: Server) {
   }, HEALTH_CHECK_INTERVAL_MS)
 
   healthCheckInterval.unref()
-  console.log(`[HealthCheck] 🩺 Started. Checking every ${HEALTH_CHECK_INTERVAL_MS / 1000}s for dead sessions.`)
+  console.log(`[HealthCheck] Started. Checking every ${HEALTH_CHECK_INTERVAL_MS / 1000}s for dead sessions.`)
 }
