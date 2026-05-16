@@ -5,14 +5,12 @@ import makeWASocket, {
   fetchLatestBaileysVersion,
   type WASocket,
 } from '@whiskeysockets/baileys'
-import path from 'node:path'
-import fs from 'node:fs'
-import qrcode from 'qrcode'
 import type { Server } from 'socket.io'
 import { prisma } from './db'
 import { emitGlobal, emitToSuperAdmins } from './utils/socketRoomManager'
 import { processMessage } from './utils/messageProcessor'
 import { updateExistingChatsFromHistory, updateExistingContactNames, emitHistorySyncSoon } from './utils/historySync'
+import { useDBAuthState, hasDBAuth, deleteDBAuth } from './utils/authState'
 
 const activeSessions = new Map<string, WASocket>()
 const reconnectAttempts = new Map<string, number>()
@@ -22,15 +20,6 @@ const sessionParticipantNames = new Map<string, Map<string, string>>()
 const forceDeletedSessions = new Set<string>()
 
 let _ioRef: Server | null = null
-
-const AUTH_DIR = path.join(__dirname, 'auth_sessions')
-if (!fs.existsSync(AUTH_DIR)) {
-  fs.mkdirSync(AUTH_DIR, { recursive: true })
-}
-
-function hasStoredAuth(sessionId: string) {
-  return fs.existsSync(path.join(AUTH_DIR, sessionId, 'creds.json'))
-}
 
 const MAX_RECONNECT_ATTEMPTS = 10
 const STREAM_ERROR_DELAY_MS = 3000
@@ -58,18 +47,13 @@ function fatalErrorMessage(statusCode: number): string {
 }
 
 export async function createSession(sessionId: string, sessionName: string, io: Server): Promise<WASocket> {
-  const sessionDir = path.join(AUTH_DIR, sessionId)
-  const hasExistingAuth = hasStoredAuth(sessionId)
-
-  if (!fs.existsSync(sessionDir)) {
-    fs.mkdirSync(sessionDir, { recursive: true })
-  }
+  const hasExistingAuth = await hasDBAuth(sessionId)
 
   console.log(`[${sessionId}] Starting Baileys connection...`)
 
   let state: any, saveCreds: () => Promise<void>
   try {
-    const authState = await useMultiFileAuthState(sessionDir)
+    const authState = await useDBAuthState(sessionId)
     state = authState.state
     saveCreds = authState.saveCreds
   } catch (err) {
@@ -135,6 +119,7 @@ export async function createSession(sessionId: string, sessionName: string, io: 
     if (qr) {
       console.log(`[${sessionId}] QR code received!`)
       try {
+        const qrcode = (await import('qrcode')).default
         const qrDataUrl = await qrcode.toDataURL(qr, { width: 300 })
         await prisma.session.updateMany({ where: { id: sessionId }, data: { status: 'scanning' } })
         io.emit('qr', { sessionId, qr: qrDataUrl })
@@ -168,7 +153,7 @@ export async function createSession(sessionId: string, sessionName: string, io: 
 
       if (isForceDeleted) {
         console.log(`[${sessionId}] Force deleted. Cleaning auth.`)
-        if (fs.existsSync(sessionDir)) fs.rmSync(sessionDir, { recursive: true, force: true })
+        await deleteDBAuth(sessionId).catch(e => console.error(`[${sessionId}] Auth cleanup error:`, (e as Error).message))
         forceDeletedSessions.delete(sessionId)
         return
       }
@@ -181,7 +166,7 @@ export async function createSession(sessionId: string, sessionName: string, io: 
           message: fatalErrorMessage(statusCode!),
           fatal: true,
         })
-        if (fs.existsSync(sessionDir)) fs.rmSync(sessionDir, { recursive: true, force: true })
+        await deleteDBAuth(sessionId).catch(e => console.error(`[${sessionId}] Auth cleanup error:`, (e as Error).message))
         reconnectAttempts.delete(sessionId)
         exhaustedSessions.delete(sessionId)
         return
@@ -411,8 +396,7 @@ export async function deleteSession(sessionId: string) {
     sessionParticipantNames.delete(sessionId)
   }
 
-  const sessionDir = path.join(AUTH_DIR, sessionId)
-  if (fs.existsSync(sessionDir)) fs.rmSync(sessionDir, { recursive: true, force: true })
+  await deleteDBAuth(sessionId)
 
   await prisma.session.deleteMany({ where: { id: sessionId } })
 }
@@ -425,7 +409,7 @@ export async function restoreAllSessions(io: Server) {
   for (let i = 0; i < sessions.length; i++) {
     const session = sessions[i]
     try {
-      if (!hasStoredAuth(session.id)) {
+      if (!await hasDBAuth(session.id)) {
         await prisma.session.updateMany({ where: { id: session.id }, data: { status: 'disconnected' } })
         console.log(`[Startup] Skipping ${session.id}: no stored WhatsApp auth yet`)
         continue
@@ -487,10 +471,11 @@ function startHealthCheck(io: Server) {
         const isForceDeleted = forceDeletedSessions.has(session.id)
         const isExhausted = exhaustedSessions.has(session.id)
         const isReconnecting = reconnectingSessions.has(session.id)
-        const authDir = path.join(AUTH_DIR, session.id)
-        const hasAuthFiles = fs.existsSync(authDir)
 
-        if (isForceDeleted || !hasAuthFiles || isExhausted || isReconnecting) continue
+        if (isForceDeleted || isExhausted || isReconnecting) continue
+
+        const hasAuth = await hasDBAuth(session.id)
+        if (!hasAuth) continue
 
         if (!hasActiveSocket) {
           console.log(`[HealthCheck] Session ${session.id} (${session.name}) has no active socket. Reviving...`)

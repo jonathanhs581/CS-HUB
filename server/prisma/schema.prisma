@@ -178,3 +178,23 @@ model AgentStateLog {
   @@index([userId, changedAt])
   @@map("agent_state_logs")
 }
+
+model AuthCreds {
+  sessionId String @id @map("session_id")
+  data      String
+  updatedAt Int    @map("updated_at")
+
+  @@map("auth_creds")
+}
+
+model AuthKey {
+  id        Int    @id @default(autoincrement())
+  sessionId String @map("session_id")
+  type      String
+  keyId     String @map("key_id")
+  data      String?
+
+  @@unique([sessionId, type, keyId])
+  @@index([sessionId, type])
+  @@map("auth_keys")
+}
