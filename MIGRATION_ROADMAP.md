@@ -31,10 +31,13 @@ This document outlines the phased improvement plan from MVP development to produ
 
 ## Phase 2: Code Robustness (Anti-Crash & Type Safety)
 
-- [ ] **Step 2.1: Migrate Server to TypeScript**
-  - Convert all `*.js` in `server/` to `*.ts`.
-  - Add strict interfaces for Supabase models and Baileys events.
-  - Add TypeScript Compiler (`tsc`) to build scripts.
+- [x] **Step 2.1: Migrate Server to TypeScript**
+  - All 24 production files converted from `.js` to `.ts` (0 type errors).
+  - `tsx` used for dev (`tsx watch`) and production (`tsx`) — no separate build step.
+  - Strict mode with `noImplicitAny: false` for gradual typing.
+  - ES Modules for `.ts` files; test/debug `.js` files preserved.
+  - Type declarations for Express `Request.user` and `Application.get('io')`.
+  - `sessionManager.ts` split into 3 focused modules (955 → 443 + 286 + 87 lines).
 
 - [x] **Step 2.2: Global Error Handlers & Crash Recovery**
   - `unhandledRejection` handler — logs but does not crash the server.
