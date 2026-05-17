@@ -9,6 +9,7 @@ Gunakan environment terpisah untuk development, staging, dan production. Jangan 
 Server:
 
 ```env
+APP_ENV=production
 NODE_ENV=production
 PORT=3001
 CORS_ORIGIN=https://app.example.com
@@ -38,13 +39,14 @@ Rules:
 - `SUPABASE_SERVICE_ROLE_KEY`, `CLERK_SECRET_KEY`, `DATABASE_URL`, and `DIRECT_URL` stay on the backend only.
 - Client may only receive `VITE_*` values that are safe for browsers.
 - Staging should mirror production topology with separate credentials.
+- `APP_ENV=staging` and `APP_ENV=production` enable strict server startup validation.
 - Production logs must not print request body, auth tokens, cookies, raw query strings, database URLs, or service-role keys.
 
 ## Backend Deploy Checklist
 
 1. Install dependencies with `npm ci` inside `server/`.
 2. Validate TypeScript with `npm run typecheck`.
-3. Confirm production env vars are present.
+3. Confirm strict server env validation passes for `APP_ENV=production`.
 4. Back up the production database or confirm provider point-in-time recovery.
 5. Run Prisma migrations with `npm run migrate:deploy`.
 6. Start the server with `npm start`.
@@ -63,7 +65,7 @@ Do not run `prisma db push` against production. Use `migrate:deploy` only.
 4. Deploy `client-next/dist/` to static hosting.
 5. Confirm the production `VITE_API_URL` points to the backend `/api` base URL.
 6. Confirm Clerk allowed origins/redirect URLs include the production client URL.
-7. Smoke test login, dashboard load, realtime session status, and one admin-only page.
+7. Run the [CS-HUB Pilot Smoke Test](pilot-smoke-test.md).
 
 ## Prisma Migration Flow
 
@@ -101,4 +103,3 @@ Production migration guardrails:
 - WhatsApp session restore is non-fatal. A failed restore is logged and the server remains available for admin intervention.
 - Graceful shutdown closes HTTP, disconnects sockets, stops WhatsApp session health checks, and disconnects Prisma.
 - Vite large chunk warnings are non-blocking for pilot deploys. If they become noisy or load time regresses, split heavy route components with `React.lazy` and route-level dynamic imports.
-
