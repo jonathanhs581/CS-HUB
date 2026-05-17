@@ -18,6 +18,7 @@ const exhaustedSessions = new Set<string>()
 const reconnectingSessions = new Set<string>()
 const sessionParticipantNames = new Map<string, Map<string, string>>()
 const forceDeletedSessions = new Set<string>()
+let isSessionManagerStopping = false
 
 let _ioRef: Server | null = null
 
@@ -47,6 +48,10 @@ function fatalErrorMessage(statusCode: number): string {
 }
 
 export async function createSession(sessionId: string, sessionName: string, io: Server): Promise<WASocket> {
+  if (isSessionManagerStopping) {
+    throw new Error('Session manager is stopping')
+  }
+
   const hasExistingAuth = await hasDBAuth(sessionId)
 
   console.log(`[${sessionId}] Starting Baileys connection...`)
@@ -215,6 +220,11 @@ export async function createSession(sessionId: string, sessionName: string, io: 
       reconnectingSessions.add(sessionId)
 
       setTimeout(() => {
+        if (isSessionManagerStopping) {
+          reconnectingSessions.delete(sessionId)
+          return
+        }
+
         if (forceDeletedSessions.has(sessionId) || exhaustedSessions.has(sessionId)) {
           reconnectingSessions.delete(sessionId)
           console.log(`[${sessionId}] Reconnect cancelled (session was deleted or exhausted during wait).`)
@@ -402,6 +412,11 @@ export async function deleteSession(sessionId: string) {
 }
 
 export async function restoreAllSessions(io: Server) {
+  if (isSessionManagerStopping) {
+    console.log('[Startup] Session restore skipped because shutdown is in progress.')
+    return
+  }
+
   _ioRef = io
   const sessions = await prisma.session.findMany({ select: { id: true, name: true } })
   console.log(`[Startup] Restoring ${sessions.length} WA sessions (staggered, 3s apart)...`)
@@ -503,4 +518,25 @@ function startHealthCheck(io: Server) {
 
   healthCheckInterval.unref()
   console.log(`[HealthCheck] Started. Checking every ${HEALTH_CHECK_INTERVAL_MS / 1000}s for dead sessions.`)
+}
+
+export function stopSessionManager() {
+  isSessionManagerStopping = true
+
+  if (healthCheckInterval) {
+    clearInterval(healthCheckInterval)
+    healthCheckInterval = null
+  }
+
+  for (const [sessionId, sock] of activeSessions.entries()) {
+    try { sock.end(new Error('Server shutting down')) } catch (e) { /* ignore */ }
+    activeSessions.delete(sessionId)
+  }
+
+  reconnectAttempts.clear()
+  reconnectingSessions.clear()
+  exhaustedSessions.clear()
+  forceDeletedSessions.clear()
+  sessionParticipantNames.clear()
+  _ioRef = null
 }

@@ -113,12 +113,3 @@ async function migrateIndonesianTags() {
     console.log(`[Migration] ✅ Migrated ${migrated} record(s) from Indonesian tag/category values to English.`)
   }
 }
-
-process.on('SIGINT', async () => {
-  await prisma.$disconnect()
-  process.exit(0)
-})
-process.on('SIGTERM', async () => {
-  await prisma.$disconnect()
-  process.exit(0)
-})

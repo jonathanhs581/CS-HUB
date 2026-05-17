@@ -1,6 +1,6 @@
-# CS HUB
+# CS-HUB
 
-CS HUB is a scalable, modern **Omnichannel WhatsApp Customer Service Dashboard** that enables businesses to manage multiple WhatsApp numbers from a single platform, with intelligent chat routing, SLA tracking, and real-time analytics.
+CS-HUB is a scalable, modern **Omnichannel WhatsApp Customer Service Dashboard** that enables businesses to manage multiple WhatsApp numbers from a single platform, with intelligent chat routing, SLA tracking, and real-time analytics.
 
 ## Technology Stack
 
@@ -129,3 +129,7 @@ npm run dev
 4. A QR code will appear. Scan it using WhatsApp (Settings > Linked Devices > Link a Device).
 5. Once connected, incoming chats sync to the dashboard automatically.
 6. Invite agents via the **Users** page — they will receive a Clerk email invitation.
+
+## Production Readiness
+
+For pilot deploy checks, environment separation, Prisma production migration flow, health/readiness behavior, and runtime reliability notes, see [CS-HUB Production Readiness](docs/production-readiness.md).

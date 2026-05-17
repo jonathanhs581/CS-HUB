@@ -10,7 +10,7 @@ import compression from 'compression'
 import rateLimit from 'express-rate-limit'
 
 import { initDB, prisma } from './db'
-import { sendMessage, restoreAllSessions } from './sessionManager'
+import { sendMessage, restoreAllSessions, stopSessionManager } from './sessionManager'
 import { verifyToken } from '@clerk/backend'
 import { logAudit } from './utils/auditLogger'
 import { findOrCreateUser } from './middleware/authMiddleware'
@@ -29,6 +29,7 @@ import dashboardRoutes from './routes/dashboard.routes'
 import mediaRoutes from './routes/media.routes'
 
 let isReady = false
+let isShuttingDown = false
 
 const app = express()
 const server = http.createServer(app)
@@ -73,7 +74,7 @@ app.use((req, res, next) => {
   const start = Date.now()
   res.on('finish', () => {
     const duration = Date.now() - start
-    console.log(`[HTTP] ${req.method} ${req.originalUrl} → ${res.statusCode} (${duration}ms)`)
+    console.log(`[HTTP] ${req.method} ${req.path} -> ${res.statusCode} (${duration}ms)`)
   })
   next()
 })
@@ -87,11 +88,39 @@ app.get('/api/health', (_req, res) => {
     uptime: process.uptime(),
     timestamp: new Date().toISOString(),
     database: dbStatus,
+    ready: isReady && !isShuttingDown,
     memory: {
       rss: `${Math.round(process.memoryUsage().rss / 1024 / 1024)}MB`,
       heapUsed: `${Math.round(process.memoryUsage().heapUsed / 1024 / 1024)}MB`,
     },
   })
+})
+
+app.get('/api/ready', async (_req, res) => {
+  if (!isReady || isShuttingDown) {
+    return res.status(503).json({
+      status: 'NOT_READY',
+      ready: false,
+      database: isReady ? 'connected' : 'initializing',
+    })
+  }
+
+  try {
+    await prisma.$queryRaw`SELECT 1`
+    res.json({
+      status: 'READY',
+      ready: true,
+      database: 'connected',
+      timestamp: new Date().toISOString(),
+    })
+  } catch (err) {
+    console.error('[Readiness] Database check failed:', (err as Error).message)
+    res.status(503).json({
+      status: 'NOT_READY',
+      ready: false,
+      database: 'unavailable',
+    })
+  }
 })
 
 app.use('/api/auth', authRoutes)
@@ -252,7 +281,7 @@ process.on('uncaughtException', (err: Error, origin: string) => {
 
   if (uncaughtCount >= 3) {
     console.error('[UncaughtException] 3 crashes in 30s — process state is unrecoverable. Shutting down.')
-    gracefulShutdown('UNCAUGHT_EXCEPTION_FLOOD')
+    gracefulShutdown('UNCAUGHT_EXCEPTION_FLOOD', 1)
     return
   }
 
@@ -261,32 +290,54 @@ process.on('uncaughtException', (err: Error, origin: string) => {
 
   if (isTrulyFatal) {
     console.error('[UncaughtException] Fatal system error — shutting down gracefully.')
-    gracefulShutdown('FATAL_UNCAUGHT_EXCEPTION')
+    gracefulShutdown('FATAL_UNCAUGHT_EXCEPTION', 1)
   } else {
     console.error('[UncaughtException] Non-fatal — server will attempt to continue running.\n')
   }
 })
 
-let isShuttingDown = false
-
-function gracefulShutdown(reason = 'UNKNOWN') {
+function gracefulShutdown(reason = 'UNKNOWN', exitCode = 0) {
   if (isShuttingDown) return
   isShuttingDown = true
+  isReady = false
   console.log(`\n[Shutdown] Graceful shutdown initiated (reason: ${reason})`)
 
-  server.close(() => {
-    console.log('[Shutdown] HTTP server closed — no more connections.')
-  })
+  const finishShutdown = () => {
+    prisma.$disconnect()
+      .catch((err) => {
+        console.error('[Shutdown] Prisma disconnect failed:', (err as Error).message)
+      })
+      .finally(() => {
+        process.exit(exitCode)
+      })
+  }
 
+  stopSessionManager()
   try {
     io.disconnectSockets(true)
   } catch (_) {}
 
+  if (!server.listening) {
+    finishShutdown()
+    return
+  }
+
+  server.close((err?: Error) => {
+    if (err) {
+      console.error('[Shutdown] HTTP server close failed:', err.message)
+    }
+    console.log('[Shutdown] HTTP server closed - no more connections.')
+    finishShutdown()
+  })
+
   setTimeout(() => {
-    console.error('[Shutdown] Drain timeout reached — forcing exit.')
+    console.error('[Shutdown] Drain timeout reached - forcing exit.')
     process.exit(1)
   }, 5000).unref()
 }
+
+process.on('SIGINT', () => gracefulShutdown('SIGINT'))
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM'))
 
 const PORT = process.env.PORT || 3001
 
