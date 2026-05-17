@@ -166,7 +166,11 @@ function AgentsTable({
       <TableBody>
         {agents.map((agent) => {
           const expanded = expandedAgentId === agent.id
-          const ticketPercent = Math.min((agent.ticket_count / 10) * 100, 100)
+          const maxTickets = agent.max_tickets || 20
+          const ticketPercent = Math.min(
+            (agent.ticket_count / maxTickets) * 100,
+            100,
+          )
 
           return (
             <Fragment key={agent.id}>
@@ -191,7 +195,9 @@ function AgentsTable({
                     <Progress value={ticketPercent}>
                       <ProgressTrack>
                         <ProgressIndicator
-                          className={cn(getTicketCapacityTone(agent.ticket_count))}
+                          className={cn(
+                            getTicketCapacityTone(agent.ticket_count, maxTickets),
+                          )}
                         />
                       </ProgressTrack>
                     </Progress>

@@ -7,6 +7,7 @@ import { uploadMedia } from './supabaseStorage'
 import { generateTicketNumber, deriveChannelPrefix } from './ticketGenerator'
 import { autoAssignContact } from './autoAssign'
 import { logAudit } from './auditLogger'
+import { LIMITS } from './constants'
 
 export function extractMessageText(msg: any): string | null {
   try {
@@ -141,7 +142,7 @@ export async function processMessage(
 
   if (mediaMessage) {
     try {
-      const MAX_MEDIA_SIZE_BYTES = 50 * 1024 * 1024
+      const MAX_MEDIA_SIZE_BYTES = LIMITS.MEDIA_UPLOAD_MAX_BYTES
       const estimatedSize = mediaMessage.fileLength
         ? (typeof mediaMessage.fileLength === 'object'
           ? (mediaMessage.fileLength.low || Number(mediaMessage.fileLength))
@@ -149,7 +150,7 @@ export async function processMessage(
         : 0
 
       if (estimatedSize > MAX_MEDIA_SIZE_BYTES) {
-        console.warn(`[${sessionId}] Media too large (${(estimatedSize / 1024 / 1024).toFixed(1)}MB > 50MB limit). Skipping download for ${remoteJid}`)
+        console.warn(`[${sessionId}] Media too large (${(estimatedSize / 1024 / 1024).toFixed(1)}MB > ${LIMITS.MEDIA_UPLOAD_MAX_MB}MB limit). Skipping download for ${remoteJid}`)
         if (!messageText) messageText = `[Media: File too large to download]`
       } else {
         const buffer = await downloadMediaMessage(msg, 'buffer', {}, {
@@ -158,7 +159,7 @@ export async function processMessage(
         } as any)
 
         if (buffer.length > MAX_MEDIA_SIZE_BYTES) {
-          console.warn(`[${sessionId}] Downloaded media exceeds 50MB (${(buffer.length / 1024 / 1024).toFixed(1)}MB). Discarding.`)
+          console.warn(`[${sessionId}] Downloaded media exceeds ${LIMITS.MEDIA_UPLOAD_MAX_MB}MB (${(buffer.length / 1024 / 1024).toFixed(1)}MB). Discarding.`)
           if (!messageText) messageText = `[Media: File too large to store]`
         } else {
           let ext = 'bin'

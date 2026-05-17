@@ -262,14 +262,28 @@ export function useTransferContactMutation() {
 function invalidateContactLists(queryClient: QueryClient, sessionId: string) {
   runAllInBackground([
     queryClient.invalidateQueries({
-      predicate: (query) =>
-        query.queryKey[0] === 'sessions' &&
-        query.queryKey[1] === 'assigned-contacts' &&
-        (query.queryKey[2]?.sessionId === sessionId ||
-          query.queryKey[2]?.sessionId === null ||
-          query.queryKey[2]?.sessionId === 'all'),
+      predicate: (query) => {
+        const params = query.queryKey[2]
+
+        return (
+          query.queryKey[0] === 'sessions' &&
+          query.queryKey[1] === 'assigned-contacts' &&
+          isAssignedContactsKeyParams(params, sessionId)
+        )
+      },
     }),
   ])
+}
+
+function isAssignedContactsKeyParams(value: unknown, sessionId: string) {
+  if (!value || typeof value !== 'object') return false
+
+  const params = value as { sessionId?: unknown }
+  return (
+    params.sessionId === sessionId ||
+    params.sessionId === null ||
+    params.sessionId === 'all'
+  )
 }
 
 function patchAssignedContact(response: unknown, contact: Contact) {

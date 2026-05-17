@@ -2,7 +2,7 @@ import { Router } from 'express'
 import crypto from 'node:crypto'
 import { prisma } from '../db'
 import authMiddleware from '../middleware/authMiddleware'
-import { requireRole } from '../middleware/roleMiddleware'
+import { requireApprovedRole, requireRole } from '../middleware/roleMiddleware'
 import { logAudit } from '../utils/auditLogger'
 import { asyncHandler } from '../utils/asyncHandler'
 import { getClientIp } from '../utils/requestHelpers'
@@ -10,7 +10,7 @@ import { ROLES, LIMITS } from '../utils/constants'
 
 const router = Router()
 
-router.get('/', authMiddleware, asyncHandler(async (req, res) => {
+router.get('/', authMiddleware, requireApprovedRole(ROLES.SUPER_ADMIN, ROLES.SUPERVISOR, ROLES.AGENT), asyncHandler(async (req, res) => {
   const { sessionId } = req.query as { sessionId?: string }
   let whereClause: any = {}
 

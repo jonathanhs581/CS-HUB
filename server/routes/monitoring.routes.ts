@@ -98,7 +98,8 @@ router.get('/agents', asyncHandler(async (req, res) => {
 
   const agentIds = agents.map(a => a.id)
 
-  const [ticketCounts, closedCounts, lastActivities, latestStateLogs, allTopTickets] = await Promise.all([
+  const [maxSetting, ticketCounts, closedCounts, lastActivities, latestStateLogs, allTopTickets] = await Promise.all([
+    prisma.systemSetting.findUnique({ where: { key: 'max_tickets_per_agent' } }),
     prisma.contact.groupBy({
       by: ['assignedTo'],
       where: { assignedTo: { in: agentIds }, ticketStatus: 'open' },
@@ -133,6 +134,7 @@ router.get('/agents', asyncHandler(async (req, res) => {
   const ticketMap = Object.fromEntries(ticketCounts.map(tc => [tc.assignedTo, tc]))
   const closedMap = Object.fromEntries(closedCounts.map(cc => [cc.userId, cc._count._all]))
   const activityMap = Object.fromEntries(lastActivities.map(la => [la.userId, la._max.createdAt]))
+  const maxTickets = parseInt(maxSetting?.value || '20')
   const stateChangeMap: Record<string, number> = {}
   for (const log of latestStateLogs) {
     if (!stateChangeMap[log.userId]) {
@@ -150,6 +152,7 @@ router.get('/agents', asyncHandler(async (req, res) => {
       last_active_at: activityMap[a.id] || null,
       status_changed_at: stateChangeMap[a.id] || null,
       avg_response_time: null,
+      max_tickets: maxTickets,
       tickets: (allTopTickets[idx] || []).map(t => ({
         jid: t.jid,
         name: t.name,
@@ -290,7 +293,7 @@ router.get('/activity', asyncHandler(async (req, res) => {
   res.json(feed)
 }))
 
-router.post('/reset-unread', asyncHandler(async (req, res) => {
+router.post('/reset-unread', requireRole('super_admin'), asyncHandler(async (req, res) => {
   await prisma.contact.updateMany({
     data: { unreadCount: 0 },
   })

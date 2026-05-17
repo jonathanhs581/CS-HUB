@@ -38,6 +38,7 @@ export type MonitoringAgent = {
   closed_count: number
   id: string
   last_active_at: number | null
+  max_tickets: number
   name: string
   status: AppUserStatus
   status_changed_at: number | null

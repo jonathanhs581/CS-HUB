@@ -2,10 +2,10 @@ import { createClient } from '@supabase/supabase-js'
 import 'dotenv/config'
 
 const supabaseUrl = process.env.SUPABASE_PROJECT_URL
-const supabaseKey = process.env.SUPABASE_ANON_KEY
+const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY
 
 if (!supabaseUrl || !supabaseKey) {
-  console.warn('[Supabase Storage] Missing SUPABASE_PROJECT_URL or SUPABASE_ANON_KEY in .env!')
+  console.warn('[Supabase Storage] Missing SUPABASE_PROJECT_URL or SUPABASE_SERVICE_ROLE_KEY/SUPABASE_ANON_KEY in .env!')
 }
 
 export const supabase = createClient(supabaseUrl || 'https://placeholder.supabase.co', supabaseKey || 'placeholder')
@@ -26,10 +26,23 @@ export async function uploadMedia(buffer: Buffer, fileName: string, mimeType: st
     throw new Error(`Supabase upload failed: ${error.message}`)
   }
 
-  const { data: publicData } = supabase.storage
-    .from('whatsapp-media')
-    .getPublicUrl(fileName)
+  const storagePath = data.path || fileName
+  console.log('UPLOAD SUCCESS:', storagePath)
+  return `/media/${encodeURIComponent(storagePath)}`
+}
 
-  console.log('UPLOAD SUCCESS:', publicData.publicUrl)
-  return publicData.publicUrl
+export async function downloadMedia(fileName: string): Promise<Buffer> {
+  if (!supabaseUrl || !supabaseKey) {
+    throw new Error('Supabase credentials not configured in .env')
+  }
+
+  const { data, error } = await supabase.storage
+    .from('whatsapp-media')
+    .download(fileName)
+
+  if (error) {
+    throw new Error(`Supabase download failed: ${error.message}`)
+  }
+
+  return Buffer.from(await data.arrayBuffer())
 }

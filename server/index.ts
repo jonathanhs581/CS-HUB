@@ -26,6 +26,7 @@ import cannedRoutes from './routes/canned.routes'
 import auditRoutes from './routes/audit.routes'
 import monitoringRoutes from './routes/monitoring.routes'
 import dashboardRoutes from './routes/dashboard.routes'
+import mediaRoutes from './routes/media.routes'
 
 let isReady = false
 
@@ -101,6 +102,7 @@ app.use('/api/canned-responses', cannedRoutes)
 app.use('/api/audit-logs', auditRoutes)
 app.use('/api/monitoring', monitoringRoutes)
 app.use('/api/dashboard', dashboardRoutes)
+app.use('/api/media', mediaRoutes)
 
 io.use(async (socket, next) => {
   if (!isReady) {

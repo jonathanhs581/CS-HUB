@@ -50,9 +50,10 @@ export function getDisplayContactName({
   return name || jid.split('@')[0] || jid
 }
 
-export function getTicketCapacityTone(ticketCount: number) {
-  if (ticketCount > 8) return 'bg-destructive'
-  if (ticketCount > 5) return 'bg-amber-500'
+export function getTicketCapacityTone(ticketCount: number, maxTickets: number) {
+  const percent = maxTickets > 0 ? (ticketCount / maxTickets) * 100 : 0
+  if (percent >= 90) return 'bg-destructive'
+  if (percent >= 60) return 'bg-amber-500'
 
   return 'bg-primary'
 }

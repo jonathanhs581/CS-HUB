@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import { prisma } from '../db'
 import authMiddleware from '../middleware/authMiddleware'
+import { requireApprovedRole } from '../middleware/roleMiddleware'
 import { logAudit } from '../utils/auditLogger'
 import { assignPendingContactsToAgent } from '../utils/autoAssign'
 import { asyncHandler } from '../utils/asyncHandler'
@@ -34,7 +35,7 @@ router.get('/me', authMiddleware, asyncHandler(async (req, res) => {
   })
 }))
 
-router.patch('/status', authMiddleware, asyncHandler(async (req, res) => {
+router.patch('/status', authMiddleware, requireApprovedRole(ROLES.SUPER_ADMIN, ROLES.SUPERVISOR, ROLES.AGENT), asyncHandler(async (req, res) => {
   const { status } = req.body as { status: string }
   const allowed = Object.values(USER_STATUS)
 

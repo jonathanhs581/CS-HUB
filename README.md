@@ -60,6 +60,7 @@ DIRECT_URL="postgresql://postgres.[PROJECT_REF]:[PASSWORD]@aws-0-ap-southeast-1.
 # Supabase Storage (Media Uploads)
 SUPABASE_PROJECT_URL="https://[PROJECT_ID].supabase.co"
 SUPABASE_ANON_KEY="your-anon-key-here"
+SUPABASE_SERVICE_ROLE_KEY="your-service-role-key-here"
 
 # Clerk Backend
 CLERK_SECRET_KEY="sk_test_..."
@@ -88,10 +89,8 @@ VITE_SUPABASE_ANON_KEY="your-anon-key-here"
 
 1. Open your Supabase Dashboard and go to **Storage**.
 2. Create a bucket named `whatsapp-media`.
-3. Set the bucket as **Public**.
-4. Under **Storage > Policies**, create a policy for `whatsapp-media`:
-   - **Allowed Operations**: `SELECT` and `INSERT`
-   - **Target Roles**: `anon` or `public`
+3. Keep the bucket **Private**.
+4. Store `SUPABASE_SERVICE_ROLE_KEY` on the backend only. Media is uploaded and served through authenticated API routes.
 
 ### 5. Install Dependencies and Sync Database
 
@@ -130,4 +129,3 @@ npm run dev
 4. A QR code will appear. Scan it using WhatsApp (Settings > Linked Devices > Link a Device).
 5. Once connected, incoming chats sync to the dashboard automatically.
 6. Invite agents via the **Users** page — they will receive a Clerk email invitation.
-

@@ -38,7 +38,8 @@ type CannedResponsePickerProps = {
 const acceptedMediaTypes =
   'image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.zip'
 
-const maxUploadSize = 16 * 1024 * 1024
+const maxUploadSizeMb = 50
+const maxUploadSize = maxUploadSizeMb * 1024 * 1024
 const messageComposerFormSchema = z.object({
   text: z.string().trim().min(1, 'Message is required'),
 })
@@ -149,7 +150,7 @@ export function MessageComposer({ contact }: MessageComposerProps) {
 
   function sendMedia(file: File) {
     if (file.size > maxUploadSize) {
-      toast.error('File exceeds 16MB')
+      toast.error(`File exceeds ${maxUploadSizeMb}MB`)
       return
     }
 

@@ -1,7 +1,8 @@
 import { Router } from 'express'
 import { prisma } from '../db'
 import authMiddleware from '../middleware/authMiddleware'
-import { requireRole } from '../middleware/roleMiddleware'
+import { requireApprovedRole, requireRole } from '../middleware/roleMiddleware'
+import { ROLES } from '../utils/constants'
 
 const router = Router()
 
@@ -22,7 +23,7 @@ router.get('/', authMiddleware, requireRole('super_admin'), async (req, res) => 
   }
 })
 
-router.get('/sla', authMiddleware, async (req, res) => {
+router.get('/sla', authMiddleware, requireApprovedRole(ROLES.SUPER_ADMIN, ROLES.SUPERVISOR, ROLES.AGENT), async (req, res) => {
   try {
     const yellow = await prisma.systemSetting.findUnique({ where: { key: 'sla_yellow_mins' } })
     const red = await prisma.systemSetting.findUnique({ where: { key: 'sla_red_mins' } })

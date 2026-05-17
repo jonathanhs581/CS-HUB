@@ -23,6 +23,7 @@ import {
 } from '@/features/sessions/utils'
 import { useAgentsQuery } from '@/features/users/queries'
 import { runInBackground } from '@/lib/async'
+import { apiClient } from '@/lib/api-client'
 import { cn } from '@/lib/utils'
 
 import { ChatActionsSheet, ChatQuickActionsMenu } from './ChatActionsSheet'
@@ -50,8 +51,8 @@ type ThreadHeaderProps = {
 }
 
 type SlaTimerProps = {
-  assignedAt: number | null | undefined
   isClosed: boolean
+  startedAt: number | null | undefined
 }
 
 type MessageListProps = {
@@ -163,7 +164,7 @@ function ThreadHeader({ contact }: ThreadHeaderProps) {
               {contact.ticket_status}
             </Badge>
           ) : null}
-          <SlaTimer assignedAt={contact.assigned_at} isClosed={isClosed} />
+          <SlaTimer isClosed={isClosed} startedAt={contact.ticket_opened_at} />
           {assignedAgent ? (
             <Badge variant="outline">
               <UserIcon className="mr-1 size-3" />
@@ -180,7 +181,7 @@ function ThreadHeader({ contact }: ThreadHeaderProps) {
   )
 }
 
-function SlaTimer({ assignedAt, isClosed }: SlaTimerProps) {
+function SlaTimer({ isClosed, startedAt }: SlaTimerProps) {
   const [elapsedSeconds, setElapsedSeconds] = useState(0)
   const slaSettingsQuery = useSlaSettingsQuery()
   const slaSettings = slaSettingsQuery.data
@@ -192,16 +193,16 @@ function SlaTimer({ assignedAt, isClosed }: SlaTimerProps) {
   const display = formatSlaElapsed(elapsedSeconds)
 
   useEffect(() => {
-    if (!assignedAt || isClosed) {
+    if (!startedAt || isClosed) {
       setElapsedSeconds(0)
       return
     }
 
-    const assignedAtSeconds = assignedAt
+    const startedAtSeconds = startedAt
 
     function updateElapsedSeconds() {
       const nowSeconds = Math.floor(Date.now() / 1000)
-      setElapsedSeconds(Math.max(0, nowSeconds - assignedAtSeconds))
+      setElapsedSeconds(Math.max(0, nowSeconds - startedAtSeconds))
     }
 
     updateElapsedSeconds()
@@ -210,9 +211,9 @@ function SlaTimer({ assignedAt, isClosed }: SlaTimerProps) {
     return () => {
       window.clearInterval(timer)
     }
-  }, [assignedAt, isClosed])
+  }, [startedAt, isClosed])
 
-  if (!assignedAt || isClosed) return null
+  if (!startedAt || isClosed) return null
 
   return (
     <div
@@ -347,8 +348,35 @@ function MessageBubble({ message }: MessageBubbleProps) {
 }
 
 function MediaPreview({ message }: MediaPreviewProps) {
-  const url = getMediaUrl(message.media_url)
+  const [protectedUrl, setProtectedUrl] = useState('')
+  const url = protectedUrl || getMediaUrl(message.media_url)
   const mediaType = message.media_type ?? ''
+
+  useEffect(() => {
+    if (!message.media_url || message.media_url.startsWith('http')) {
+      setProtectedUrl('')
+      return
+    }
+
+    let revokedUrl = ''
+    let cancelled = false
+
+    apiClient
+      .get<Blob>(message.media_url, { responseType: 'blob' })
+      .then((response) => {
+        if (cancelled) return
+        revokedUrl = URL.createObjectURL(response.data)
+        setProtectedUrl(revokedUrl)
+      })
+      .catch(() => {
+        if (!cancelled) setProtectedUrl('')
+      })
+
+    return () => {
+      cancelled = true
+      if (revokedUrl) URL.revokeObjectURL(revokedUrl)
+    }
+  }, [message.media_url])
 
   if (mediaType.includes('image') || url.match(/\.(jpg|jpeg|png|gif|webp)$/i)) {
     return (
