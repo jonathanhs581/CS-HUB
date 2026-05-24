@@ -103,3 +103,13 @@ Production migration guardrails:
 - WhatsApp session restore is non-fatal. A failed restore is logged and the server remains available for admin intervention.
 - Graceful shutdown closes HTTP, disconnects sockets, stops WhatsApp session health checks, and disconnects Prisma.
 - Vite large chunk warnings are non-blocking for pilot deploys. If they become noisy or load time regresses, split heavy route components with `React.lazy` and route-level dynamic imports.
+
+## Supabase Free-Tier Keep Alive
+
+The repository includes `.github/workflows/keep-alive.yml` to reduce the chance of Supabase Free-tier auto-pausing after inactivity. The workflow runs daily and can wake the project in either of these ways:
+
+- Preferred: set `KEEP_ALIVE_READY_URL` to the deployed backend readiness URL, for example `https://api.example.com/api/ready`. This endpoint runs a lightweight `SELECT 1` through Prisma.
+- Fallback/direct: set both `SUPABASE_PROJECT_URL` and `SUPABASE_SERVICE_ROLE_KEY` as GitHub Actions secrets. The workflow calls `system_settings?select=key&limit=1` through Supabase REST.
+- Backward-compatible secret names `SUPABASE_URL` and `SUPABASE_SERVICE_KEY` are also accepted by the workflow.
+
+Do not expose `SUPABASE_SERVICE_ROLE_KEY` in frontend hosting or client code. Store it only in backend environment variables and GitHub Actions secrets.
