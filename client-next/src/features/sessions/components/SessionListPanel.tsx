@@ -309,7 +309,8 @@ export function SessionListPanel() {
             </AlertDialogCancel>
             <AlertDialogAction
               disabled={deleteSessionMutation.isPending}
-              onClick={() => {
+              onClick={(event) => {
+                event.preventDefault()
                 if (!deleteTarget) return
                 deleteSessionMutation.mutate(
                   { sessionId: deleteTarget.id },

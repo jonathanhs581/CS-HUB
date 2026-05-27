@@ -166,7 +166,7 @@ export function AppShell({ children }: AppShellProps) {
   return (
     <SidebarProvider open={sidebarOpen} onOpenChange={handleSidebarOpenChange}>
       <AppSidebar />
-      <SidebarInset className="min-w-0 h-svh overflow-hidden">
+      <SidebarInset className="min-w-0 h-svh overflow-hidden flex flex-col">
         {showDisconnectBanner && (
           <div className="flex items-center justify-center gap-2 bg-amber-500/10 px-4 py-1.5 text-xs font-medium text-amber-700 dark:text-amber-400">
             <WifiOffIcon className="size-3.5" />

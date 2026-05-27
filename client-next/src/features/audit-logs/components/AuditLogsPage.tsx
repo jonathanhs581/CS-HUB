@@ -130,7 +130,8 @@ export function AuditLogsPage() {
               variant="secondary"
             >
               <DownloadIcon className="size-4" />
-              Export current page
+              <span className="hidden sm:inline">Export current page</span>
+              <span className="sm:hidden">Export</span>
             </Button>
           </div>
         </header>

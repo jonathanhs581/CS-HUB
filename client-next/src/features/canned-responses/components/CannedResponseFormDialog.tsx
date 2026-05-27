@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useForm } from '@tanstack/react-form'
 import { LoaderCircleIcon } from 'lucide-react'
 import { z } from 'zod'
@@ -78,6 +78,7 @@ export function CannedResponseFormDialog({
   const responseSessionId = response?.sessionId
   const responseShortcut = response?.shortcut
   const responseTitle = response?.title
+  const [shortcutError, setShortcutError] = useState('')
   const form = useForm({
     defaultValues: getCannedResponseFormValues(response),
     validators: {
@@ -90,17 +91,28 @@ export function CannedResponseFormDialog({
 
       const input = parsedResult.data
 
+      const onError = (error: any) => {
+        const msg = error.response?.data?.error
+        if (msg?.toLowerCase().includes('shortcut')) {
+          setShortcutError(msg)
+        }
+      }
+
       if (responseId) {
         updateMutation.mutate(
           { id: responseId, input },
-          { onSuccess: () => onOpenChange(false) },
+          { onSuccess: () => onOpenChange(false), onError },
         )
         return
       }
 
-      createMutation.mutate(input, { onSuccess: () => onOpenChange(false) })
+      createMutation.mutate(input, { onSuccess: () => onOpenChange(false), onError })
     },
   })
+
+  useEffect(() => {
+    if (!open) setShortcutError('')
+  }, [open])
 
   useEffect(() => {
     if (!open) return
@@ -166,11 +178,20 @@ export function CannedResponseFormDialog({
               <div className="grid gap-2">
                 <Label htmlFor="canned-shortcut">Shortcut</Label>
                 <Input
+                  className={shortcutError ? 'border-destructive focus-visible:ring-destructive' : ''}
                   id="canned-shortcut"
                   onBlur={field.handleBlur}
-                  onChange={(event) => field.handleChange(event.target.value)}
+                  onChange={(event) => {
+                    setShortcutError('')
+                    field.handleChange(event.target.value)
+                  }}
                   value={field.state.value}
                 />
+                {shortcutError && (
+                  <p className="text-xs font-medium text-destructive">
+                    {shortcutError}
+                  </p>
+                )}
               </div>
             )}
           />
