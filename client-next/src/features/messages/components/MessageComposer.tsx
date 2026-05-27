@@ -200,6 +200,7 @@ export function MessageComposer({ contact }: MessageComposerProps) {
           children={(field) => (
             <Textarea
               ref={textareaRef}
+              aria-label="Message"
               className="max-h-60 min-h-12 resize-y field-sizing-content"
               disabled={isComposerDisabled}
               onBlur={field.handleBlur}
@@ -250,6 +251,7 @@ export function MessageComposer({ contact }: MessageComposerProps) {
           type="file"
         />
         <Button
+          aria-label="Attach file"
           disabled={isComposerDisabled || isUploading}
           onClick={() => fileInputRef.current?.click()}
           size="icon-lg"
@@ -263,6 +265,7 @@ export function MessageComposer({ contact }: MessageComposerProps) {
           )}
         </Button>
         <Button
+          aria-label="Send message"
           disabled={!trimmedDraft || isComposerDisabled}
           size="icon-lg"
           type="submit"
@@ -309,6 +312,7 @@ function CannedResponsePicker({
         </Button>
         {cannedOpen && (
           <Button
+            aria-label="Close templates"
             className="size-8 text-muted-foreground hover:text-foreground"
             onClick={() => {
               setCannedOpen(draftKey, false)

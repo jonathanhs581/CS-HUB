@@ -16,7 +16,6 @@ CORS_ORIGIN=https://app.example.com
 DATABASE_URL=postgresql://...
 DIRECT_URL=postgresql://...
 SUPABASE_PROJECT_URL=https://example.supabase.co
-SUPABASE_ANON_KEY=...
 SUPABASE_SERVICE_ROLE_KEY=...
 CLERK_SECRET_KEY=...
 CLERK_BOOTSTRAP_SUPER_ADMIN_EMAIL=owner@example.com
@@ -53,8 +52,9 @@ Rules:
 6. Start the server with `bun run start`.
 7. Check liveness: `GET /api/health` returns 200.
 8. Check readiness: `GET /api/ready` returns 200 only after DB initialization succeeds.
-9. Confirm Socket.IO clients can reconnect after deploy.
-10. Confirm WhatsApp sessions restore or show actionable disconnected/scanning status.
+9. Confirm `Strict-Transport-Security` header is present in responses (enabled by Helmet).
+10. Confirm Socket.IO clients can reconnect after deploy.
+11. Confirm WhatsApp sessions restore or show actionable disconnected/scanning status.
 
 Do not run `prisma db push` against production. Use `migrate:deploy` only.
 

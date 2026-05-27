@@ -42,6 +42,7 @@ CS-HUB is a scalable, modern **Omnichannel WhatsApp Customer Service Dashboard**
 ## Local Development Setup
 
 ### 1. Prerequisites
+- **Bun** (latest stable)
 - **Node.js** (v18+)
 - **Supabase Account** — PostgreSQL database (recommended: `ap-southeast-1` region)
 - **Clerk Account** — For authentication (create an application at [clerk.com](https://clerk.com))
@@ -97,12 +98,12 @@ VITE_SUPABASE_ANON_KEY="your-anon-key-here"
 ```bash
 # Server
 cd server
-npm install
-npx prisma db push
+bun install
+bun run db:push
 
 # Client
 cd client-next
-npm install
+bun install
 ```
 
 ### 6. Run the Application
@@ -110,14 +111,14 @@ npm install
 **Start the Backend Server:**
 ```bash
 cd server
-npm run dev
+bun run dev
 ```
 *Runs on `http://localhost:3001`*
 
 **Start the Frontend Client:**
 ```bash
 cd client-next
-npm run dev
+bun run dev
 ```
 *Runs on `http://localhost:5173`*
 
