@@ -73,3 +73,9 @@ export type UserStatusUpdateEvent = {
   status: AppUserStatus
   userId: string
 }
+
+export type RoleChangedEvent = {
+  oldRole?: string
+  userId: string
+  newRole: string
+}

@@ -14,6 +14,16 @@ import { Button } from '@/components/ui/button'
 import { useWorkspace } from '@/components/layout/AppShell'
 import { Badge } from '@/components/ui/badge'
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -65,6 +75,7 @@ function getStatusLabel(status: Session['status']) {
 export function SessionListPanel() {
   const { setActiveTab } = useWorkspace()
   const [renameDialog, setRenameDialog] = useState<RenameDialogState>(null)
+  const [deleteTarget, setDeleteTarget] = useState<Session | null>(null)
   const { user } = useAppAuth()
   const canManageSessions = user?.role === 'super_admin'
   const deleteSessionMutation = useDeleteSessionMutation()
@@ -72,9 +83,11 @@ export function SessionListPanel() {
   const renameSessionMutation = useRenameSessionMutation()
   const requestNewSessionQrMutation = useRequestNewSessionQrMutation()
   const openQrDialog = useDashboardStore((state) => state.openQrDialog)
-  const selectedSessionId = useDashboardStore((state) => state.selectedSessionId)
+  const selectedSessionId = useDashboardStore(
+    (state) => state.selectedSessionId
+  )
   const setSelectedSessionId = useDashboardStore(
-    (state) => state.setSelectedSessionId,
+    (state) => state.setSelectedSessionId
   )
   const sessionsQuery = useSessionsQuery()
   const sessions = sessionsQuery.data ?? []
@@ -99,7 +112,8 @@ export function SessionListPanel() {
         <div className="grid gap-1">
           <p className="text-sm font-medium">WhatsApp channels</p>
           <p className="text-xs text-muted-foreground">
-            {sessions.length} configured session{sessions.length === 1 ? '' : 's'}
+            {sessions.length} configured session
+            {sessions.length === 1 ? '' : 's'}
           </p>
         </div>
         {canManageSessions ? (
@@ -115,121 +129,120 @@ export function SessionListPanel() {
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         {sessionsQuery.isPending ? (
-        <SessionListLoading />
-      ) : sessionsQuery.isError ? (
-        <div className="grid gap-3 px-4 py-6 sm:px-5">
-          <div className="flex size-10 items-center justify-center rounded-md border border-destructive/30 bg-destructive/10 text-destructive">
-            <WifiIcon className="size-4" />
-          </div>
-          <div className="grid gap-1">
-            <p className="text-sm font-medium">Sessions unavailable</p>
-            <p className="text-sm text-muted-foreground">
-              The backend did not return the WhatsApp sessions.
-            </p>
-          </div>
-          <Button
-            onClick={() => {
-              runInBackground(sessionsQuery.refetch())
-            }}
-            size="sm"
-            variant="outline"
-          >
-            <RefreshCwIcon className="size-4" />
-            Retry
-          </Button>
-        </div>
-      ) : sessions.length === 0 ? (
-        <div className="grid gap-2 px-4 py-10 text-sm text-muted-foreground sm:px-5">
-          <p className="font-medium text-foreground">No sessions yet</p>
-          <p>Create a WhatsApp channel from the session actions.</p>
-        </div>
-      ) : (
-        sessions.map((session) => {
-          const isSelected = session.id === selectedSessionId
-
-          return (
-            <div
-              key={session.id}
-              className="flex min-h-16 items-center justify-between gap-3 border-b border-border/80 px-4 py-4 transition-colors hover:bg-muted/40 data-[active=true]:bg-muted/60 sm:px-5"
-              data-active={isSelected}
-            >
-              <button
-                className="min-w-0 flex-1 text-left"
-                onClick={() => {
-                  setSelectedSessionId(session.id)
-                  setActiveTab('contacts')
-                }}
-                type="button"
-              >
-                <p className="truncate text-sm font-medium">{session.name}</p>
-                <p className="mt-1 truncate text-xs text-muted-foreground">
-                  {session.id}
-                </p>
-              </button>
-
-              <div className="flex shrink-0 items-center gap-2">
-                <Badge variant={getStatusVariant(session.status)}>
-                  {getStatusLabel(session.status)}
-                </Badge>
-                {canManageSessions ? (
-                  <DropdownMenu>
-                    <DropdownMenuTrigger
-                      render={<Button size="icon-xs" variant="ghost" />}
-                    >
-                      <MoreVerticalIcon className="size-4" />
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      <DropdownMenuItem
-                        disabled={reconnectSessionMutation.isPending}
-                        onClick={() =>
-                          reconnectSessionMutation.mutate({ sessionId: session.id })
-                        }
-                      >
-                        <RefreshCwIcon className="mr-2 size-4" />
-                        Reconnect
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        disabled={requestNewSessionQrMutation.isPending}
-                        onClick={() => {
-                          openQrDialog(session.id)
-                          requestNewSessionQrMutation.mutate({
-                            sessionId: session.id,
-                          })
-                        }}
-                      >
-                        <QrCodeIcon className="mr-2 size-4" />
-                        New QR Code
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        onClick={() =>
-                          setRenameDialog({
-                            name: session.name,
-                            sessionId: session.id,
-                          })
-                        }
-                      >
-                        <PencilIcon className="mr-2 size-4" />
-                        Rename
-                      </DropdownMenuItem>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem
-                        disabled={deleteSessionMutation.isPending}
-                        onClick={() =>
-                          deleteSessionMutation.mutate({ sessionId: session.id })
-                        }
-                        variant="destructive"
-                      >
-                        <Trash2Icon className="mr-2 size-4" />
-                        Delete
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                ) : null}
-              </div>
+          <SessionListLoading />
+        ) : sessionsQuery.isError ? (
+          <div className="grid gap-3 px-4 py-6 sm:px-5">
+            <div className="flex size-10 items-center justify-center rounded-md border border-destructive/30 bg-destructive/10 text-destructive">
+              <WifiIcon className="size-4" />
             </div>
-          )
-        })
-      )}
+            <div className="grid gap-1">
+              <p className="text-sm font-medium">Sessions unavailable</p>
+              <p className="text-sm text-muted-foreground">
+                The backend did not return the WhatsApp sessions.
+              </p>
+            </div>
+            <Button
+              onClick={() => {
+                runInBackground(sessionsQuery.refetch())
+              }}
+              size="sm"
+              variant="outline"
+            >
+              <RefreshCwIcon className="size-4" />
+              Retry
+            </Button>
+          </div>
+        ) : sessions.length === 0 ? (
+          <div className="grid gap-2 px-4 py-10 text-sm text-muted-foreground sm:px-5">
+            <p className="font-medium text-foreground">No sessions yet</p>
+            <p>Create a WhatsApp channel from the session actions.</p>
+          </div>
+        ) : (
+          sessions.map((session) => {
+            const isSelected = session.id === selectedSessionId
+
+            return (
+              <div
+                key={session.id}
+                className="flex min-h-16 items-center justify-between gap-3 border-b border-border/80 px-4 py-4 transition-colors hover:bg-muted/40 data-[active=true]:bg-muted/60 sm:px-5"
+                data-active={isSelected}
+              >
+                <button
+                  className="min-w-0 flex-1 text-left"
+                  onClick={() => {
+                    setSelectedSessionId(session.id)
+                    setActiveTab('contacts')
+                  }}
+                  type="button"
+                >
+                  <p className="truncate text-sm font-medium">{session.name}</p>
+                  <p className="mt-1 truncate text-xs text-muted-foreground">
+                    {session.id}
+                  </p>
+                </button>
+
+                <div className="flex shrink-0 items-center gap-2">
+                  <Badge variant={getStatusVariant(session.status)}>
+                    {getStatusLabel(session.status)}
+                  </Badge>
+                  {canManageSessions ? (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger
+                        render={<Button size="icon-xs" variant="ghost" />}
+                      >
+                        <MoreVerticalIcon className="size-4" />
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem
+                          disabled={reconnectSessionMutation.isPending}
+                          onClick={() =>
+                            reconnectSessionMutation.mutate({
+                              sessionId: session.id,
+                            })
+                          }
+                        >
+                          <RefreshCwIcon className="mr-2 size-4" />
+                          Reconnect
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          disabled={requestNewSessionQrMutation.isPending}
+                          onClick={() => {
+                            openQrDialog(session.id)
+                            requestNewSessionQrMutation.mutate({
+                              sessionId: session.id,
+                            })
+                          }}
+                        >
+                          <QrCodeIcon className="mr-2 size-4" />
+                          New QR Code
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          onClick={() =>
+                            setRenameDialog({
+                              name: session.name,
+                              sessionId: session.id,
+                            })
+                          }
+                        >
+                          <PencilIcon className="mr-2 size-4" />
+                          Rename
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                        <DropdownMenuItem
+                          onClick={() => setDeleteTarget(session)}
+                          variant="destructive"
+                        >
+                          <Trash2Icon className="mr-2 size-4" />
+                          Delete
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  ) : null}
+                </div>
+              </div>
+            )
+          })
+        )}
       </div>
       <SessionQrDialog />
       <Dialog
@@ -265,7 +278,7 @@ export function SessionListPanel() {
                   },
                   {
                     onSuccess: () => setRenameDialog(null),
-                  },
+                  }
                 )
               }}
               type="button"
@@ -275,6 +288,44 @@ export function SessionListPanel() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <AlertDialog
+        onOpenChange={(open) => !open && setDeleteTarget(null)}
+        open={Boolean(deleteTarget)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Delete {deleteTarget?.name || 'session'}?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              This permanently logs out the WhatsApp device, deletes all stored
+              auth state, and removes the session from the dashboard. This
+              action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleteSessionMutation.isPending}>
+              Cancel
+            </AlertDialogCancel>
+            <AlertDialogAction
+              disabled={deleteSessionMutation.isPending}
+              onClick={() => {
+                if (!deleteTarget) return
+                deleteSessionMutation.mutate(
+                  { sessionId: deleteTarget.id },
+                  { onSuccess: () => setDeleteTarget(null) }
+                )
+              }}
+              variant="destructive"
+            >
+              {deleteSessionMutation.isPending ? (
+                <LoaderCircleIcon className="size-4 animate-spin" />
+              ) : null}
+              Delete session
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }

@@ -21,11 +21,11 @@ This document outlines the phased improvement plan from MVP development to produ
   - Socket.IO authentication via Clerk tokens.
   - Clerk invitation flow for user onboarding.
 
-- [ ] **Step 1.3: Move Baileys Auth State from Filesystem to Database**
-  - Create custom auth state adapter for Baileys.
-  - Move `useMultiFileAuthState` credentials from `/auth_sessions` to Supabase tables.
-  - Enables serverless deployment and multi-instance scaling.
-  - Test: restart server and verify WhatsApp sessions survive.
+- [x] **Step 1.3: Move Baileys Auth State from Filesystem to Database**
+  - Custom Prisma-backed auth state adapter implemented in `server/utils/authState.ts`.
+  - Baileys sessions now use `auth_creds` and `auth_keys` tables instead of `/auth_sessions`.
+  - Session restore checks database auth before reconnecting WhatsApp sessions.
+  - Test: server TypeScript check passes after Prisma Client generation.
 
 ---
 

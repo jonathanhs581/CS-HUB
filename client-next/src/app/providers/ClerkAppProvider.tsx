@@ -14,7 +14,7 @@ type ClerkAppProviderProps = {
 const KEEPALIVE_INTERVAL_MS = 5 * 60 * 1000
 
 function ClerkTokenBridge() {
-  const { getToken, isSignedIn } = useClerkAuth()
+  const { getToken, isSignedIn, signOut } = useClerkAuth()
   const getTokenRef = useRef(getToken)
   getTokenRef.current = getToken
 
@@ -47,7 +47,24 @@ function ClerkTokenBridge() {
   useEffect(() => {
     if (!isSignedIn) return
 
-    const intervalId = window.setInterval(refreshSessionToken, KEEPALIVE_INTERVAL_MS)
+    function handleUnauthorized() {
+      runInBackground(signOut())
+    }
+
+    window.addEventListener('api:unauthorized', handleUnauthorized)
+
+    return () => {
+      window.removeEventListener('api:unauthorized', handleUnauthorized)
+    }
+  }, [isSignedIn, signOut])
+
+  useEffect(() => {
+    if (!isSignedIn) return
+
+    const intervalId = window.setInterval(
+      refreshSessionToken,
+      KEEPALIVE_INTERVAL_MS
+    )
 
     function handleVisibilityChange() {
       if (!document.hidden) {

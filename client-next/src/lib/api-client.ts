@@ -1,4 +1,5 @@
 import axios, { AxiosHeaders } from 'axios'
+import { toast } from 'sonner'
 
 import { API_URL } from '@/config/env'
 
@@ -18,12 +19,10 @@ apiClient.interceptors.request.use(async (config) => {
   const headers = AxiosHeaders.from(config.headers)
   const accessToken = accessTokenGetter ? await accessTokenGetter() : null
 
-  // Clerk token is pulled lazily so Axios can stay outside React hooks.
   if (accessToken) {
     headers.set('Authorization', `Bearer ${accessToken}`)
   }
 
-  // Let the browser set multipart boundaries for uploads.
   if (config.data instanceof FormData) {
     headers.delete('Content-Type')
   } else if (config.data !== undefined && !headers.has('Content-Type')) {
@@ -34,3 +33,25 @@ apiClient.interceptors.request.use(async (config) => {
 
   return config
 })
+
+let hasNotified401 = false
+
+apiClient.interceptors.response.use(
+  (response) => {
+    hasNotified401 = false
+    return response
+  },
+  (error) => {
+    if (error.response?.status === 401 && !hasNotified401) {
+      hasNotified401 = true
+      toast.error('Session expired', {
+        description: 'Please sign in again to continue.',
+      })
+
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('api:unauthorized'))
+      }
+    }
+    return Promise.reject(error)
+  }
+)

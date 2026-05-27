@@ -1,3 +1,4 @@
+import './instrument'
 import express from 'express'
 import http from 'node:http'
 import { Server } from 'socket.io'
@@ -6,16 +7,26 @@ import fs from 'node:fs'
 import path from 'node:path'
 import 'dotenv/config'
 import './config/validateEnv'
+import * as Sentry from '@sentry/node'
 import helmet from 'helmet'
 import compression from 'compression'
 import rateLimit from 'express-rate-limit'
 
 import { initDB, prisma } from './db'
-import { sendMessage, restoreAllSessions, stopSessionManager } from './sessionManager'
+import {
+  sendMessage,
+  restoreAllSessions,
+  stopSessionManager,
+} from './sessionManager'
 import { verifyToken } from '@clerk/backend'
 import { logAudit } from './utils/auditLogger'
 import { findOrCreateUser } from './middleware/authMiddleware'
-import { addSocket, removeSocket, markUserOnline, markUserOffline } from './utils/socketRoomManager'
+import {
+  addSocket,
+  removeSocket,
+  markUserOnline,
+  markUserOffline,
+} from './utils/socketRoomManager'
 import { assignPendingContactsToAgent } from './utils/autoAssign'
 import { ROLES } from './utils/constants'
 
@@ -48,12 +59,17 @@ const io = new Server(server, {
   pingTimeout: 20000,
 })
 
-app.use(helmet({
-  crossOriginResourcePolicy: { policy: 'cross-origin' },
-}))
+app.use(
+  helmet({
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+    contentSecurityPolicy: { directives: { defaultSrc: ["'none'"] } },
+  })
+)
 app.use(compression())
 app.use(cors({ origin: allowedOrigins }))
-app.use(express.json())
+app.use(express.json({ limit: '1mb' }))
+
+app.set('trust proxy', 1)
 
 const globalLimiter = rateLimit({
   windowMs: 60 * 1000,
@@ -65,17 +81,27 @@ const globalLimiter = rateLimit({
 })
 app.use('/api/', globalLimiter)
 
-const userMgmtLimiter = rateLimit({ windowMs: 60_000, max: 60, message: { error: 'Rate limit exceeded on user management' } })
+const userMgmtLimiter = rateLimit({
+  windowMs: 60_000,
+  max: 60,
+  message: { error: 'Rate limit exceeded on user management' },
+})
 app.use('/api/users', userMgmtLimiter)
 
-const uploadLimiter = rateLimit({ windowMs: 60_000, max: 20, message: { error: 'Too many uploads, slow down' } })
+const uploadLimiter = rateLimit({
+  windowMs: 60_000,
+  max: 20,
+  message: { error: 'Too many uploads, slow down' },
+})
 app.use('/api/sessions/:id/send-media', uploadLimiter)
 
 app.use((req, res, next) => {
   const start = Date.now()
   res.on('finish', () => {
     const duration = Date.now() - start
-    console.log(`[HTTP] ${req.method} ${req.path} -> ${res.statusCode} (${duration}ms)`)
+    console.log(
+      `[HTTP] ${req.method} ${req.path} -> ${res.statusCode} (${duration}ms)`
+    )
   })
   next()
 })
@@ -134,6 +160,8 @@ app.use('/api/monitoring', monitoringRoutes)
 app.use('/api/dashboard', dashboardRoutes)
 app.use('/api/media', mediaRoutes)
 
+Sentry.setupExpressErrorHandler(app)
+
 io.use(async (socket, next) => {
   if (!isReady) {
     console.warn('[SocketAuth] Rejected connection — server not ready yet')
@@ -177,61 +205,93 @@ interface SocketUser {
 
 io.on('connection', (socket) => {
   const { userId, role, name } = (socket as any).user as SocketUser
-  console.log(`[Socket] Connected: ${socket.id} | user=${userId} | role=${role} | name=${name}`)
+  console.log(
+    `[Socket] Connected: ${socket.id} | user=${userId} | role=${role} | name=${name}`
+  )
 
   if (role === ROLES.SUPER_ADMIN) {
     socket.join('superadmin')
   } else {
     socket.join(`agent_${userId}`)
   }
+  socket.join(`user_${userId}`)
 
   addSocket(userId, socket.id)
-  markUserOnline(io, userId).catch(err => console.error('[Socket] markUserOnline error:', (err as Error).message))
+  markUserOnline(io, userId).catch((err) =>
+    console.error('[Socket] markUserOnline error:', (err as Error).message)
+  )
 
   if (role === ROLES.AGENT) {
     setImmediate(() => assignPendingContactsToAgent(userId, io))
   }
 
   const msgTimestamps: number[] = []
-  socket.on('send-message', async ({ sessionId, jid, text }: { sessionId: string; jid: string; text: string }) => {
-    const now = Date.now()
-    msgTimestamps.push(now)
-    while (msgTimestamps.length > 0 && msgTimestamps[0] < now - 60000) msgTimestamps.shift()
-    if (msgTimestamps.length > 30) {
-      return socket.emit('message-error', { error: 'Rate limit exceeded. Max 30 messages/minute.' })
-    }
-
-    try {
-      if (role === ROLES.AGENT) {
-        const contact = await prisma.contact.findUnique({
-          where: { sessionId_jid: { sessionId, jid } },
-          select: { assignedTo: true },
+  socket.on(
+    'send-message',
+    async ({
+      sessionId,
+      jid,
+      text,
+    }: {
+      sessionId: string
+      jid: string
+      text: string
+    }) => {
+      const now = Date.now()
+      msgTimestamps.push(now)
+      while (msgTimestamps.length > 0 && msgTimestamps[0] < now - 60000)
+        msgTimestamps.shift()
+      if (msgTimestamps.length > 30) {
+        return socket.emit('message-error', {
+          error: 'Rate limit exceeded. Max 30 messages/minute.',
         })
-        if (!contact || contact.assignedTo !== userId) {
-          return socket.emit('message-error', { error: 'You are not assigned to this contact' })
-        }
       }
 
-      const result = await sendMessage(sessionId, jid, text)
-      logAudit({ userId, userName: name, userRole: role, action: 'message_sent', targetType: 'contact', targetId: jid, detail: (text || '').substring(0, 50), ipAddress: socket.handshake.address }).catch(() => {})
-      socket.emit('message-sent', {
-        sessionId,
-        remoteJid: jid,
-        messageText: text,
-        timestamp: result.timestamp,
-        messageId: result.messageId,
-        isFromMe: true,
-      })
-    } catch (err) {
-      console.error('[send-message] Error:', (err as Error).message)
-      socket.emit('message-error', { error: 'Failed to send message' })
+      try {
+        if (role === ROLES.AGENT) {
+          const contact = await prisma.contact.findUnique({
+            where: { sessionId_jid: { sessionId, jid } },
+            select: { assignedTo: true },
+          })
+          if (!contact || contact.assignedTo !== userId) {
+            return socket.emit('message-error', {
+              error: 'You are not assigned to this contact',
+            })
+          }
+        }
+
+        const result = await sendMessage(sessionId, jid, text)
+        logAudit({
+          userId,
+          userName: name,
+          userRole: role,
+          action: 'message_sent',
+          targetType: 'contact',
+          targetId: jid,
+          detail: '[message sent]',
+          ipAddress: socket.handshake.address,
+        }).catch(() => {})
+        socket.emit('message-sent', {
+          sessionId,
+          remoteJid: jid,
+          messageText: text,
+          timestamp: result.timestamp,
+          messageId: result.messageId,
+          isFromMe: true,
+        })
+      } catch (err) {
+        console.error('[send-message] Error:', (err as Error).message)
+        socket.emit('message-error', { error: 'Failed to send message' })
+      }
     }
-  })
+  )
 
   socket.on('disconnect', () => {
     const isFullyOffline = removeSocket(userId, socket.id)
     if (isFullyOffline) {
-      markUserOffline(io, userId).catch(err => console.error('[Socket] markUserOffline error:', (err as Error).message))
+      markUserOffline(io, userId).catch((err) =>
+        console.error('[Socket] markUserOffline error:', (err as Error).message)
+      )
     }
   })
 })
@@ -240,12 +300,23 @@ app.use((_req, res) => {
   res.status(404).json({ error: 'Route not found' })
 })
 
-app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-  console.error('[GlobalError]', err.stack || err.message)
-  if (!res.headersSent) {
-    res.status(500).json({ error: 'Internal server error' })
+app.use(
+  (
+    err: Error,
+    _req: express.Request,
+    res: express.Response,
+    _next: express.NextFunction
+  ) => {
+    if ((err as any).type === 'entity.too.large') {
+      return res.status(413).json({ error: 'Request body too large' })
+    }
+
+    console.error('[GlobalError]', err.stack || err.message)
+    if (!res.headersSent) {
+      res.status(500).json({ error: 'Internal server error' })
+    }
   }
-})
+)
 
 const CRASH_LOG_PATH = path.join(__dirname, 'crash.log')
 
@@ -281,19 +352,31 @@ process.on('uncaughtException', (err: Error, origin: string) => {
   lastUncaughtTime = now
 
   if (uncaughtCount >= 3) {
-    console.error('[UncaughtException] 3 crashes in 30s — process state is unrecoverable. Shutting down.')
+    console.error(
+      '[UncaughtException] 3 crashes in 30s — process state is unrecoverable. Shutting down.'
+    )
     gracefulShutdown('UNCAUGHT_EXCEPTION_FLOOD', 1)
     return
   }
 
-  const fatalPatterns = ['ENOMEM', 'ERR_IPC_CHANNEL_CLOSED', 'ERR_WORKER_OUT_OF_MEMORY']
-  const isTrulyFatal = fatalPatterns.some(p => ((err as any).code || err.message || '').includes(p))
+  const fatalPatterns = [
+    'ENOMEM',
+    'ERR_IPC_CHANNEL_CLOSED',
+    'ERR_WORKER_OUT_OF_MEMORY',
+  ]
+  const isTrulyFatal = fatalPatterns.some((p) =>
+    ((err as any).code || err.message || '').includes(p)
+  )
 
   if (isTrulyFatal) {
-    console.error('[UncaughtException] Fatal system error — shutting down gracefully.')
+    console.error(
+      '[UncaughtException] Fatal system error — shutting down gracefully.'
+    )
     gracefulShutdown('FATAL_UNCAUGHT_EXCEPTION', 1)
   } else {
-    console.error('[UncaughtException] Non-fatal — server will attempt to continue running.\n')
+    console.error(
+      '[UncaughtException] Non-fatal — server will attempt to continue running.\n'
+    )
   }
 })
 
@@ -304,9 +387,13 @@ function gracefulShutdown(reason = 'UNKNOWN', exitCode = 0) {
   console.log(`\n[Shutdown] Graceful shutdown initiated (reason: ${reason})`)
 
   const finishShutdown = () => {
-    prisma.$disconnect()
+    prisma
+      .$disconnect()
       .catch((err) => {
-        console.error('[Shutdown] Prisma disconnect failed:', (err as Error).message)
+        console.error(
+          '[Shutdown] Prisma disconnect failed:',
+          (err as Error).message
+        )
       })
       .finally(() => {
         process.exit(exitCode)
@@ -351,14 +438,20 @@ async function start() {
     console.log(`\nWA Dashboard server running on http://localhost:${PORT}\n`)
 
     restoreAllSessions(io).catch((err) => {
-      console.error('[Startup] restoreAllSessions failed (non-fatal):', (err as Error).message)
+      console.error(
+        '[Startup] restoreAllSessions failed (non-fatal):',
+        (err as Error).message
+      )
       writeCrashLog('restoreAllSessions', err)
     })
   })
 }
 
 start().catch((err) => {
-  console.error('[Startup] FATAL: Server failed to start:', (err as Error).stack || err)
+  console.error(
+    '[Startup] FATAL: Server failed to start:',
+    (err as Error).stack || err
+  )
   writeCrashLog('StartupFailure', err)
   process.exit(1)
 })

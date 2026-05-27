@@ -127,7 +127,7 @@ export async function createSession(sessionId: string, sessionName: string, io: 
         const qrcode = (await import('qrcode')).default
         const qrDataUrl = await qrcode.toDataURL(qr, { width: 300 })
         await prisma.session.updateMany({ where: { id: sessionId }, data: { status: 'scanning' } })
-        io.emit('qr', { sessionId, qr: qrDataUrl })
+        emitToSuperAdmins(io, 'qr', { sessionId, qr: qrDataUrl })
         emitGlobal(io, 'connection-status', { sessionId, status: 'scanning' })
       } catch (err) {
         console.error(`[${sessionId}] QR conversion error:`, (err as Error).message)

@@ -1,4 +1,12 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef } from 'react'
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import type { ReactNode } from 'react'
 import { useAuth as useClerkAuth } from '@clerk/clerk-react'
 import { useQueryClient, type QueryClient } from '@tanstack/react-query'
@@ -27,6 +35,7 @@ import type {
   MessageSentEvent,
   NewMessageEvent,
   QrEvent,
+  RoleChangedEvent,
   TicketClosedEvent,
   UnreadUpdateEvent,
   UserStatusUpdateEvent,
@@ -39,7 +48,11 @@ import {
 
 type RealtimeContextValue = {
   isConnected: boolean
-  sendMessage: (payload: { jid: string; sessionId: string; text: string }) => void
+  sendMessage: (payload: {
+    jid: string
+    sessionId: string
+    text: string
+  }) => boolean
 }
 
 type RealtimeProviderProps = {
@@ -54,6 +67,7 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
   const queryClientRef = useRef(queryClient)
   const socketRef = useRef<Socket | null>(null)
   const connectedRef = useRef(false)
+  const [isConnected, setIsConnected] = useState(false)
 
   queryClientRef.current = queryClient
 
@@ -95,6 +109,7 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
       socketRef.current?.disconnect()
       socketRef.current = null
       connectedRef.current = false
+      setIsConnected(false)
 
       return
     }
@@ -117,15 +132,26 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
 
     socket.on('connect', () => {
       connectedRef.current = true
+      setIsConnected(true)
       reconnectAttemptsRef.current = 0
     })
 
-    socket.on('disconnect', () => {
+    socket.on('disconnect', (reason) => {
+      const wasConnected = connectedRef.current
       connectedRef.current = false
+      setIsConnected(false)
+
+      if (wasConnected && reason !== 'io client disconnect') {
+        toast.warning('Realtime disconnected', {
+          description:
+            'Messages and assignments will resume when the connection is restored.',
+        })
+      }
     })
 
     socket.on('connect_error', (error) => {
       connectedRef.current = false
+      setIsConnected(false)
 
       if (error.message === 'Unauthorized') {
         runInBackground(attemptSessionRecovery())
@@ -176,8 +202,13 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
         ['sessions'],
         (
           sessions:
-            | Array<{ id: string; name: string; status: string; createdAt?: string }>
-            | undefined,
+            | Array<{
+                id: string
+                name: string
+                status: string
+                createdAt?: string
+              }>
+            | undefined
         ) => {
           if (!sessions) return sessions
 
@@ -186,7 +217,7 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
 
             return { ...session, status: event.status }
           })
-        },
+        }
       )
 
       const dashboardState = useDashboardStore.getState()
@@ -225,9 +256,8 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
     socket.on('user-status-update', (event: UserStatusUpdateEvent) => {
       if (!event.userId) return
 
-      const currentUser = queryClientRef.current.getQueryData<AppUser>(
-        currentUserQueryKey,
-      )
+      const currentUser =
+        queryClientRef.current.getQueryData<AppUser>(currentUserQueryKey)
 
       if (currentUser?.id === event.userId) {
         queryClientRef.current.setQueryData<AppUser>(currentUserQueryKey, {
@@ -248,37 +278,72 @@ export function RealtimeProvider({ children }: RealtimeProviderProps) {
         queryClientRef.current.invalidateQueries({
           exact: false,
           queryKey: ['sessions'],
-        }),
+        })
       )
+    })
+
+    socket.on('role-changed', (event: RoleChangedEvent) => {
+      if (!event.userId) return
+
+      const currentUser =
+        queryClientRef.current.getQueryData<AppUser>(currentUserQueryKey)
+
+      if (currentUser?.id === event.userId) {
+        queryClientRef.current.setQueryData<AppUser>(currentUserQueryKey, {
+          ...currentUser,
+          role: event.newRole as AppUser['role'],
+        })
+        toast.info('Your access role changed', {
+          description: 'The workspace is refreshing your permissions.',
+        })
+        runInBackground(
+          queryClientRef.current.invalidateQueries({
+            queryKey: currentUserQueryKey,
+          })
+        )
+      }
     })
 
     return () => {
       socket.disconnect()
       socketRef.current = null
       connectedRef.current = false
+      setIsConnected(false)
     }
   }, [attemptSessionRecovery, getToken, isLoaded, isSignedIn])
 
   const value = useMemo<RealtimeContextValue>(
     () => ({
-      get isConnected() {
-        return connectedRef.current
-      },
+      isConnected,
       sendMessage: ({ jid, sessionId, text }) => {
-        socketRef.current?.emit('send-message', { jid, sessionId, text })
+        if (!connectedRef.current || !socketRef.current?.connected) {
+          toast.error('Realtime disconnected', {
+            description: 'Reconnect before sending this message.',
+          })
+
+          return false
+        }
+
+        socketRef.current.emit('send-message', { jid, sessionId, text })
+        return true
       },
     }),
-    [],
+    [isConnected]
   )
 
   return (
-    <RealtimeContext.Provider value={value}>{children}</RealtimeContext.Provider>
+    <RealtimeContext.Provider value={value}>
+      {children}
+    </RealtimeContext.Provider>
   )
 }
 
 function showBrowserNotification(event: NewMessageEvent) {
   if (event.isFromMe) return
-  if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+  if (
+    typeof document !== 'undefined' &&
+    document.visibilityState === 'visible'
+  ) {
     const dashboardState = useDashboardStore.getState()
     const activeContactKey = `${event.sessionId}:${event.remoteJid}`
 
@@ -303,9 +368,9 @@ function showBrowserNotification(event: NewMessageEvent) {
 }
 
 function isSessionConnected(queryClient: QueryClient, sessionId: string) {
-  const sessions = queryClient.getQueryData<Array<{ id: string; status: string }>>([
-    'sessions',
-  ])
+  const sessions = queryClient.getQueryData<
+    Array<{ id: string; status: string }>
+  >(['sessions'])
   const session = sessions?.find((item) => item.id === sessionId)
 
   return session?.status === 'connected'
@@ -343,17 +408,17 @@ function appendMessageToCache(
     sessionId,
   }: MessagesQueryKeyParams & {
     message: Message
-  },
+  }
 ) {
   queryClient.setQueryData<Message[]>(
     messagesQueryKey({ jid, sessionId }),
-    (messages) => appendMessageOnce(messages, message),
+    (messages) => appendMessageOnce(messages, message)
   )
 }
 
 function invalidateAssignedContacts(
   queryClient: QueryClient,
-  sessionId: string,
+  sessionId: string
 ) {
   runInBackground(
     queryClient.invalidateQueries({
@@ -361,7 +426,7 @@ function invalidateAssignedContacts(
         query.queryKey[0] === 'sessions' &&
         query.queryKey[1] === 'assigned-contacts' &&
         isAssignedContactsKeyParams(query.queryKey[2], sessionId),
-    }),
+    })
   )
 }
 
@@ -369,5 +434,9 @@ function isAssignedContactsKeyParams(value: unknown, sessionId: string) {
   if (!value || typeof value !== 'object') return false
 
   const params = value as { sessionId?: unknown }
-  return params.sessionId === sessionId || params.sessionId === null || params.sessionId === 'all'
+  return (
+    params.sessionId === sessionId ||
+    params.sessionId === null ||
+    params.sessionId === 'all'
+  )
 }

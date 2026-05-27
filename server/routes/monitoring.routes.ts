@@ -282,7 +282,7 @@ router.get('/activity', asyncHandler(async (req, res) => {
         contact_name: '',
         type: 'message',
         detail,
-        message_text: m.messageText,
+        message_text: m.messageText ? (m.messageText.length > 50 ? m.messageText.substring(0, 50) + '...' : m.messageText) : '',
       })
     }
   }

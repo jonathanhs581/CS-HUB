@@ -130,7 +130,7 @@ export function AuditLogsPage() {
               variant="secondary"
             >
               <DownloadIcon className="size-4" />
-              Export CSV
+              Export current page
             </Button>
           </div>
         </header>

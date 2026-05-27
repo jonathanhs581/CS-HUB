@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import type { AxiosError } from 'axios'
 import { toast } from 'sonner'
 
 import { runInBackground } from '@/lib/async'
@@ -21,8 +22,9 @@ export function useCreateCannedResponseMutation() {
       invalidateCannedResponses(queryClient)
       toast.success('Template created')
     },
-    onError: () => {
-      toast.error('Failed to create template')
+    onError: (error: AxiosError<{ error?: string }>) => {
+      const message = error.response?.data?.error || 'Failed to create template'
+      toast.error(message)
     },
   })
 }
@@ -36,8 +38,9 @@ export function useUpdateCannedResponseMutation() {
       invalidateCannedResponses(queryClient)
       toast.success('Template updated')
     },
-    onError: () => {
-      toast.error('Failed to update template')
+    onError: (error: AxiosError<{ error?: string }>) => {
+      const message = error.response?.data?.error || 'Failed to update template'
+      toast.error(message)
     },
   })
 }

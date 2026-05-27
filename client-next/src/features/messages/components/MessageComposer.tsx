@@ -44,27 +44,26 @@ const messageComposerFormSchema = z.object({
   text: z.string().trim().min(1, 'Message is required'),
 })
 
-function findSlashCommandResponse(
-  draft: string,
-  responses: CannedResponse[],
-) {
+function findSlashCommandResponse(draft: string, responses: CannedResponse[]) {
   const normalizedDraft = draft.trim().toLowerCase()
   if (!normalizedDraft.startsWith('/')) return null
 
   const exactMatch = responses.find(
-    (response) => response.shortcut.toLowerCase() === normalizedDraft,
+    (response) => response.shortcut.toLowerCase() === normalizedDraft
   )
   if (exactMatch) return exactMatch
 
-  return responses.find((response) => {
-    const shortcut = response.shortcut.toLowerCase()
-    const title = response.title.toLowerCase()
+  return (
+    responses.find((response) => {
+      const shortcut = response.shortcut.toLowerCase()
+      const title = response.title.toLowerCase()
 
-    return (
-      shortcut.includes(normalizedDraft) ||
-      title.includes(normalizedDraft.slice(1))
-    )
-  }) ?? null
+      return (
+        shortcut.includes(normalizedDraft) ||
+        title.includes(normalizedDraft.slice(1))
+      )
+    }) ?? null
+  )
 }
 
 export function MessageComposer({ contact }: MessageComposerProps) {
@@ -72,20 +71,23 @@ export function MessageComposer({ contact }: MessageComposerProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const draftKey = getContactKey(contact)
   const cannedOpen = useMessageComposerStore(
-    (state) => state.cannedOpenByKey[draftKey] ?? false,
+    (state) => state.cannedOpenByKey[draftKey] ?? false
   )
   const draft = useMessageComposerStore((state) => state.drafts[draftKey] ?? '')
   const clearDraft = useMessageComposerStore((state) => state.clearDraft)
   const setCannedOpen = useMessageComposerStore((state) => state.setCannedOpen)
-  const setCannedQuery = useMessageComposerStore((state) => state.setCannedQuery)
+  const setCannedQuery = useMessageComposerStore(
+    (state) => state.setCannedQuery
+  )
   const setDraft = useMessageComposerStore((state) => state.setDraft)
   const cannedResponsesQuery = useCannedResponsesQuery({
     sessionId: contact.session_id,
   })
   const cannedResponses = cannedResponsesQuery.data ?? []
   const sendMediaMessageMutation = useSendMediaMessageMutation()
-  const { sendMessage } = useRealtime()
+  const { isConnected, sendMessage } = useRealtime()
   const isClosed = contact.ticket_status === 'closed'
+  const isComposerDisabled = isClosed || !isConnected
   const isUploading = sendMediaMessageMutation.isPending
   const form = useForm({
     defaultValues: { text: draft },
@@ -95,13 +97,20 @@ export function MessageComposer({ contact }: MessageComposerProps) {
     },
     onSubmit: ({ value }) => {
       const parsedResult = messageComposerFormSchema.safeParse(value)
-      if (!parsedResult.success || isClosed) return
+      if (!parsedResult.success || isComposerDisabled) return
 
-      sendMessage({
+      if (!isConnected) {
+        toast.error('You are offline. Message not sent.')
+        return
+      }
+
+      const sent = sendMessage({
         jid: contact.jid,
         sessionId: contact.session_id,
         text: parsedResult.data.text,
       })
+      if (!sent) return
+
       clearDraft(draftKey)
       form.reset({ text: '' })
       toast.message('Message queued')
@@ -166,7 +175,7 @@ export function MessageComposer({ contact }: MessageComposerProps) {
           clearDraft(draftKey)
           form.reset({ text: '' })
         },
-      },
+      }
     )
   }
 
@@ -192,7 +201,7 @@ export function MessageComposer({ contact }: MessageComposerProps) {
             <Textarea
               ref={textareaRef}
               className="max-h-60 min-h-12 resize-y field-sizing-content"
-              disabled={isClosed}
+              disabled={isComposerDisabled}
               onBlur={field.handleBlur}
               onChange={(event) => updateDraft(event.target.value)}
               onKeyDown={async (event) => {
@@ -217,7 +226,11 @@ export function MessageComposer({ contact }: MessageComposerProps) {
                 }
               }}
               placeholder={
-                isClosed ? 'Closed tickets cannot be replied to' : 'Write a message'
+                isClosed
+                  ? 'Closed tickets cannot be replied to'
+                  : !isConnected
+                    ? 'Realtime disconnected'
+                    : 'Write a message'
               }
               rows={1}
               value={field.state.value}
@@ -227,7 +240,7 @@ export function MessageComposer({ contact }: MessageComposerProps) {
         <input
           accept={acceptedMediaTypes}
           className="hidden"
-          disabled={isClosed || isUploading}
+          disabled={isComposerDisabled || isUploading}
           onChange={(event) => {
             const file = event.target.files?.[0]
             if (file) sendMedia(file)
@@ -237,7 +250,7 @@ export function MessageComposer({ contact }: MessageComposerProps) {
           type="file"
         />
         <Button
-          disabled={isClosed || isUploading}
+          disabled={isComposerDisabled || isUploading}
           onClick={() => fileInputRef.current?.click()}
           size="icon-lg"
           type="button"
@@ -249,7 +262,11 @@ export function MessageComposer({ contact }: MessageComposerProps) {
             <PaperclipIcon className="size-4" />
           )}
         </Button>
-        <Button disabled={!trimmedDraft || isClosed} size="icon-lg" type="submit">
+        <Button
+          disabled={!trimmedDraft || isComposerDisabled}
+          size="icon-lg"
+          type="submit"
+        >
           <SendIcon className="size-4" />
         </Button>
       </form>
@@ -264,13 +281,15 @@ function CannedResponsePicker({
   textareaRef,
 }: CannedResponsePickerProps) {
   const cannedOpen = useMessageComposerStore(
-    (state) => state.cannedOpenByKey[draftKey] ?? false,
+    (state) => state.cannedOpenByKey[draftKey] ?? false
   )
   const cannedQuery = useMessageComposerStore(
-    (state) => state.cannedQueryByKey[draftKey] ?? '',
+    (state) => state.cannedQueryByKey[draftKey] ?? ''
   )
   const setCannedOpen = useMessageComposerStore((state) => state.setCannedOpen)
-  const setCannedQuery = useMessageComposerStore((state) => state.setCannedQuery)
+  const setCannedQuery = useMessageComposerStore(
+    (state) => state.setCannedQuery
+  )
 
   return (
     <div className="grid gap-2">

@@ -10,3 +10,7 @@ export const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL?.trim() || ''
 
 export const SUPABASE_ANON_KEY =
   import.meta.env.VITE_SUPABASE_ANON_KEY?.trim() || ''
+
+export const SENTRY_DSN = import.meta.env.VITE_SENTRY_DSN?.trim() || ''
+
+export const APP_ENV = import.meta.env.MODE || 'development'

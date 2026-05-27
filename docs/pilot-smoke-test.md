@@ -17,7 +17,7 @@ Gunakan checklist ini sebelum membuka akses pilot berbayar untuk UMKM. Jalankan 
 
 - [ ] Backend sudah deploy dengan env staging/production yang benar.
 - [ ] Client sudah deploy dan `VITE_API_URL` mengarah ke backend `/api`.
-- [ ] Database migration sudah dijalankan dengan `npm run migrate:deploy`.
+- [ ] Database migration sudah dijalankan dengan `bun run migrate:deploy`.
 - [ ] Clerk app sudah punya allowed origins dan redirect URL yang sesuai.
 - [ ] Supabase storage bucket `whatsapp-media` tersedia dan private.
 - [ ] Minimal ada satu nomor WhatsApp test yang aman dipakai.
@@ -144,8 +144,8 @@ Expected result:
 ## 9. Production Sanity
 
 - [ ] GitHub Actions CI hijau.
-- [ ] `npm audit --audit-level=moderate` server hijau.
-- [ ] `npm audit --audit-level=moderate` client-next hijau.
+- [ ] `bun audit --audit-level=moderate` server hijau.
+- [ ] `bun audit --audit-level=moderate` client-next hijau.
 - [ ] Vite build sukses.
 - [ ] Jika muncul Vite large chunk warning, catat sebagai non-blocker kecuali load time terasa mengganggu.
 - [ ] Backup/PITR database production sudah dikonfirmasi sebelum pilot.

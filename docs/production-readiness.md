@@ -32,6 +32,7 @@ VITE_API_URL=https://api.example.com/api
 VITE_CLERK_PUBLISHABLE_KEY=...
 VITE_SUPABASE_URL=https://example.supabase.co
 VITE_SUPABASE_ANON_KEY=...
+VITE_SENTRY_DSN=...
 ```
 
 Rules:
@@ -44,12 +45,12 @@ Rules:
 
 ## Backend Deploy Checklist
 
-1. Install dependencies with `npm ci` inside `server/`.
-2. Validate TypeScript with `npm run typecheck`.
+1. Install dependencies with `bun install --frozen-lockfile` inside `server/`.
+2. Validate TypeScript with `bun run typecheck`.
 3. Confirm strict server env validation passes for `APP_ENV=production`.
 4. Back up the production database or confirm provider point-in-time recovery.
-5. Run Prisma migrations with `npm run migrate:deploy`.
-6. Start the server with `npm start`.
+5. Run Prisma migrations with `bun run migrate:deploy`.
+6. Start the server with `bun run start`.
 7. Check liveness: `GET /api/health` returns 200.
 8. Check readiness: `GET /api/ready` returns 200 only after DB initialization succeeds.
 9. Confirm Socket.IO clients can reconnect after deploy.
@@ -59,9 +60,9 @@ Do not run `prisma db push` against production. Use `migrate:deploy` only.
 
 ## Client Deploy Checklist
 
-1. Install dependencies with `npm ci` inside `client-next/`.
-2. Validate TypeScript with `npm run typecheck`.
-3. Build with `npm run build`.
+1. Install dependencies with `bun install --frozen-lockfile` inside `client-next/`.
+2. Validate TypeScript with `bun run typecheck`.
+3. Build with `bun run build`.
 4. Deploy `client-next/dist/` to static hosting.
 5. Confirm the production `VITE_API_URL` points to the backend `/api` base URL.
 6. Confirm Clerk allowed origins/redirect URLs include the production client URL.
@@ -73,14 +74,14 @@ Development:
 
 ```bash
 cd server
-npm run migrate:dev
+bun run migrate:dev
 ```
 
 Production:
 
 ```bash
 cd server
-npm run migrate:deploy
+bun run migrate:deploy
 ```
 
 Production migration guardrails:

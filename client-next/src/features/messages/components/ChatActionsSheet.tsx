@@ -36,10 +36,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import {
-  Sheet,
-  SheetContent,
-} from '@/components/ui/sheet'
+import { Sheet, SheetContent } from '@/components/ui/sheet'
 import { Textarea } from '@/components/ui/textarea'
 import { useAppAuth } from '@/features/auth/hooks/useAppAuth'
 import {
@@ -95,6 +92,7 @@ export function ChatQuickActionsMenu({ contact }: ChatActionsSheetProps) {
   const assignMutation = useAssignContactMutation()
   const transferMutation = useTransferContactMutation()
   const closeTicketMutation = useCloseTicketMutation()
+  const [confirmCloseOpen, setConfirmCloseOpen] = useState(false)
 
   const agents = agentsQuery.data ?? []
   const isAgent = user?.role === 'agent'
@@ -104,7 +102,7 @@ export function ChatQuickActionsMenu({ contact }: ChatActionsSheetProps) {
 
   const availableAgents = isAgent
     ? agents.filter(
-        (agent) => agent.status === 'online' && agent.id !== user?.id,
+        (agent) => agent.status === 'online' && agent.id !== user?.id
       )
     : agents
 
@@ -127,47 +125,74 @@ export function ChatQuickActionsMenu({ contact }: ChatActionsSheetProps) {
     })
   }
 
-  function closeTicket() {
-    closeTicketMutation.mutate({
-      jid: contact.jid,
-      sessionId: contact.session_id,
-    })
-  }
-
   if (isClosed) return null
 
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger className="inline-flex shrink-0 items-center justify-center gap-1 rounded-[min(var(--radius-md),12px)] border border-border bg-background px-2 h-7 text-[0.8rem] font-medium transition-all hover:bg-muted hover:text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50">
-        <MoreVerticalIcon className="size-4" />
-        Actions
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-56">
-        {canTransfer && availableAgents.length > 0 && (
-          <>
-            {availableAgents.map((agent) => (
-              <DropdownMenuItem
-                disabled={isAgent ? agent.status !== 'online' : false}
-                key={agent.id}
-                onClick={() => submitAssignment(agent.id)}
-              >
-                <AgentOption agent={agent} />
-              </DropdownMenuItem>
-            ))}
-            <DropdownMenuSeparator />
-          </>
-        )}
-        <DropdownMenuItem
-          className="text-destructive focus:bg-destructive/10 focus:text-destructive"
-          disabled={closeTicketMutation.isPending}
-          onClick={closeTicket}
-          variant="destructive"
-        >
-          <CheckCircle2Icon className="mr-2 size-4" />
-          Close ticket
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger className="inline-flex shrink-0 items-center justify-center gap-1 rounded-[min(var(--radius-md),12px)] border border-border bg-background px-2 h-7 text-[0.8rem] font-medium transition-all hover:bg-muted hover:text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50">
+          <MoreVerticalIcon className="size-4" />
+          Actions
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-56">
+          {canTransfer && availableAgents.length > 0 && (
+            <>
+              {availableAgents.map((agent) => (
+                <DropdownMenuItem
+                  disabled={isAgent ? agent.status !== 'online' : false}
+                  key={agent.id}
+                  onClick={() => submitAssignment(agent.id)}
+                >
+                  <AgentOption agent={agent} />
+                </DropdownMenuItem>
+              ))}
+              <DropdownMenuSeparator />
+            </>
+          )}
+          <DropdownMenuItem
+            className="text-destructive focus:bg-destructive/10 focus:text-destructive"
+            disabled={closeTicketMutation.isPending}
+            onClick={() => setConfirmCloseOpen(true)}
+            variant="destructive"
+          >
+            <CheckCircle2Icon className="mr-2 size-4" />
+            Close ticket
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <AlertDialog onOpenChange={setConfirmCloseOpen} open={confirmCloseOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Close this ticket?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This archives the current conversation and marks the ticket as
+              closed.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={closeTicketMutation.isPending}>
+              Cancel
+            </AlertDialogCancel>
+            <AlertDialogAction
+              disabled={closeTicketMutation.isPending}
+              onClick={(event) => {
+                event.preventDefault()
+                closeTicketMutation.mutate(
+                  { jid: contact.jid, sessionId: contact.session_id },
+                  { onSuccess: () => setConfirmCloseOpen(false) }
+                )
+              }}
+              variant="destructive"
+            >
+              {closeTicketMutation.isPending ? (
+                <LoaderCircleIcon className="size-4 animate-spin" />
+              ) : null}
+              Close ticket
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   )
 }
 
@@ -176,7 +201,12 @@ export function ChatActionsSheet({ contact }: ChatActionsSheetProps) {
 
   return (
     <Sheet onOpenChange={setOpen} open={open}>
-      <Button onClick={() => setOpen(true)} size="sm" type="button" variant="outline">
+      <Button
+        onClick={() => setOpen(true)}
+        size="sm"
+        type="button"
+        variant="outline"
+      >
         <NotebookTabsIcon className="size-4" />
         Details
       </Button>
@@ -217,7 +247,7 @@ function NotesSection({ contact }: ChatActionsSheetProps) {
       },
       {
         onSuccess: () => setNoteText(''),
-      },
+      }
     )
   }
 
@@ -288,7 +318,8 @@ function NoteList({ contact, notes }: NoteListProps) {
 function NoteItem({ contact, note }: NoteItemProps) {
   const { user } = useAppAuth()
   const deleteNoteMutation = useDeleteNoteMutation()
-  const canDelete = user?.role === 'super_admin' || user?.id === note.createdById
+  const canDelete =
+    user?.role === 'super_admin' || user?.id === note.createdById
 
   return (
     <article className="grid gap-2 rounded-lg border border-border bg-card p-3">
@@ -391,10 +422,12 @@ function AssignmentControls({ contact }: AssignmentControlsProps) {
   const canTransfer = isAgent || canAssign
   const isClosed = contact.ticket_status === 'closed'
   const availableAgents = isAgent
-    ? agents.filter((agent) => agent.status === 'online' && agent.id !== user?.id)
+    ? agents.filter(
+        (agent) => agent.status === 'online' && agent.id !== user?.id
+      )
     : agents
   const selectedAgent = availableAgents.find(
-    (agent) => agent.id === selectedAgentId,
+    (agent) => agent.id === selectedAgentId
   )
 
   if (!canTransfer || isClosed) {
@@ -528,7 +561,7 @@ function AgentOption({ agent }: AgentOptionProps) {
       <span
         className={cn(
           'size-2 rounded-full',
-          agent.status === 'online' ? 'bg-primary' : 'bg-muted-foreground',
+          agent.status === 'online' ? 'bg-primary' : 'bg-muted-foreground'
         )}
       />
       {agent.name}
@@ -582,10 +615,13 @@ function TicketActions({ contact }: ChatActionsSheetProps) {
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
-                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogCancel disabled={closeTicketMutation.isPending}>
+                  Cancel
+                </AlertDialogCancel>
                 <AlertDialogAction
                   disabled={closeTicketMutation.isPending}
-                  onClick={() =>
+                  onClick={(event) => {
+                    event.preventDefault()
                     closeTicketMutation.mutate(
                       {
                         jid: contact.jid,
@@ -593,9 +629,9 @@ function TicketActions({ contact }: ChatActionsSheetProps) {
                       },
                       {
                         onSuccess: () => setConfirmOpen(false),
-                      },
+                      }
                     )
-                  }
+                  }}
                   variant="destructive"
                 >
                   {closeTicketMutation.isPending ? (

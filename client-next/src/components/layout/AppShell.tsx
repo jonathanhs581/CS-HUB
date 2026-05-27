@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
-import { BellIcon, BellOffIcon } from 'lucide-react'
+import { BellIcon, BellOffIcon, WifiOffIcon } from 'lucide-react'
 
 import { AppSidebar, getAppNavLabel } from '@/components/layout/AppSidebar'
 import {
@@ -28,6 +28,7 @@ import { useAppAuth } from '@/features/auth/hooks/useAppAuth'
 import { useUpdateCurrentUserStatusMutation } from '@/features/auth/mutations'
 import type { AppUserStatus } from '@/features/auth/types'
 import { formatStatusDuration, statusLabels } from '@/features/auth/utils'
+import { useRealtime } from '@/features/realtime/providers/RealtimeProvider'
 import { runInBackground } from '@/lib/async'
 import { cn } from '@/lib/utils'
 import { usePreferencesStore } from '@/stores/preferences.store'
@@ -101,6 +102,8 @@ export function AppShell({ children }: AppShellProps) {
   const location = useLocation()
   const [sidebarOpen, setSidebarOpen] = useState(getInitialSidebarOpen)
   const [statusNowMs, setStatusNowMs] = useState(() => Date.now())
+  const { isConnected } = useRealtime()
+  const [showDisconnectBanner, setShowDisconnectBanner] = useState(false)
   const notificationsEnabled = usePreferencesStore(
     (state) => state.notificationsEnabled,
   )
@@ -124,6 +127,16 @@ export function AppShell({ children }: AppShellProps) {
       window.clearInterval(timer)
     }
   }, [statusChangedAt])
+
+  useEffect(() => {
+    if (isConnected) {
+      setShowDisconnectBanner(false)
+      return
+    }
+
+    const timer = window.setTimeout(() => setShowDisconnectBanner(true), 2000)
+    return () => window.clearTimeout(timer)
+  }, [isConnected])
 
   function handleToggleNotifications() {
     if (
@@ -154,6 +167,12 @@ export function AppShell({ children }: AppShellProps) {
     <SidebarProvider open={sidebarOpen} onOpenChange={handleSidebarOpenChange}>
       <AppSidebar />
       <SidebarInset className="min-w-0 h-svh overflow-hidden">
+        {showDisconnectBanner && (
+          <div className="flex items-center justify-center gap-2 bg-amber-500/10 px-4 py-1.5 text-xs font-medium text-amber-700 dark:text-amber-400">
+            <WifiOffIcon className="size-3.5" />
+            Connection lost. Reconnecting...
+          </div>
+        )}
         <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center justify-between gap-3 border-b border-border bg-background/95 px-4 backdrop-blur transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-12">
           <div className="flex min-w-0 items-center gap-2">
             <SidebarTrigger className="-ml-1" />

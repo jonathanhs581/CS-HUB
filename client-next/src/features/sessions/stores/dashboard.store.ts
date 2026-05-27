@@ -4,13 +4,17 @@ import { immer } from 'zustand/middleware/immer'
 import type { TicketStatus } from '../types'
 import type { ContactTagFilter } from '../utils'
 
+type QrStatus = 'idle' | 'scanning' | 'connected' | 'expired' | 'error'
+
 type DashboardState = {
   contactSearch: string
   contactTagFilter: ContactTagFilter
   qrCode: string | null
   qrDialogOpen: boolean
+  qrError: string | null
+  qrExpiresAt: number | null
   qrSessionId: string | null
-  qrStatus: 'idle' | 'scanning' | 'connected'
+  qrStatus: QrStatus
   selectedContactKey: string | null
   selectedSessionId: string | null
   ticketStatusFilter: TicketStatus
@@ -19,7 +23,9 @@ type DashboardState = {
   setContactSearch: (value: string) => void
   setContactTagFilter: (value: ContactTagFilter) => void
   setQrCode: (value: string | null) => void
-  setQrStatus: (value: 'idle' | 'scanning' | 'connected') => void
+  setQrError: (error: string) => void
+  setQrExpired: () => void
+  setQrStatus: (value: QrStatus) => void
   setSelectedContactKey: (value: string | null) => void
   setSelectedSessionId: (value: string | null) => void
   setTicketStatusFilter: (value: TicketStatus) => void
@@ -31,6 +37,8 @@ export const useDashboardStore = create<DashboardState>()(
     contactTagFilter: 'all',
     qrCode: null,
     qrDialogOpen: false,
+    qrError: null,
+    qrExpiresAt: null,
     qrSessionId: null,
     qrStatus: 'idle',
     selectedContactKey: null,
@@ -40,6 +48,8 @@ export const useDashboardStore = create<DashboardState>()(
       set((state) => {
         state.qrCode = null
         state.qrDialogOpen = false
+        state.qrError = null
+        state.qrExpiresAt = null
         state.qrSessionId = null
         state.qrStatus = 'idle'
       }),
@@ -47,6 +57,8 @@ export const useDashboardStore = create<DashboardState>()(
       set((state) => {
         state.qrCode = null
         state.qrDialogOpen = true
+        state.qrError = null
+        state.qrExpiresAt = null
         state.qrSessionId = qrSessionId
         state.qrStatus = qrSessionId ? 'scanning' : 'idle'
       }),
@@ -61,7 +73,21 @@ export const useDashboardStore = create<DashboardState>()(
     setQrCode: (qrCode) =>
       set((state) => {
         state.qrCode = qrCode
+        state.qrExpiresAt = qrCode ? Date.now() + 60_000 : null
         state.qrStatus = qrCode ? 'scanning' : 'idle'
+      }),
+    setQrError: (error) =>
+      set((state) => {
+        state.qrCode = null
+        state.qrError = error
+        state.qrExpiresAt = null
+        state.qrStatus = 'error'
+      }),
+    setQrExpired: () =>
+      set((state) => {
+        state.qrCode = null
+        state.qrExpiresAt = null
+        state.qrStatus = 'expired'
       }),
     setQrStatus: (qrStatus) =>
       set((state) => {
@@ -81,5 +107,5 @@ export const useDashboardStore = create<DashboardState>()(
         state.selectedContactKey = null
         state.ticketStatusFilter = ticketStatusFilter
       }),
-  })),
+  }))
 )

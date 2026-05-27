@@ -42,23 +42,71 @@ export async function getOnlineAgentIds(): Promise<string[]> {
     },
     select: { id: true },
   })
-  return agents.map(a => a.id)
+  return agents.map((a) => a.id)
 }
 
-export function emitToUser(io: Server, userId: string, event: string, data: unknown) {
+export function emitToUser(
+  io: Server,
+  userId: string,
+  event: string,
+  data: unknown
+) {
   io.to(`agent_${userId}`).emit(event, data)
+}
+
+export function emitToUserRoom(
+  io: Server,
+  userId: string,
+  event: string,
+  data: unknown
+) {
+  io.to(`user_${userId}`).emit(event, data)
 }
 
 export function emitToSuperAdmins(io: Server, event: string, data: unknown) {
   io.to('superadmin').emit(event, data)
 }
 
-export function emitToUserAndAdmins(io: Server, userId: string, event: string, data: unknown) {
+export function syncUserRoleRooms(io: Server, userId: string, role: string) {
+  const sockets = io.sockets.adapter.rooms.get(`user_${userId}`)
+  if (!sockets) return
+
+  for (const socketId of sockets) {
+    const socket = io.sockets.sockets.get(socketId)
+    if (!socket) continue
+
+    socket.leave('superadmin')
+    socket.leave(`agent_${userId}`)
+
+    if (role === ROLES.SUPER_ADMIN) {
+      socket.join('superadmin')
+    } else if (role === ROLES.AGENT) {
+      socket.join(`agent_${userId}`)
+    }
+
+    const socketUser = (socket as any).user
+    if (socketUser) {
+      socketUser.role = role
+    }
+  }
+}
+
+export function emitToUserAndAdmins(
+  io: Server,
+  userId: string,
+  event: string,
+  data: unknown
+) {
   emitToUser(io, userId, event, data)
   emitToSuperAdmins(io, event, data)
 }
 
-export function emitToAssignedAndAdmins(io: Server, assignedTo: string | null | undefined, event: string, data: unknown) {
+export function emitToAssignedAndAdmins(
+  io: Server,
+  assignedTo: string | null | undefined,
+  event: string,
+  data: unknown
+) {
   if (assignedTo) {
     emitToUser(io, assignedTo, event, data)
   }
@@ -86,9 +134,16 @@ export async function markUserOnline(io: Server, userId: string) {
       data: { status: USER_STATUS.ONLINE },
     })
 
-    prisma.agentStateLog.create({
-      data: { userId, state: USER_STATUS.ONLINE, changedAt },
-    }).catch(err => console.error('[SocketManager] AgentStateLog write failed:', err.message))
+    prisma.agentStateLog
+      .create({
+        data: { userId, state: USER_STATUS.ONLINE, changedAt },
+      })
+      .catch((err) =>
+        console.error(
+          '[SocketManager] AgentStateLog write failed:',
+          err.message
+        )
+      )
 
     emitToUserAndAdmins(io, user.id, 'user-status-update', {
       changedAt,
@@ -97,7 +152,10 @@ export async function markUserOnline(io: Server, userId: string) {
       status: USER_STATUS.ONLINE,
     })
   } catch (error) {
-    console.error('[SocketManager] Failed to mark user online:', (error as Error).message)
+    console.error(
+      '[SocketManager] Failed to mark user online:',
+      (error as Error).message
+    )
   }
 }
 
@@ -118,9 +176,16 @@ export async function markUserOffline(io: Server, userId: string) {
       data: { status: USER_STATUS.OFFLINE },
     })
 
-    prisma.agentStateLog.create({
-      data: { userId, state: USER_STATUS.OFFLINE, changedAt },
-    }).catch(err => console.error('[SocketManager] AgentStateLog write failed:', err.message))
+    prisma.agentStateLog
+      .create({
+        data: { userId, state: USER_STATUS.OFFLINE, changedAt },
+      })
+      .catch((err) =>
+        console.error(
+          '[SocketManager] AgentStateLog write failed:',
+          err.message
+        )
+      )
 
     emitToUserAndAdmins(io, user.id, 'user-status-update', {
       changedAt,
@@ -129,7 +194,10 @@ export async function markUserOffline(io: Server, userId: string) {
       status: USER_STATUS.OFFLINE,
     })
   } catch (error) {
-    console.error('[SocketManager] Failed to mark user offline:', (error as Error).message)
+    console.error(
+      '[SocketManager] Failed to mark user offline:',
+      (error as Error).message
+    )
   }
 }
 
