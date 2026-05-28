@@ -9,13 +9,13 @@ const tickets = [
 
 export function PreviewQueue() {
   return (
-    <section className="border-r border-black/10 bg-white">
-      <div className="border-b border-black/10 p-4">
+    <section className="border-r border-neutral-200 bg-white">
+      <div className="border-b border-neutral-200 p-4">
         <div className="flex items-center justify-between">
           <p className="text-sm font-semibold">Ticket queue</p>
-          <span className="text-xs text-[#66736c]">42 open</span>
+          <span className="text-xs text-neutral-500">42 open</span>
         </div>
-        <div className="mt-3 rounded-md border border-black/10 bg-[#f7f8f5] px-3 py-2 text-sm text-[#66736c]">
+        <div className="mt-3 rounded-md border border-neutral-200 bg-neutral-50 px-3 py-2 text-sm text-neutral-500">
           Search customer or ticket
         </div>
       </div>
@@ -24,8 +24,8 @@ export function PreviewQueue() {
         {tickets.map((ticket) => (
           <div
             className={cn(
-              'border-b border-black/10 p-4',
-              ticket.active ? 'bg-[#edf8f2]' : 'bg-white',
+              'border-b border-neutral-200 p-4',
+              ticket.active ? 'bg-neutral-100' : 'bg-white',
             )}
             key={ticket.name}
           >
@@ -36,17 +36,17 @@ export function PreviewQueue() {
                   'rounded-full px-2 py-0.5 text-xs font-medium',
                   ticket.sla === '41m'
                     ? 'bg-amber-100 text-amber-800'
-                    : 'bg-[#e5f5ee] text-[#117a52]',
+                    : 'border border-neutral-200 bg-white text-neutral-700',
                 )}
               >
                 {ticket.sla}
               </span>
             </div>
             <div className="mt-2 flex items-center gap-2">
-              <span className="rounded-full bg-[#eef1ec] px-2 py-0.5 text-xs text-[#52615a]">
+              <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-xs text-neutral-600">
                 {ticket.tag}
               </span>
-              <span className="rounded-full border border-black/10 px-2 py-0.5 text-xs text-[#52615a]">
+              <span className="rounded-full border border-neutral-200 px-2 py-0.5 text-xs text-neutral-600">
                 {ticket.status}
               </span>
             </div>
