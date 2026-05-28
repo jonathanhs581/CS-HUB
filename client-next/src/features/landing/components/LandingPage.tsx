@@ -1,9 +1,12 @@
 import { HeroSection } from './HeroSection'
 import { LandingNav } from './LandingNav'
 import {
+  AudienceSection,
   FeatureSection,
+  PilotSection,
   ProblemSection,
   SolutionSection,
+  TrustSection,
   WorkflowSection,
 } from './MarketingSections'
 import {
@@ -19,8 +22,11 @@ export function LandingPage() {
       <HeroSection />
       <ProblemSection />
       <SolutionSection />
+      <AudienceSection />
       <FeatureSection />
       <WorkflowSection />
+      <PilotSection />
+      <TrustSection />
       <PricingSection />
       <FaqSection />
       <FinalCtaSection />

@@ -13,7 +13,7 @@ export const SALES_WHATSAPP_URL =
 
 export const navLinks = [
   { href: '#fitur', label: 'Fitur' },
-  { href: '#workflow', label: 'Workflow' },
+  { href: '#pilot', label: 'Pilot' },
   { href: '#pricing', label: 'Pricing' },
   { href: '#faq', label: 'FAQ' },
 ]
@@ -23,6 +23,29 @@ export const problemPoints = [
   'Owner sulit melihat siapa menangani siapa.',
   'Agent mengulang jawaban yang sama.',
   'Tidak ada data response time.',
+]
+
+export const audiences = [
+  {
+    title: 'Bisnis yang order dan follow-up-nya banyak lewat WhatsApp',
+    description:
+      'Toko online, jasa service, travel, kursus, klinik, atau tim sales yang mulai kewalahan membaca chat satu per satu.',
+  },
+  {
+    title: 'Owner yang butuh kontrol tanpa ikut pegang semua chat',
+    description:
+      'Lihat queue, agent yang sedang menangani customer, dan ticket yang mulai berisiko tanpa harus membuka WhatsApp utama.',
+  },
+  {
+    title: 'Tim CS kecil yang ingin terlihat lebih rapi',
+    description:
+      'Cocok untuk 2-10 agent yang perlu assignment, notes, canned response, dan status ticket yang jelas.',
+  },
+  {
+    title: 'Operasional yang belum siap pindah ke WhatsApp API',
+    description:
+      'Pilot memakai QR connection, jadi bisnis tetap memakai nomor WhatsApp yang sudah dikenal customer.',
+  },
 ]
 
 type LandingFeature = {
@@ -76,6 +99,38 @@ export const workflowSteps = [
   'Bisnis scan WhatsApp sendiri',
   'Invite agent',
   'Mulai handle chat dari shared inbox',
+]
+
+export const pilotDeliverables = [
+  'Setup dashboard dan akses admin',
+  '1 nomor WhatsApp terhubung melalui QR',
+  'Struktur role untuk owner, supervisor, dan agent',
+  'Template canned response awal',
+  'Konfigurasi SLA dan basic monitoring',
+  'Review workflow setelah pilot berjalan',
+]
+
+export const trustPoints = [
+  {
+    title: 'Nomor WhatsApp tetap milik bisnis',
+    description:
+      'Bisnis melakukan scan QR sendiri saat onboarding. CS-HUB hanya menyediakan workspace operasional untuk tim.',
+  },
+  {
+    title: 'Akses agent dibatasi',
+    description:
+      'Agent hanya menangani chat yang ditugaskan. Aktivitas penting seperti assignment, close ticket, dan update setting tercatat.',
+  },
+  {
+    title: 'Managed setup, bukan self-serve lepas tangan',
+    description:
+      'Pilot dibantu dari setup sampai pengecekan alur kerja, supaya risiko operasional bisa dibahas sebelum dipakai lebih luas.',
+  },
+  {
+    title: 'Data pilot dibahas sejak awal',
+    description:
+      'Boundary data, nomor WhatsApp, dan akses internal dijelaskan sebelum onboarding agar tidak ada ekspektasi yang abu-abu.',
+  },
 ]
 
 export const pricingPlans = [
@@ -143,8 +198,18 @@ export const faqs = [
       'Kami bantu setup dashboard, bisnis scan nomor WhatsApp sendiri, lalu admin mengundang agent yang akan memakai workspace.',
   },
   {
+    question: 'Apa yang didapat dalam pilot 14 hari?',
+    answer:
+      'Pilot mencakup setup dashboard, koneksi satu nomor WhatsApp, role untuk tim, canned response awal, SLA dasar, dan review workflow setelah digunakan.',
+  },
+  {
     question: 'Apakah data saya bercampur dengan bisnis lain?',
     answer:
       'Untuk pilot awal, setup dilakukan secara managed. Boundary data dan akses akan dijelaskan sebelum onboarding dimulai.',
+  },
+  {
+    question: 'Apakah ini sudah cocok untuk self-serve SaaS?',
+    answer:
+      'Belum. CS-HUB dijual sebagai managed pilot terlebih dahulu, supaya setup, akses, dan workflow bisa dipastikan cocok sebelum dipakai lebih luas.',
   },
 ]

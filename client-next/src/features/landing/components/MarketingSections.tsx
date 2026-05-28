@@ -1,6 +1,13 @@
 import { CheckIcon } from 'lucide-react'
 
-import { features, problemPoints, workflowSteps } from '../content'
+import {
+  audiences,
+  features,
+  pilotDeliverables,
+  problemPoints,
+  trustPoints,
+  workflowSteps,
+} from '../content'
 
 export function ProblemSection() {
   return (
@@ -67,9 +74,40 @@ export function SolutionSection() {
   )
 }
 
+export function AudienceSection() {
+  return (
+    <section className="border-y border-black/10 bg-[#f7f8f5] px-5 py-24 sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-7xl">
+        <div className="max-w-3xl">
+          <p className="text-sm font-semibold uppercase tracking-[0.18em] text-[#117a52]">
+            Cocok untuk siapa
+          </p>
+          <h2 className="mt-4 text-3xl font-semibold tracking-tight text-balance sm:text-5xl">
+            Untuk bisnis yang masih menjual, melayani, dan follow-up lewat WhatsApp.
+          </h2>
+        </div>
+
+        <div className="mt-12 grid gap-4 md:grid-cols-2">
+          {audiences.map((audience) => (
+            <div
+              className="rounded-2xl border border-black/10 bg-white p-6 shadow-sm shadow-black/[0.03]"
+              key={audience.title}
+            >
+              <h3 className="text-lg font-semibold">{audience.title}</h3>
+              <p className="mt-4 text-sm leading-7 text-[#52615a]">
+                {audience.description}
+              </p>
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
+  )
+}
+
 export function FeatureSection() {
   return (
-    <section className="border-y border-black/10 bg-[#f7f8f5] px-5 py-24 sm:px-6 lg:px-8" id="fitur">
+    <section className="bg-white px-5 py-24 sm:px-6 lg:px-8" id="fitur">
       <div className="mx-auto max-w-7xl">
         <div className="max-w-3xl">
           <p className="text-sm font-semibold uppercase tracking-[0.18em] text-[#117a52]">
@@ -101,7 +139,7 @@ export function FeatureSection() {
 
 export function WorkflowSection() {
   return (
-    <section className="bg-white px-5 py-24 sm:px-6 lg:px-8" id="workflow">
+    <section className="border-y border-black/10 bg-[#f7f8f5] px-5 py-24 sm:px-6 lg:px-8" id="workflow">
       <div className="mx-auto max-w-7xl">
         <div className="grid gap-10 lg:grid-cols-[0.8fr_1.2fr] lg:items-start">
           <div>
@@ -123,6 +161,77 @@ export function WorkflowSection() {
                   {index + 1}
                 </span>
                 <p className="text-lg font-medium">{step}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </section>
+  )
+}
+
+export function PilotSection() {
+  return (
+    <section className="bg-[#111a15] px-5 py-24 text-white sm:px-6 lg:px-8" id="pilot">
+      <div className="mx-auto grid max-w-7xl gap-12 lg:grid-cols-[0.85fr_1.15fr] lg:items-start">
+        <div>
+          <p className="text-sm font-semibold uppercase tracking-[0.18em] text-[#71d8ae]">
+            Pilot 14 hari
+          </p>
+          <h2 className="mt-4 text-3xl font-semibold tracking-tight text-balance sm:text-5xl">
+            Bukan cuma dikasih akses. Pilot dibantu sampai alurnya kebaca.
+          </h2>
+          <p className="mt-6 text-base leading-8 text-white/65">
+            Target pilot sederhana: melihat apakah shared inbox, assignment,
+            notes, dan SLA benar-benar membuat kerja tim CS lebih terkontrol.
+          </p>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          {pilotDeliverables.map((item, index) => (
+            <div
+              className="rounded-2xl border border-white/12 bg-white/[0.04] p-5"
+              key={item}
+            >
+              <span className="grid size-9 place-items-center rounded-lg bg-white text-sm font-semibold text-[#17201b]">
+                {index + 1}
+              </span>
+              <p className="mt-5 text-sm font-medium leading-7 text-white/82">
+                {item}
+              </p>
+            </div>
+          ))}
+        </div>
+      </div>
+    </section>
+  )
+}
+
+export function TrustSection() {
+  return (
+    <section className="border-y border-black/10 bg-white px-5 py-24 sm:px-6 lg:px-8">
+      <div className="mx-auto max-w-7xl">
+        <div className="grid gap-10 lg:grid-cols-[0.78fr_1.22fr] lg:items-start">
+          <div>
+            <p className="text-sm font-semibold uppercase tracking-[0.18em] text-[#117a52]">
+              Trust
+            </p>
+            <h2 className="mt-4 text-3xl font-semibold tracking-tight text-balance sm:text-5xl">
+              Jelas dari awal soal nomor WhatsApp, akses, dan data.
+            </h2>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            {trustPoints.map((point) => (
+              <div
+                className="rounded-2xl border border-black/10 bg-[#f7f8f5] p-6"
+                key={point.title}
+              >
+                <CheckIcon className="size-5 text-[#117a52]" />
+                <h3 className="mt-5 text-lg font-semibold">{point.title}</h3>
+                <p className="mt-3 text-sm leading-7 text-[#52615a]">
+                  {point.description}
+                </p>
               </div>
             ))}
           </div>
