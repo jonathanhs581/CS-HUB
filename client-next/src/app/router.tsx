@@ -25,6 +25,11 @@ const ExecutiveDashboardRoute = lazy(() =>
     default: module.ExecutiveDashboardRoute,
   })),
 )
+const LandingRoute = lazy(() =>
+  import('@/routes/landing-route').then((module) => ({
+    default: module.LandingRoute,
+  })),
+)
 const LoginRoute = lazy(() =>
   import('@/routes/login-route').then((module) => ({
     default: module.LoginRoute,
@@ -72,6 +77,8 @@ export function AppRouter() {
   return (
     <BrowserRouter>
       <Routes>
+        <Route path="/landing" element={withRouteFallback(<LandingRoute />)} />
+
         <Route element={<PublicRoute />}>
           <Route path="/login/*" element={withRouteFallback(<LoginRoute />)} />
           <Route path="/sign-up/*" element={withRouteFallback(<SignUpRoute />)} />
