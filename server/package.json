@@ -6,6 +6,7 @@
   "scripts": {
     "start": "tsx index.ts",
     "dev": "tsx watch index.ts",
+    "test:tenant": "bun test tests/tenant-scope.static.test.js",
     "typecheck": "tsc --noEmit",
     "studio": "prisma studio",
     "migrate:dev": "prisma migrate dev",
