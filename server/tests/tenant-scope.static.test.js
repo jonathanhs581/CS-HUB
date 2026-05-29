@@ -110,11 +110,28 @@ describe('tenant productization guardrails', () => {
     const enginePlan = readRepo('docs/productization-engine-plan.md')
 
     expect(auditMatrix).toContain('Still intentionally not solved in Migration 3')
-    expect(auditMatrix).toContain('Core reads are not yet filtered by tenant')
+    expect(auditMatrix).toContain('Read paths are not fully filtered by tenant')
     expect(auditMatrix).toContain('Socket event rooms are not yet tenant-isolated')
     expect(auditMatrix).toContain('Migration 4 must not be considered complete without automated integration tests')
 
-    expect(enginePlan).toContain('Step 6 is not implemented yet and must be treated as Migration 4')
+    expect(enginePlan).toContain('Step 6 is partially implemented for core sessions/contact/message/media reads')
     expect(enginePlan).toContain('Do not onboard external tenants until read-path and socket-event isolation tests pass')
+  })
+
+  test('Migration 4 slice 1 scopes core session/contact/message/media reads', () => {
+    const sessionsRoute = readServer('routes/sessions.routes.ts')
+    const mediaRoute = readServer('routes/media.routes.ts')
+
+    expect(sessionsRoute).toContain('where: { tenantId: req.user!.tenantId }')
+    expect(sessionsRoute).toContain('contact.tenantId !== req.user!.tenantId')
+    expect(sessionsRoute).toContain('session.tenantId !== req.user!.tenantId')
+    expect(sessionsRoute).toContain('where: { tenantId: req.user!.tenantId, sessionId: req.params.id }')
+    expect(sessionsRoute).toContain('where: { tenantId: req.user!.tenantId, sessionId, remoteJid: jid }')
+    expect(sessionsRoute).toContain('where: { tenantId: req.user!.tenantId, sessionId, jid }')
+    expect(sessionsRoute).toContain('tenantId: req.user!.tenantId,\n        sessionId: req.params.sessionId as string')
+    expect(sessionsRoute).toContain('tenantId: req.user!.tenantId,\n        ticketNumber: { contains: query, mode: \'insensitive\' }')
+
+    expect(mediaRoute).toContain('where: { tenantId: req.user!.tenantId, mediaUrl }')
+    expect(mediaRoute).toContain('contact.tenantId !== req.user!.tenantId')
   })
 })

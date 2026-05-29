@@ -13,12 +13,13 @@ router.get('/:fileName', authMiddleware, requireApprovedRole(ROLES.SUPER_ADMIN, 
   const mediaUrl = `/media/${encodeURIComponent(fileName)}`
 
   const message = await prisma.message.findFirst({
-    where: { mediaUrl },
+    where: { tenantId: req.user!.tenantId, mediaUrl },
     select: {
       mediaFilename: true,
       mediaType: true,
       remoteJid: true,
       sessionId: true,
+      tenantId: true,
     },
   })
 
@@ -32,10 +33,14 @@ router.get('/:fileName', authMiddleware, requireApprovedRole(ROLES.SUPER_ADMIN, 
           jid: message.remoteJid,
         },
       },
-      select: { assignedTo: true },
+      select: { assignedTo: true, tenantId: true },
     })
 
-    if (!contact || contact.assignedTo !== req.user!.userId) {
+    if (
+      !contact ||
+      contact.tenantId !== req.user!.tenantId ||
+      contact.assignedTo !== req.user!.userId
+    ) {
       return res.status(403).json({ error: 'Forbidden' })
     }
   }

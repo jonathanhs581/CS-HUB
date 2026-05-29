@@ -47,7 +47,7 @@ async function requireContactAccess(
     where: { sessionId_jid: { sessionId, jid } },
   })
 
-  if (!contact) {
+  if (!contact || contact.tenantId !== req.user!.tenantId) {
     res.status(404).json({ error: 'Contact not found' })
     return null
   }
@@ -63,12 +63,26 @@ async function requireContactAccess(
   return { contact, jid }
 }
 
+async function requireSessionAccess(req: any, res: any, sessionId: string) {
+  const session = await prisma.session.findUnique({
+    where: { id: sessionId },
+  })
+
+  if (!session || session.tenantId !== req.user!.tenantId) {
+    res.status(404).json({ error: 'Session not found' })
+    return null
+  }
+
+  return session
+}
+
 router.get(
   '/',
   authMiddleware,
   requireApprovedRole(...APPROVED_ROLES),
   asyncHandler(async (req, res) => {
     const sessions = await prisma.session.findMany({
+      where: { tenantId: req.user!.tenantId },
       select: { id: true, name: true, status: true, createdAt: true },
       orderBy: { createdAt: 'asc' },
     })
@@ -90,7 +104,7 @@ router.get(
     )
     const offset = (page - 1) * limit
     const statusParam = ((req.query.status as string) || 'open').toLowerCase()
-    let whereClause: any = {}
+    let whereClause: any = { tenantId: req.user!.tenantId }
     if (statusParam === 'open' || statusParam === 'closed') {
       whereClause.ticketStatus = statusParam
     }
@@ -173,6 +187,9 @@ router.delete(
     const target = await prisma.session.findUnique({
       where: { id: req.params.id },
     })
+    if (!target || target.tenantId !== req.user!.tenantId) {
+      return res.status(404).json({ error: 'Session not found' })
+    }
     await deleteSession(req.params.id as string)
     const io = req.app.get('io')
     if (io) emitGlobal(io, 'session-deleted', { sessionId: req.params.id })
@@ -196,10 +213,9 @@ router.post(
   requireRole('super_admin'),
   asyncHandler(async (req, res) => {
     const io = req.app.get('io')
+    const target = await requireSessionAccess(req, res, req.params.id as string)
+    if (!target) return
     const result = await restoreSession(req.params.id as string, io)
-    const target = await prisma.session.findUnique({
-      where: { id: req.params.id as string },
-    })
     logAudit({
       tenantId: req.user!.tenantId,
       userId: req.user!.userId,
@@ -220,6 +236,8 @@ router.post(
   requireRole('super_admin'),
   asyncHandler(async (req, res) => {
     const io = req.app.get('io')
+    const target = await requireSessionAccess(req, res, req.params.id as string)
+    if (!target) return
     const result = await newQRSession(req.params.id as string, io)
     res.json(result)
   })
@@ -375,6 +393,8 @@ router.patch(
     const { name } = req.body as { name: string }
     if (!name || !name.trim())
       return res.status(400).json({ error: 'Name is required' })
+    const target = await requireSessionAccess(req, res, req.params.id as string)
+    if (!target) return
     await prisma.session.update({
       where: { id: req.params.id },
       data: { tenantId: req.user!.tenantId, name: name.trim() },
@@ -394,11 +414,13 @@ router.get(
       Math.max(1, parseInt(req.query.limit as string) || 50)
     )
     const offset = (page - 1) * limit
+    const target = await requireSessionAccess(req, res, req.params.id as string)
+    if (!target) return
     const total = await prisma.contact.count({
-      where: { sessionId: req.params.id },
+      where: { tenantId: req.user!.tenantId, sessionId: req.params.id },
     })
     const contacts = await prisma.contact.findMany({
-      where: { sessionId: req.params.id },
+      where: { tenantId: req.user!.tenantId, sessionId: req.params.id },
       orderBy: { lastTimestamp: 'desc' },
       take: limit,
       skip: offset,
@@ -437,10 +459,15 @@ router.patch(
     const contact = await prisma.contact.findUnique({
       where: { sessionId_jid: { sessionId, jid } },
     })
-    if (!contact) return res.status(404).json({ error: 'Contact not found' })
+    if (!contact || contact.tenantId !== req.user!.tenantId) {
+      return res.status(404).json({ error: 'Contact not found' })
+    }
     let assignedUser: { id: string; name: string } | null = null
     if (userId) {
-      assignedUser = await prisma.user.findUnique({ where: { id: userId } })
+      assignedUser = await prisma.user.findFirst({
+        where: { id: userId, tenantId: req.user!.tenantId },
+        select: { id: true, name: true },
+      })
       if (!assignedUser)
         return res.status(404).json({ error: 'User not found' })
     }
@@ -514,9 +541,9 @@ router.post(
     const { contact, jid } = access
     const assignedUser = await prisma.user.findUnique({
       where: { id: newUserId },
-      select: { id: true, name: true, role: true, status: true },
+      select: { id: true, tenantId: true, name: true, role: true, status: true },
     })
-    if (!assignedUser)
+    if (!assignedUser || assignedUser.tenantId !== req.user!.tenantId)
       return res.status(404).json({ error: 'Target agent not found' })
     if (assignedUser.role !== ROLES.AGENT)
       return res.status(400).json({
@@ -613,13 +640,13 @@ router.get(
     let messages
     if (before > 0) {
       messages = await prisma.message.findMany({
-        where: { sessionId, remoteJid: jid, timestamp: { lt: before } },
+        where: { tenantId: req.user!.tenantId, sessionId, remoteJid: jid, timestamp: { lt: before } },
         orderBy: { timestamp: 'desc' },
         take: limit,
       })
     } else {
       messages = await prisma.message.findMany({
-        where: { sessionId, remoteJid: jid },
+        where: { tenantId: req.user!.tenantId, sessionId, remoteJid: jid },
         orderBy: { timestamp: 'desc' },
         take: limit,
       })
@@ -630,7 +657,7 @@ router.get(
     setImmediate(async () => {
       try {
         await prisma.contact.updateMany({
-          where: { sessionId, jid },
+          where: { tenantId: req.user!.tenantId, sessionId, jid },
           data: { tenantId: req.user!.tenantId, unreadCount: 0 },
         })
 
@@ -639,9 +666,9 @@ router.get(
             contact ||
             (await prisma.contact.findUnique({
               where: { sessionId_jid: { sessionId, jid } },
-              select: { assignedTo: true },
+              select: { assignedTo: true, tenantId: true },
             }))
-          if (assignedContact) {
+          if (assignedContact?.tenantId === req.user!.tenantId) {
             emitToAssignedAndAdmins(
               io,
               assignedContact.assignedTo,
@@ -675,7 +702,7 @@ router.post(
     if (!access) return
     const { contact, jid } = access
     await prisma.contact.updateMany({
-      where: { sessionId, jid },
+      where: { tenantId: req.user!.tenantId, sessionId, jid },
       data: { tenantId: req.user!.tenantId, unreadCount: 0 },
     })
     const io = req.app.get('io')
@@ -704,6 +731,7 @@ router.get(
     if (!access) return
     const notes = await prisma.internalNote.findMany({
       where: {
+        tenantId: req.user!.tenantId,
         sessionId: req.params.sessionId as string,
         contactJid: access.jid,
       },
@@ -776,7 +804,9 @@ router.delete(
     const note = await prisma.internalNote.findUnique({
       where: { id: req.params.noteId as string },
     })
-    if (!note) return res.status(404).json({ error: 'Note not found' })
+    if (!note || note.tenantId !== req.user!.tenantId) {
+      return res.status(404).json({ error: 'Note not found' })
+    }
     if (
       note.sessionId !== req.params.sessionId ||
       note.contactJid !== access.jid
@@ -829,9 +859,11 @@ router.patch(
       where: {
         sessionId_jid: { sessionId: req.params.sessionId as string, jid },
       },
-      select: { assignedTo: true },
+      select: { assignedTo: true, tenantId: true },
     })
-    if (!contact) return res.status(404).json({ error: 'Contact not found' })
+    if (!contact || contact.tenantId !== req.user!.tenantId) {
+      return res.status(404).json({ error: 'Contact not found' })
+    }
     await prisma.contact.update({
       where: {
         sessionId_jid: { sessionId: req.params.sessionId as string, jid },
@@ -877,8 +909,8 @@ router.post(
     const sysText = `🚫 Ticket ${contact.ticketNumber || ''} closed by ${req.user!.name}`
     if (contact.ticketNumber) {
       const assignedUser = contact.assignedTo
-        ? await prisma.user.findUnique({
-            where: { id: contact.assignedTo },
+        ? await prisma.user.findFirst({
+            where: { id: contact.assignedTo, tenantId: req.user!.tenantId },
             select: { name: true },
           })
         : null
@@ -977,6 +1009,7 @@ router.get(
     }
     const activeTickets = await prisma.contact.findMany({
       where: {
+        tenantId: req.user!.tenantId,
         ticketNumber: { contains: query, mode: 'insensitive' },
         ...activeFilter,
       },
@@ -985,6 +1018,7 @@ router.get(
     })
     const archivedTickets = await prisma.ticketHistory.findMany({
       where: {
+        tenantId: req.user!.tenantId,
         ticketNumber: { contains: query, mode: 'insensitive' },
         ...archiveFilter,
       },

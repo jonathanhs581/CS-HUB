@@ -459,7 +459,7 @@ Current implementation status:
 - Steps 1-5 are implemented for the internal default tenant path.
 - Default tenant ID is `00000000-0000-0000-0000-000000000001`.
 - Startup includes an idempotent backfill for transitional rows with `tenantId = null`.
-- Step 6 is not implemented yet and must be treated as Migration 4.
+- Step 6 is partially implemented for core sessions/contact/message/media reads. It remains Migration 4 until every read path and socket event path is tenant-isolated.
 - Do not onboard external tenants until read-path and socket-event isolation tests pass.
 
 ## Index Strategy

@@ -733,11 +733,17 @@ Implemented default tenant:
 
 Still intentionally not solved in Migration 3:
 
-1. Core reads are not yet filtered by tenant.
+1. Read paths are not fully filtered by tenant.
 2. Socket event rooms are not yet tenant-isolated.
 3. `CannedResponse.shortcut` is still globally unique.
 4. `Contact.ticketNumber` is still globally unique.
 5. Auth storage lookup/delete helpers are not yet tenant-required.
+
+Migration 4 Slice 1 status:
+
+1. Core `sessions.routes.ts` reads and direct contact/message/note/ticket search access are tenant-scoped.
+2. `media.routes.ts` media lookup is tenant-scoped.
+3. Remaining read paths still need review: users, canned responses, settings, audit logs, monitoring, dashboard, and socket event delivery.
 
 #### Migration 4: Read Path Tenant-Scoped
 
