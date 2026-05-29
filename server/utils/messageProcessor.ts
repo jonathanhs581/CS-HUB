@@ -7,7 +7,7 @@ import { uploadMedia } from './supabaseStorage'
 import { generateTicketNumber, deriveChannelPrefix } from './ticketGenerator'
 import { autoAssignContact } from './autoAssign'
 import { logAudit } from './auditLogger'
-import { LIMITS } from './constants'
+import { DEFAULT_TENANT, LIMITS } from './constants'
 
 export function extractMessageText(msg: any): string | null {
   try {
@@ -94,7 +94,9 @@ export async function processMessage(
   sock: WASocket,
   participantNames: Map<string, string>,
   emitToFrontend: boolean,
+  tenantId: string = DEFAULT_TENANT.ID,
 ) {
+  const effectiveTenantId = tenantId || DEFAULT_TENANT.ID
   if (!msg.message) return
   const remoteJid = msg.key?.remoteJid
   if (!remoteJid || remoteJid === 'status@broadcast') return
@@ -222,6 +224,7 @@ export async function processMessage(
     const ticketNumber = generateTicketNumber(channelPrefix)
     await prisma.contact.create({
       data: {
+        tenantId: effectiveTenantId,
         sessionId, jid: remoteJid, name: contactName,
         lastMessage: messageText, lastTimestamp: timestamp,
         unreadCount: isFromMe ? 0 : 1,
@@ -243,6 +246,7 @@ export async function processMessage(
         where: { sessionId_jid: { sessionId, jid: remoteJid } },
         data: {
           ticketStatus: 'open',
+          tenantId: effectiveTenantId,
           ticketNumber: newTicketNumber,
           ticketOpenedAt: nowTs,
           assignedTo: null,
@@ -258,6 +262,7 @@ export async function processMessage(
       const sysText = `Ticket ${newTicketNumber} created automatically (new message after previous ticket was closed)`
       await tx.message.create({
         data: {
+          tenantId: effectiveTenantId,
           sessionId, remoteJid, sender: 'system', messageText: sysText,
           timestamp: nowTs, isFromMe: 0, messageId: sysMsgId,
         },
@@ -267,6 +272,7 @@ export async function processMessage(
     console.log(`[${sessionId}] New ticket ${newTicketNumber} created (strict SLA) for ${remoteJid}`)
 
     await logAudit({
+      tenantId: effectiveTenantId,
       userId: 'system', userName: 'System', userRole: 'system',
       action: 'ticket_new_after_close', targetType: 'contact',
       targetId: remoteJid, targetLabel: contactName,
@@ -285,6 +291,7 @@ export async function processMessage(
   } else {
     const updateData: any = {
       lastMessage: messageText,
+      tenantId: effectiveTenantId,
       lastTimestamp: Math.max(timestamp, existingContact.lastTimestamp || 0),
       unreadCount: unreadCountUpdate,
       name: (!existingContact.name || existingContact.name === '') ? contactName : existingContact.name,
@@ -305,6 +312,7 @@ export async function processMessage(
   try {
     await prisma.message.create({
       data: {
+        tenantId: effectiveTenantId,
         sessionId, remoteJid, sender, messageText, timestamp,
         isFromMe, messageId, mediaUrl: media_url, mediaType: media_type,
         mediaFilename: media_filename, mediaSize: media_size,
@@ -330,7 +338,7 @@ export async function processMessage(
       })
 
       if (!isGroup && !assignedTo) {
-        await autoAssignContact(sessionId, remoteJid, io)
+        await autoAssignContact(sessionId, remoteJid, io, effectiveTenantId)
       }
     }
   }

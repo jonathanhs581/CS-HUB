@@ -17,6 +17,11 @@ export const USER_STATUS = {
 
 export type UserStatus = (typeof USER_STATUS)[keyof typeof USER_STATUS]
 
+export const DEFAULT_TENANT = {
+  ID: '00000000-0000-0000-0000-000000000001',
+  SLUG: 'default',
+} as const
+
 export const LIMITS = {
   AUDIT_LOGS_MAX_PAGE_SIZE: 100,
   AUDIT_LOGS_DEFAULT_PAGE_SIZE: 50,

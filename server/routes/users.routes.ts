@@ -107,6 +107,7 @@ router.post(
 
       const invitedUser = await prisma.user.create({
         data: {
+          tenantId: req.user!.tenantId,
           name: trimmedName,
           email: cleanEmail,
           role,
@@ -125,6 +126,7 @@ router.post(
       })
 
       logAudit({
+        tenantId: req.user!.tenantId,
         userId: req.user!.userId,
         userName: req.user!.name,
         userRole: req.user!.role,
@@ -184,6 +186,7 @@ router.patch(
 
     if (Object.keys(data).length === 0)
       return res.status(400).json({ error: 'No fields to update' })
+    data.tenantId = target.tenantId || req.user!.tenantId
 
     try {
       const user = await prisma.user.update({
@@ -206,6 +209,7 @@ router.patch(
       if (role) changedKeys.push('role')
 
       logAudit({
+        tenantId: req.user!.tenantId,
         userId: req.user!.userId,
         userName: req.user!.name,
         userRole: req.user!.role,
@@ -279,6 +283,7 @@ router.delete(
     await prisma.user.delete({ where: { id } })
 
     logAudit({
+      tenantId: req.user!.tenantId,
       userId: req.user!.userId,
       userName: req.user!.name,
       userRole: req.user!.role,

@@ -11,6 +11,7 @@ import { emitGlobal, emitToSuperAdmins } from './utils/socketRoomManager'
 import { processMessage } from './utils/messageProcessor'
 import { updateExistingChatsFromHistory, updateExistingContactNames, emitHistorySyncSoon } from './utils/historySync'
 import { useDBAuthState, hasDBAuth, deleteDBAuth } from './utils/authState'
+import { DEFAULT_TENANT } from './utils/constants'
 
 const activeSessions = new Map<string, WASocket>()
 const reconnectAttempts = new Map<string, number>()
@@ -47,10 +48,16 @@ function fatalErrorMessage(statusCode: number): string {
   return 'Session credentials revoked. The linked device was removed from WhatsApp.'
 }
 
-export async function createSession(sessionId: string, sessionName: string, io: Server): Promise<WASocket> {
+export async function createSession(
+  sessionId: string,
+  sessionName: string,
+  io: Server,
+  tenantId: string = DEFAULT_TENANT.ID
+): Promise<WASocket> {
   if (isSessionManagerStopping) {
     throw new Error('Session manager is stopping')
   }
+  const effectiveTenantId = tenantId || DEFAULT_TENANT.ID
 
   const hasExistingAuth = await hasDBAuth(sessionId)
 
@@ -103,15 +110,19 @@ export async function createSession(sessionId: string, sessionName: string, io: 
   const existingSession = await prisma.session.findUnique({ where: { id: sessionId } })
   let currentStatus = 'connecting'
   if (existingSession) {
+    const sessionTenantId = existingSession.tenantId || effectiveTenantId
     if (!hasExistingAuth) {
-      await prisma.session.update({ where: { id: sessionId }, data: { status: 'scanning' } })
+      await prisma.session.update({ where: { id: sessionId }, data: { tenantId: sessionTenantId, status: 'scanning' } })
       currentStatus = 'scanning'
     } else {
       currentStatus = existingSession.status || 'connecting'
+      if (!existingSession.tenantId) {
+        await prisma.session.update({ where: { id: sessionId }, data: { tenantId: sessionTenantId } })
+      }
     }
   } else {
     currentStatus = hasExistingAuth ? 'connecting' : 'scanning'
-    await prisma.session.create({ data: { id: sessionId, name: sessionName, status: currentStatus } })
+    await prisma.session.create({ data: { id: sessionId, tenantId: effectiveTenantId, name: sessionName, status: currentStatus } })
   }
   emitGlobal(io, 'connection-status', { sessionId, status: currentStatus })
 
@@ -231,7 +242,7 @@ export async function createSession(sessionId: string, sessionName: string, io: 
           return
         }
 
-        createSession(sessionId, sessionName, io).then(() => {
+        createSession(sessionId, sessionName, io, effectiveTenantId).then(() => {
           reconnectingSessions.delete(sessionId)
         }).catch((err) => {
           reconnectingSessions.delete(sessionId)
@@ -246,7 +257,7 @@ export async function createSession(sessionId: string, sessionName: string, io: 
       reconnectingSessions.delete(sessionId)
       exhaustedSessions.delete(sessionId)
       try {
-        await prisma.session.updateMany({ where: { id: sessionId }, data: { status: 'connected' } })
+        await prisma.session.updateMany({ where: { id: sessionId }, data: { tenantId: effectiveTenantId, status: 'connected' } })
       } catch (dbErr) {
         console.error(`[${sessionId}] DB update failed during connect (non-fatal):`, (dbErr as Error).message)
       }
@@ -264,7 +275,7 @@ export async function createSession(sessionId: string, sessionName: string, io: 
         const currentSession = await prisma.session.findUnique({ where: { id: sessionId }, select: { status: true } })
         if (currentSession && currentSession.status !== 'connected') {
           console.log(`[${sessionId}] Self-healing status to 'connected' (message received while ${currentSession.status})`)
-          await prisma.session.updateMany({ where: { id: sessionId }, data: { status: 'connected' } })
+          await prisma.session.updateMany({ where: { id: sessionId }, data: { tenantId: effectiveTenantId, status: 'connected' } })
           emitGlobal(io, 'connection-status', { sessionId, status: 'connected' })
         }
       } catch (err) { /* best effort */ }
@@ -272,14 +283,14 @@ export async function createSession(sessionId: string, sessionName: string, io: 
     if (!isRealTime) return
 
     for (const msg of msgs) {
-      try { await processMessage(msg, sessionId, io, sock, participantNames, true) }
+      try { await processMessage(msg, sessionId, io, sock, participantNames, true, effectiveTenantId) }
       catch (err) { console.error(`[${sessionId}] processMessage error (skipped):`, (err as Error).message) }
     }
   })
 
   sock.ev.on('chats.upsert', async (chats) => {
     try {
-      const updated = await updateExistingChatsFromHistory(sessionId, chats)
+      const updated = await updateExistingChatsFromHistory(sessionId, chats, effectiveTenantId)
       if (updated > 0) emitHistorySyncSoon(io, sessionId)
     } catch (err) {
       console.error(`[${sessionId}] chats.upsert error:`, (err as Error).message)
@@ -288,7 +299,7 @@ export async function createSession(sessionId: string, sessionName: string, io: 
 
   sock.ev.on('chats.update', async (updates) => {
     try {
-      const updated = await updateExistingChatsFromHistory(sessionId, updates)
+      const updated = await updateExistingChatsFromHistory(sessionId, updates, effectiveTenantId)
       if (updated > 0) emitHistorySyncSoon(io, sessionId)
     } catch (err) {
       console.error(`[${sessionId}] chats.update error:`, (err as Error).message)
@@ -297,7 +308,7 @@ export async function createSession(sessionId: string, sessionName: string, io: 
 
   sock.ev.on('contacts.upsert', async (contacts) => {
     try {
-      const updated = await updateExistingContactNames(sessionId, contacts)
+      const updated = await updateExistingContactNames(sessionId, contacts, effectiveTenantId)
       if (updated > 0) emitHistorySyncSoon(io, sessionId)
     } catch (err) {
       console.error(`[${sessionId}] contacts.upsert error:`, (err as Error).message)
@@ -306,7 +317,7 @@ export async function createSession(sessionId: string, sessionName: string, io: 
 
   sock.ev.on('contacts.update', async (updates) => {
     try {
-      const updated = await updateExistingContactNames(sessionId, updates)
+      const updated = await updateExistingContactNames(sessionId, updates, effectiveTenantId)
       if (updated > 0) emitHistorySyncSoon(io, sessionId)
     } catch (err) {
       console.error(`[${sessionId}] contacts.update error:`, (err as Error).message)
@@ -316,8 +327,8 @@ export async function createSession(sessionId: string, sessionName: string, io: 
   sock.ev.on('messaging-history.set', async ({ chats = [], contacts: syncedContacts = [], progress, isLatest, syncType }) => {
     try {
       const [chatUpdates, contactUpdates] = await Promise.all([
-        updateExistingChatsFromHistory(sessionId, chats),
-        updateExistingContactNames(sessionId, syncedContacts),
+        updateExistingChatsFromHistory(sessionId, chats, effectiveTenantId),
+        updateExistingContactNames(sessionId, syncedContacts, effectiveTenantId),
       ])
 
       if (chatUpdates > 0 || contactUpdates > 0) emitHistorySyncSoon(io, sessionId)
@@ -332,7 +343,13 @@ export async function createSession(sessionId: string, sessionName: string, io: 
   return sock
 }
 
-export async function sendMessage(sessionId: string, jid: string, text: string) {
+export async function sendMessage(
+  sessionId: string,
+  jid: string,
+  text: string,
+  tenantId: string = DEFAULT_TENANT.ID
+) {
+  const effectiveTenantId = tenantId || DEFAULT_TENANT.ID
   const sock = activeSessions.get(sessionId)
   if (!sock) throw new Error('Session not found or not connected')
 
@@ -359,7 +376,7 @@ export async function sendMessage(sessionId: string, jid: string, text: string) 
 
   try {
     await prisma.message.create({
-      data: { sessionId, remoteJid: jid, sender: 'me', messageText: text, timestamp, isFromMe: 1, messageId },
+      data: { tenantId: effectiveTenantId, sessionId, remoteJid: jid, sender: 'me', messageText: text, timestamp, isFromMe: 1, messageId },
     })
   } catch (e) { if ((e as any).code !== 'P2002') throw e }
 
@@ -367,14 +384,14 @@ export async function sendMessage(sessionId: string, jid: string, text: string) 
     const existing = await prisma.contact.findUnique({ where: { sessionId_jid: { sessionId, jid } } })
     await prisma.contact.upsert({
       where: { sessionId_jid: { sessionId, jid } },
-      create: { sessionId, jid, name: jid.split('@')[0], lastMessage: text, lastTimestamp: timestamp },
-      update: { lastMessage: text, lastTimestamp: timestamp },
+      create: { tenantId: effectiveTenantId, sessionId, jid, name: jid.split('@')[0], lastMessage: text, lastTimestamp: timestamp },
+      update: { tenantId: effectiveTenantId, lastMessage: text, lastTimestamp: timestamp },
     })
 
     if (existing && existing.ticketStatus === 'open' && !existing.firstRespondedAt) {
       await prisma.contact.update({
         where: { sessionId_jid: { sessionId, jid } },
-        data: { firstRespondedAt: timestamp },
+        data: { tenantId: effectiveTenantId, firstRespondedAt: timestamp },
       })
       console.log(`[FRT] First response recorded for ${jid} at ${timestamp}`)
     }
@@ -418,18 +435,18 @@ export async function restoreAllSessions(io: Server) {
   }
 
   _ioRef = io
-  const sessions = await prisma.session.findMany({ select: { id: true, name: true } })
+  const sessions = await prisma.session.findMany({ select: { id: true, name: true, tenantId: true } })
   console.log(`[Startup] Restoring ${sessions.length} WA sessions (staggered, 3s apart)...`)
 
   for (let i = 0; i < sessions.length; i++) {
     const session = sessions[i]
     try {
       if (!await hasDBAuth(session.id)) {
-        await prisma.session.updateMany({ where: { id: session.id }, data: { status: 'disconnected' } })
+        await prisma.session.updateMany({ where: { id: session.id }, data: { tenantId: session.tenantId || DEFAULT_TENANT.ID, status: 'disconnected' } })
         console.log(`[Startup] Skipping ${session.id}: no stored WhatsApp auth yet`)
         continue
       }
-      await createSession(session.id, session.name, io)
+      await createSession(session.id, session.name, io, session.tenantId || DEFAULT_TENANT.ID)
     } catch (err) {
       console.error(`[Startup] Failed to restore ${session.id}:`, (err as Error).message)
     }
@@ -461,7 +478,7 @@ export async function restoreSession(sessionId: string, io: Server) {
     sessionParticipantNames.delete(sessionId)
   }
 
-  await createSession(session.id, session.name, io)
+  await createSession(session.id, session.name, io, session.tenantId || DEFAULT_TENANT.ID)
   return { id: session.id, name: session.name, status: 'scanning' }
 }
 
@@ -478,7 +495,7 @@ function startHealthCheck(io: Server) {
 
   healthCheckInterval = setInterval(async () => {
     try {
-      const dbSessions = await prisma.session.findMany({ select: { id: true, name: true, status: true } })
+      const dbSessions = await prisma.session.findMany({ select: { id: true, name: true, status: true, tenantId: true } })
       let revived = 0
 
       for (const session of dbSessions) {
@@ -497,7 +514,7 @@ function startHealthCheck(io: Server) {
           reconnectingSessions.add(session.id)
           reconnectAttempts.delete(session.id)
           try {
-            await createSession(session.id, session.name, io)
+            await createSession(session.id, session.name, io, session.tenantId || DEFAULT_TENANT.ID)
             reconnectingSessions.delete(session.id)
             revived++
           } catch (err) {

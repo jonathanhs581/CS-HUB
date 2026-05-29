@@ -2,6 +2,7 @@ import type { Server } from 'socket.io'
 import { prisma } from '../db'
 import { emitGlobal } from './socketRoomManager'
 import { extractMessageText } from './messageProcessor'
+import { DEFAULT_TENANT } from './constants'
 
 const historySyncTimers = new Map<string, NodeJS.Timeout>()
 
@@ -35,7 +36,8 @@ async function runBatchedTransactions(operations: Promise<any>[], batchSize = 50
   }
 }
 
-export async function updateExistingChatsFromHistory(sessionId: string, chats: any[]) {
+export async function updateExistingChatsFromHistory(sessionId: string, chats: any[], tenantId: string = DEFAULT_TENANT.ID) {
+  const effectiveTenantId = tenantId || DEFAULT_TENANT.ID
   const validChats = (chats || []).filter(chat => chat.id && chat.id !== 'status@broadcast')
   if (validChats.length === 0) return 0
 
@@ -63,6 +65,7 @@ export async function updateExistingChatsFromHistory(sessionId: string, chats: a
     if (lastTs > (existing.lastTimestamp || 0)) data.lastTimestamp = lastTs
 
     if (Object.keys(data).length > 0) {
+      data.tenantId = effectiveTenantId
       updates.push(prisma.contact.update({
         where: { sessionId_jid: { sessionId, jid: existing.jid } },
         data,
@@ -74,7 +77,8 @@ export async function updateExistingChatsFromHistory(sessionId: string, chats: a
   return updates.length
 }
 
-export async function updateExistingContactNames(sessionId: string, contacts: any[]) {
+export async function updateExistingContactNames(sessionId: string, contacts: any[], tenantId: string = DEFAULT_TENANT.ID) {
+  const effectiveTenantId = tenantId || DEFAULT_TENANT.ID
   const validContacts = (contacts || []).filter(contact => contact.id && contact.id !== 'status@broadcast')
   if (validContacts.length === 0) return 0
 
@@ -98,7 +102,7 @@ export async function updateExistingContactNames(sessionId: string, contacts: an
     if (name && name !== existing.name) {
       updates.push(prisma.contact.update({
         where: { sessionId_jid: { sessionId, jid: existing.jid } },
-        data: { name },
+        data: { tenantId: effectiveTenantId, name },
       }))
     }
   }

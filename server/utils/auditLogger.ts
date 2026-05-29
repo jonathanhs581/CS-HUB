@@ -2,6 +2,7 @@ import crypto from 'node:crypto'
 import { prisma } from '../db'
 
 interface AuditLogParams {
+  tenantId?: string | null
   userId: string
   userName?: string
   userRole?: string
@@ -14,7 +15,7 @@ interface AuditLogParams {
 }
 
 export async function logAudit({
-  userId, userName, userRole, action,
+  tenantId = null, userId, userName, userRole, action,
   targetType = null, targetId = null, targetLabel = null,
   detail = null, ipAddress = null,
 }: AuditLogParams) {
@@ -31,6 +32,7 @@ export async function logAudit({
     await prisma.auditLog.create({
       data: {
         id,
+        tenantId,
         userId,
         userName: userName ?? '',
         userRole: userRole ?? '',

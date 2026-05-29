@@ -53,16 +53,17 @@ router.patch('/status', authMiddleware, requireApprovedRole(ROLES.SUPER_ADMIN, R
 
   await prisma.user.update({
     where: { id: req.user!.userId },
-    data: { status },
+    data: { tenantId: req.user!.tenantId, status },
   })
 
   logAudit({
+    tenantId: req.user!.tenantId,
     userId: req.user!.userId, userName: req.user!.name, userRole: req.user!.role,
     action: 'user_status', detail: `${oldStatus} → ${status}`, ipAddress: getClientIp(req),
   }).catch(() => {})
 
   prisma.agentStateLog.create({
-    data: { userId: req.user!.userId, state: status, changedAt },
+    data: { tenantId: req.user!.tenantId, userId: req.user!.userId, state: status, changedAt },
   }).catch(() => {})
 
   const user = await prisma.user.findUnique({

@@ -1,6 +1,7 @@
 import { proto } from '@whiskeysockets/baileys'
 import { initAuthCreds, BufferJSON, type AuthenticationCreds, type AuthenticationState, type SignalDataTypeMap, type SignalDataSet, type SignalKeyStore } from '@whiskeysockets/baileys'
 import { prisma } from '../db'
+import { DEFAULT_TENANT } from './constants'
 
 function serialize(data: any): string {
   return JSON.stringify(data, BufferJSON.replacer)
@@ -63,8 +64,8 @@ export async function useDBAuthState(sessionId: string): Promise<{
             operations.push(
               prisma.authKey.upsert({
                 where: { sessionId_type_keyId: { sessionId, type, keyId: id } },
-                create: { sessionId, type, keyId: id, data: serialize(value) },
-                update: { data: serialize(value) },
+                create: { tenantId: DEFAULT_TENANT.ID, sessionId, type, keyId: id, data: serialize(value) },
+                update: { tenantId: DEFAULT_TENANT.ID, data: serialize(value) },
               })
             )
           }
@@ -81,8 +82,8 @@ export async function useDBAuthState(sessionId: string): Promise<{
     const now = Math.floor(Date.now() / 1000)
     await prisma.authCreds.upsert({
       where: { sessionId },
-      create: { sessionId, data: serialize(creds), updatedAt: now },
-      update: { data: serialize(creds), updatedAt: now },
+      create: { tenantId: DEFAULT_TENANT.ID, sessionId, data: serialize(creds), updatedAt: now },
+      update: { tenantId: DEFAULT_TENANT.ID, data: serialize(creds), updatedAt: now },
     })
   }
 

@@ -6,15 +6,18 @@ import {
   emitToUserAndAdmins,
   emitToSuperAdmins,
 } from './socketRoomManager'
+import { DEFAULT_TENANT } from './constants'
 
 interface AvailableAgent {
   id: string
+  tenantId: string | null
   name: string
   status: string
   ticket_count: number
 }
 
-async function getAvailableAgent(): Promise<AvailableAgent | null> {
+async function getAvailableAgent(tenantId: string = DEFAULT_TENANT.ID): Promise<AvailableAgent | null> {
+  const effectiveTenantId = tenantId || DEFAULT_TENANT.ID
   const maxSetting = await prisma.systemSetting.findUnique({ where: { key: 'max_tickets_per_agent' } })
   const maxTickets = parseInt(maxSetting?.value || '20')
 
@@ -29,15 +32,17 @@ async function getAvailableAgent(): Promise<AvailableAgent | null> {
     where: {
       role: 'agent',
       status: 'online',
+      tenantId: effectiveTenantId,
       id: { in: onlineAgentIds },
     },
     select: {
       id: true,
+      tenantId: true,
       name: true,
       status: true,
       _count: {
         select: {
-          contacts: { where: { ticketStatus: 'open' } },
+          contacts: { where: { tenantId: effectiveTenantId, ticketStatus: 'open' } },
         },
       },
     },
@@ -45,6 +50,7 @@ async function getAvailableAgent(): Promise<AvailableAgent | null> {
 
   const agentsWithCount: AvailableAgent[] = agents.map(a => ({
     id: a.id,
+    tenantId: a.tenantId,
     name: a.name,
     status: a.status,
     ticket_count: a._count.contacts,
@@ -61,7 +67,8 @@ async function getAvailableAgent(): Promise<AvailableAgent | null> {
   return null
 }
 
-export async function autoAssignContact(sessionId: string, jid: string, io: Server) {
+export async function autoAssignContact(sessionId: string, jid: string, io: Server, tenantId: string = DEFAULT_TENANT.ID) {
+  const effectiveTenantId = tenantId || DEFAULT_TENANT.ID
   try {
     const setting = await prisma.systemSetting.findUnique({ where: { key: 'auto_assign_enabled' } })
     if (!setting || setting.value !== 'true') {
@@ -82,7 +89,7 @@ export async function autoAssignContact(sessionId: string, jid: string, io: Serv
       return
     }
 
-    const agent = await getAvailableAgent()
+    const agent = await getAvailableAgent(effectiveTenantId)
     if (!agent) {
       if (io) {
         emitToSuperAdmins(io, 'unassigned-ticket', { sessionId, jid })
@@ -95,9 +102,11 @@ export async function autoAssignContact(sessionId: string, jid: string, io: Serv
       where: {
         sessionId,
         jid,
+        tenantId: effectiveTenantId,
         assignedTo: null,
       },
       data: {
+        tenantId: effectiveTenantId,
         assignedTo: agent.id,
         assignedAt: assignTs,
       },
@@ -135,9 +144,12 @@ export async function assignPendingContactsToAgent(agentId: string, io: Server) 
 
     const maxSetting = await prisma.systemSetting.findUnique({ where: { key: 'max_tickets_per_agent' } })
     const maxTickets = parseInt(maxSetting?.value || '20')
+    const agent = await prisma.user.findUnique({ where: { id: agentId } })
+    const agentTenantId = agent?.tenantId || DEFAULT_TENANT.ID
 
     const currentCount = await prisma.contact.count({
       where: {
+        tenantId: agentTenantId,
         assignedTo: agentId,
         ticketStatus: 'open',
       },
@@ -151,6 +163,7 @@ export async function assignPendingContactsToAgent(agentId: string, io: Server) 
 
     const unassigned = await prisma.contact.findMany({
       where: {
+        tenantId: agentTenantId,
         assignedTo: null,
         ticketStatus: 'open',
       },
@@ -166,7 +179,6 @@ export async function assignPendingContactsToAgent(agentId: string, io: Server) 
       return
     }
 
-    const agent = await prisma.user.findUnique({ where: { id: agentId } })
     if (agent?.status !== 'online') {
       console.log(`[AutoAssign:Online] ℹ️  Agent ${agentId} connected, but status is '${agent?.status}', skipping assignment.`)
       return
@@ -179,9 +191,11 @@ export async function assignPendingContactsToAgent(agentId: string, io: Server) 
         where: {
           sessionId: c.sessionId,
           jid: c.jid,
+          tenantId: agentTenantId,
           assignedTo: null,
         },
         data: {
+          tenantId: agentTenantId,
           assignedTo: agentId,
           assignedAt: batchTs,
         },

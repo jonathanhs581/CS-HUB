@@ -1,6 +1,7 @@
 import { PrismaClient } from '@prisma/client'
 import crypto from 'node:crypto'
 import 'dotenv/config'
+import { DEFAULT_TENANT } from './utils/constants'
 
 const globalForPrisma = globalThis as any
 const prisma = globalForPrisma.__prisma || new PrismaClient({
@@ -13,12 +14,44 @@ if (process.env.NODE_ENV !== 'production') {
 export { prisma }
 
 export async function initDB() {
+  await ensureDefaultTenantBackfill()
   await seedSystemSettings()
   await seedDefaultCannedResponses()
   await seedDefaultAdmin()
   await migrateIndonesianTags()
 
   return prisma
+}
+
+async function ensureDefaultTenantBackfill() {
+  await prisma.tenant.upsert({
+    where: { slug: DEFAULT_TENANT.SLUG },
+    create: {
+      id: DEFAULT_TENANT.ID,
+      name: 'Internal Default Tenant',
+      slug: DEFAULT_TENANT.SLUG,
+      status: 'active',
+      plan: 'internal',
+      createdAt: Math.floor(Date.now() / 1000),
+      updatedAt: Math.floor(Date.now() / 1000),
+    },
+    update: {},
+  })
+
+  await prisma.$transaction([
+    prisma.session.updateMany({ where: { tenantId: null }, data: { tenantId: DEFAULT_TENANT.ID } }),
+    prisma.contact.updateMany({ where: { tenantId: null }, data: { tenantId: DEFAULT_TENANT.ID } }),
+    prisma.message.updateMany({ where: { tenantId: null }, data: { tenantId: DEFAULT_TENANT.ID } }),
+    prisma.user.updateMany({ where: { tenantId: null }, data: { tenantId: DEFAULT_TENANT.ID } }),
+    prisma.internalNote.updateMany({ where: { tenantId: null }, data: { tenantId: DEFAULT_TENANT.ID } }),
+    prisma.auditLog.updateMany({ where: { tenantId: null }, data: { tenantId: DEFAULT_TENANT.ID } }),
+    prisma.cannedResponse.updateMany({ where: { tenantId: null }, data: { tenantId: DEFAULT_TENANT.ID } }),
+    prisma.systemSetting.updateMany({ where: { tenantId: null }, data: { tenantId: DEFAULT_TENANT.ID } }),
+    prisma.ticketHistory.updateMany({ where: { tenantId: null }, data: { tenantId: DEFAULT_TENANT.ID } }),
+    prisma.agentStateLog.updateMany({ where: { tenantId: null }, data: { tenantId: DEFAULT_TENANT.ID } }),
+    prisma.authCreds.updateMany({ where: { tenantId: null }, data: { tenantId: DEFAULT_TENANT.ID } }),
+    prisma.authKey.updateMany({ where: { tenantId: null }, data: { tenantId: DEFAULT_TENANT.ID } }),
+  ])
 }
 
 async function seedDefaultCannedResponses() {
@@ -30,22 +63,22 @@ async function seedDefaultCannedResponses() {
     {
       id: crypto.randomUUID(), title: 'Salam Pembuka', shortcut: '/halo',
       content: 'Halo! Selamat datang, ada yang bisa kami bantu? 😊', category: 'general',
-      createdById: 'system', createdByName: 'System', createdAt: now,
+      tenantId: DEFAULT_TENANT.ID, createdById: 'system', createdByName: 'System', createdAt: now,
     },
     {
       id: crypto.randomUUID(), title: 'Mohon Tunggu', shortcut: '/tunggu',
       content: 'Baik, mohon ditunggu sebentar ya kak, kami sedang cek terlebih dahulu 🙏', category: 'general',
-      createdById: 'system', createdByName: 'System', createdAt: now,
+      tenantId: DEFAULT_TENANT.ID, createdById: 'system', createdByName: 'System', createdAt: now,
     },
     {
       id: crypto.randomUUID(), title: 'Penutup', shortcut: '/selesai',
       content: 'Terima kasih sudah menghubungi kami kak! Jika ada pertanyaan lain jangan ragu untuk chat kembali ya 😊', category: 'general',
-      createdById: 'system', createdByName: 'System', createdAt: now,
+      tenantId: DEFAULT_TENANT.ID, createdById: 'system', createdByName: 'System', createdAt: now,
     },
     {
       id: crypto.randomUUID(), title: 'Cek Data', shortcut: '/cek',
       content: 'Boleh kami minta nomor order / email yang terdaftar kak?', category: 'general',
-      createdById: 'system', createdByName: 'System', createdAt: now,
+      tenantId: DEFAULT_TENANT.ID, createdById: 'system', createdByName: 'System', createdAt: now,
     },
   ]
 
@@ -70,6 +103,7 @@ async function seedSystemSettings() {
       await prisma.systemSetting.create({
         data: {
           key: ds.key,
+          tenantId: DEFAULT_TENANT.ID,
           value: ds.value,
           updatedBy: 'system',
           updatedAt: seedTimestamp,

@@ -49,16 +49,16 @@ router.patch('/', authMiddleware, requireRole('super_admin'), async (req, res) =
       if (isNaN(v) || v < 1 || v > 100) return res.status(400).json({ error: 'max_tickets_per_agent must be 1-100' })
       updates.push(prisma.systemSetting.upsert({
         where: { key: 'max_tickets_per_agent' },
-        create: { key: 'max_tickets_per_agent', value: String(v), updatedBy: req.user!.userId, updatedAt: now },
-        update: { value: String(v), updatedBy: req.user!.userId, updatedAt: now },
+        create: { key: 'max_tickets_per_agent', tenantId: req.user!.tenantId, value: String(v), updatedBy: req.user!.userId, updatedAt: now },
+        update: { tenantId: req.user!.tenantId, value: String(v), updatedBy: req.user!.userId, updatedAt: now },
       }))
     }
 
     if (auto_assign_enabled !== undefined) {
       updates.push(prisma.systemSetting.upsert({
         where: { key: 'auto_assign_enabled' },
-        create: { key: 'auto_assign_enabled', value: auto_assign_enabled ? 'true' : 'false', updatedBy: req.user!.userId, updatedAt: now },
-        update: { value: auto_assign_enabled ? 'true' : 'false', updatedBy: req.user!.userId, updatedAt: now },
+        create: { key: 'auto_assign_enabled', tenantId: req.user!.tenantId, value: auto_assign_enabled ? 'true' : 'false', updatedBy: req.user!.userId, updatedAt: now },
+        update: { tenantId: req.user!.tenantId, value: auto_assign_enabled ? 'true' : 'false', updatedBy: req.user!.userId, updatedAt: now },
       }))
     }
 
@@ -67,8 +67,8 @@ router.patch('/', authMiddleware, requireRole('super_admin'), async (req, res) =
       if (isNaN(v) || v < 1 || v > 1440) return res.status(400).json({ error: 'sla_yellow_mins must be 1-1440' })
       updates.push(prisma.systemSetting.upsert({
         where: { key: 'sla_yellow_mins' },
-        create: { key: 'sla_yellow_mins', value: String(v), updatedBy: req.user!.userId, updatedAt: now },
-        update: { value: String(v), updatedBy: req.user!.userId, updatedAt: now },
+        create: { key: 'sla_yellow_mins', tenantId: req.user!.tenantId, value: String(v), updatedBy: req.user!.userId, updatedAt: now },
+        update: { tenantId: req.user!.tenantId, value: String(v), updatedBy: req.user!.userId, updatedAt: now },
       }))
     }
 
@@ -77,8 +77,8 @@ router.patch('/', authMiddleware, requireRole('super_admin'), async (req, res) =
       if (isNaN(v) || v < 1 || v > 1440) return res.status(400).json({ error: 'sla_red_mins must be 1-1440' })
       updates.push(prisma.systemSetting.upsert({
         where: { key: 'sla_red_mins' },
-        create: { key: 'sla_red_mins', value: String(v), updatedBy: req.user!.userId, updatedAt: now },
-        update: { value: String(v), updatedBy: req.user!.userId, updatedAt: now },
+        create: { key: 'sla_red_mins', tenantId: req.user!.tenantId, value: String(v), updatedBy: req.user!.userId, updatedAt: now },
+        update: { tenantId: req.user!.tenantId, value: String(v), updatedBy: req.user!.userId, updatedAt: now },
       }))
     }
 

@@ -84,6 +84,32 @@ Kesimpulan:
 
 CS-HUB saat ini cocok untuk demo dan pilot internal terkontrol, tetapi belum aman sebagai produk multi-customer.
 
+## Realitas Saat Ini
+
+Kondisi aktual produk:
+
+- belum ada customer aktif
+- belum ada tester eksternal
+- user aktif praktis hanya founder/operator
+- data existing bisa dianggap data internal/demo
+- belum perlu migrasi kompleks untuk melindungi banyak tenant existing
+
+Konsekuensi:
+
+1. Jangan over-engineer.
+2. Jangan langsung bikin `TenantMembership` multi-tenant user kalau belum dibutuhkan.
+3. Jangan langsung pecah microservices.
+4. Jangan bikin billing, plan enforcement, atau self-serve onboarding.
+5. Fokus pada boundary minimum agar customer pertama tidak pernah menyentuh data/WA milik operator.
+
+Lean target:
+
+- satu default tenant untuk data internal saat ini
+- satu tenant per customer baru
+- satu user hanya berada di satu tenant untuk tahap awal
+- platform admin cukup berupa flag/role internal yang sangat terbatas
+- Redis/BullMQ dan Docker tetap ditunda sampai tenant boundary dasar stabil
+
 ## Non-Goals Untuk Tahap Awal
 
 Jangan kerjakan ini dulu:
@@ -426,7 +452,15 @@ Urutan aman:
 6. Update code to always filter by `tenantId`.
 7. Verify no null `tenantId`.
 8. Make `tenantId` required.
-9. Add relational constraints.
+9. Tighten tenant-scoped unique constraints.
+
+Current implementation status:
+
+- Steps 1-5 are implemented for the internal default tenant path.
+- Default tenant ID is `00000000-0000-0000-0000-000000000001`.
+- Startup includes an idempotent backfill for transitional rows with `tenantId = null`.
+- Step 6 is not implemented yet and must be treated as Migration 4.
+- Do not onboard external tenants until read-path and socket-event isolation tests pass.
 
 ## Index Strategy
 
@@ -443,6 +477,11 @@ Index yang kemungkinan dibutuhkan:
 - `TicketHistory(tenantId, closedAt)`
 - `AgentStateLog(tenantId, userId, changedAt)`
 - `AuthKey(tenantId, sessionId, type)`
+
+Global constraints still to revisit before external tenants:
+
+- `CannedResponse.shortcut` should become tenant-scoped.
+- `Contact.ticketNumber` should become tenant-scoped or tenant-prefixed.
 
 ## Role Migration Strategy
 
@@ -538,15 +577,24 @@ Avoid:
 
 ## First Concrete Task
 
-Task paling kecil berikutnya:
+Status: completed and partially implemented.
 
-1. Buat audit matrix untuk model ownership.
-2. Buat audit matrix untuk route ownership.
-3. Buat proposed Prisma tenant schema diff.
-4. Jangan apply migration dulu.
-5. Review bersama sebelum coding.
+Completed:
 
-Output dari task pertama:
+1. Model ownership matrix.
+2. Route ownership matrix.
+3. Socket/WA ownership matrix.
+4. Nullable tenant skeleton migration.
+5. Default tenant backfill migration.
+6. Write-path tenant-aware runtime changes.
+
+Next smallest safe task:
+
+1. Do not add new product features.
+2. Review and commit the tenant skeleton/write-path milestone.
+3. Plan Migration 4 read isolation tests before changing read queries.
+
+Output from the first task:
 
 - dokumen tambahan atau section baru berisi:
   - model
@@ -573,4 +621,3 @@ Sebelum itu, CS-HUB hanya boleh dijual sebagai:
 - controlled demo
 - internal pilot
 - managed single-customer pilot dengan database/session terpisah
-

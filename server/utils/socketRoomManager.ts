@@ -1,6 +1,6 @@
 import type { Server } from 'socket.io'
 import { prisma } from '../db'
-import { ROLES, USER_STATUS } from './constants'
+import { DEFAULT_TENANT, ROLES, USER_STATUS } from './constants'
 
 const onlineUsers = new Map<string, Set<string>>()
 
@@ -121,7 +121,7 @@ export async function markUserOnline(io: Server, userId: string) {
   try {
     const user = await prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true, name: true, role: true, status: true },
+      select: { id: true, tenantId: true, name: true, role: true, status: true },
     })
     if (!user) return
 
@@ -131,12 +131,12 @@ export async function markUserOnline(io: Server, userId: string) {
 
     await prisma.user.update({
       where: { id: userId },
-      data: { status: USER_STATUS.ONLINE },
+      data: { tenantId: user.tenantId || DEFAULT_TENANT.ID, status: USER_STATUS.ONLINE },
     })
 
     prisma.agentStateLog
       .create({
-        data: { userId, state: USER_STATUS.ONLINE, changedAt },
+        data: { tenantId: user.tenantId || DEFAULT_TENANT.ID, userId, state: USER_STATUS.ONLINE, changedAt },
       })
       .catch((err) =>
         console.error(
@@ -163,7 +163,7 @@ export async function markUserOffline(io: Server, userId: string) {
   try {
     const user = await prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true, name: true, role: true, status: true },
+      select: { id: true, tenantId: true, name: true, role: true, status: true },
     })
     if (!user) return
 
@@ -173,12 +173,12 @@ export async function markUserOffline(io: Server, userId: string) {
 
     await prisma.user.update({
       where: { id: userId },
-      data: { status: USER_STATUS.OFFLINE },
+      data: { tenantId: user.tenantId || DEFAULT_TENANT.ID, status: USER_STATUS.OFFLINE },
     })
 
     prisma.agentStateLog
       .create({
-        data: { userId, state: USER_STATUS.OFFLINE, changedAt },
+        data: { tenantId: user.tenantId || DEFAULT_TENANT.ID, userId, state: USER_STATUS.OFFLINE, changedAt },
       })
       .catch((err) =>
         console.error(

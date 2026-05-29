@@ -2,6 +2,7 @@ import crypto from 'node:crypto'
 import { verifyToken, createClerkClient } from '@clerk/backend'
 import type { User } from '@prisma/client'
 import { prisma } from '../db'
+import { DEFAULT_TENANT } from '../utils/constants'
 import 'dotenv/config'
 
 const clerkClient = createClerkClient({
@@ -19,6 +20,8 @@ const USER_SELECT = {
   email: true,
   role: true,
   status: true,
+  tenantId: true,
+  platformRole: true,
 } as const
 
 const USER_SELECT_WITH_CREATED_AT = {
@@ -28,8 +31,8 @@ const USER_SELECT_WITH_CREATED_AT = {
 
 const VALID_APP_ROLES = new Set(['unset', 'super_admin', 'supervisor', 'agent'])
 
-type UserSelectResult = Pick<User, 'id' | 'clerkUserId' | 'name' | 'email' | 'role' | 'status'>
-type UserSelectWithCreatedAt = Pick<User, 'id' | 'clerkUserId' | 'name' | 'email' | 'role' | 'status' | 'createdAt'>
+type UserSelectResult = Pick<User, 'id' | 'clerkUserId' | 'name' | 'email' | 'role' | 'status' | 'tenantId' | 'platformRole'>
+type UserSelectWithCreatedAt = Pick<User, 'id' | 'clerkUserId' | 'name' | 'email' | 'role' | 'status' | 'tenantId' | 'platformRole' | 'createdAt'>
 
 function normalizeEmail(value: string | null | undefined): string {
   return (value || '').toLowerCase().trim()
@@ -160,6 +163,8 @@ async function migrateLegacyUserId(tx: any, legacyUser: UserSelectWithCreatedAt,
       name: legacyUser.name,
       email: legacyUser.email,
       role: legacyUser.role,
+      tenantId: legacyUser.tenantId || DEFAULT_TENANT.ID,
+      platformRole: legacyUser.platformRole,
       status: legacyUser.status,
       createdAt: legacyUser.createdAt,
     },
@@ -224,6 +229,14 @@ export async function findOrCreateUser(payload: any): Promise<UserSelectResult> 
     select: USER_SELECT,
   })
 
+  if (user && !user.tenantId) {
+    user = await prisma.user.update({
+      where: { id: user.id },
+      data: { tenantId: DEFAULT_TENANT.ID },
+      select: USER_SELECT,
+    })
+  }
+
   if (user) return user
 
   const { email, name, suggestedRole } = await resolveIdentity(payload)
@@ -250,6 +263,7 @@ export async function findOrCreateUser(payload: any): Promise<UserSelectResult> 
             email,
             name: existingByEmail.name || name,
             role: existingByEmail.role === 'unset' && roleHint ? roleHint : existingByEmail.role,
+            tenantId: existingByEmail.tenantId || DEFAULT_TENANT.ID,
             status: existingByEmail.status === 'invited' ? 'offline' : existingByEmail.status,
           },
           select: USER_SELECT,
@@ -286,6 +300,7 @@ export async function findOrCreateUser(payload: any): Promise<UserSelectResult> 
         email,
         name,
         role,
+        tenantId: DEFAULT_TENANT.ID,
         status: 'offline',
         createdAt: Math.floor(Date.now() / 1000),
       },
@@ -299,7 +314,15 @@ export async function findOrCreateUser(payload: any): Promise<UserSelectResult> 
   if (bootstrapEmail && user!.email === bootstrapEmail && user!.role !== 'super_admin') {
     user = await prisma.user.update({
       where: { id: user!.id },
-      data: { role: 'super_admin' },
+      data: { role: 'super_admin', tenantId: user!.tenantId || DEFAULT_TENANT.ID },
+      select: USER_SELECT,
+    })
+  }
+
+  if (!user!.tenantId) {
+    user = await prisma.user.update({
+      where: { id: user!.id },
+      data: { tenantId: DEFAULT_TENANT.ID },
       select: USER_SELECT,
     })
   }
@@ -332,6 +355,8 @@ async function authMiddleware(req: import('express').Request, res: import('expre
       userId: user.id,
       clerkUserId: user.clerkUserId,
       name: user.name || 'Unknown',
+      tenantId: user.tenantId || DEFAULT_TENANT.ID,
+      platformRole: user.platformRole,
     }
     next()
   } catch (err) {

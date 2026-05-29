@@ -6,6 +6,8 @@ declare namespace Express {
       name: string
       role: string
       email?: string
+      tenantId: string
+      platformRole?: string | null
     }
   }
 }

@@ -146,6 +146,7 @@ router.post(
     console.log(`[API] Creating session: ${sessionId} (${name.trim()})`)
     res.json({ id: sessionId, name: name.trim(), status: 'scanning' })
     logAudit({
+      tenantId: req.user!.tenantId,
       userId: req.user!.userId,
       userName: req.user!.name,
       userRole: req.user!.role,
@@ -155,7 +156,7 @@ router.post(
       ipAddress: getClientIp(req),
     })
     const io = req.app.get('io')
-    createSession(sessionId, name.trim(), io).catch((err) => {
+    createSession(sessionId, name.trim(), io, req.user!.tenantId).catch((err) => {
       console.error(
         `[API] Background session creation failed for ${sessionId}:`,
         (err as Error).message
@@ -176,6 +177,7 @@ router.delete(
     const io = req.app.get('io')
     if (io) emitGlobal(io, 'session-deleted', { sessionId: req.params.id })
     logAudit({
+      tenantId: req.user!.tenantId,
       userId: req.user!.userId,
       userName: req.user!.name,
       userRole: req.user!.role,
@@ -199,6 +201,7 @@ router.post(
       where: { id: req.params.id as string },
     })
     logAudit({
+      tenantId: req.user!.tenantId,
       userId: req.user!.userId,
       userName: req.user!.name,
       userRole: req.user!.role,
@@ -325,6 +328,7 @@ router.post(
     }
     await prisma.message.create({
       data: {
+        tenantId: req.user!.tenantId,
         sessionId,
         remoteJid: jid,
         sender: 'me',
@@ -341,13 +345,14 @@ router.post(
     await prisma.contact.upsert({
       where: { sessionId_jid: { sessionId, jid } },
       create: {
+        tenantId: req.user!.tenantId,
         sessionId,
         jid,
         name: jid.split('@')[0],
         lastMessage: caption || '[Media]',
         lastTimestamp: timestamp,
       },
-      update: { lastMessage: caption || '[Media]', lastTimestamp: timestamp },
+      update: { tenantId: req.user!.tenantId, lastMessage: caption || '[Media]', lastTimestamp: timestamp },
     })
     res.json({
       messageId,
@@ -372,7 +377,7 @@ router.patch(
       return res.status(400).json({ error: 'Name is required' })
     await prisma.session.update({
       where: { id: req.params.id },
-      data: { name: name.trim() },
+      data: { tenantId: req.user!.tenantId, name: name.trim() },
     })
     res.json({ success: true, name: name.trim() })
   })
@@ -444,6 +449,7 @@ router.patch(
     const updated = await prisma.contact.update({
       where: { sessionId_jid: { sessionId, jid } },
       data: {
+        tenantId: req.user!.tenantId,
         assignedTo: userId || null,
         assignedAt: nowTs,
         ticketStatus: 'open',
@@ -476,6 +482,7 @@ router.patch(
         )
     }
     logAudit({
+      tenantId: req.user!.tenantId,
       userId: req.user!.userId,
       userName: req.user!.name,
       userRole: req.user!.role,
@@ -529,6 +536,7 @@ router.post(
       await tx.contact.update({
         where: { sessionId_jid: { sessionId, jid } },
         data: {
+          tenantId: req.user!.tenantId,
           assignedTo: newUserId,
           assignedAt: transferTs,
           unreadCount: { increment: 1 },
@@ -537,6 +545,7 @@ router.post(
 
       await tx.message.create({
         data: {
+          tenantId: req.user!.tenantId,
           sessionId,
           remoteJid: jid,
           sender: 'SYSTEM',
@@ -622,7 +631,7 @@ router.get(
       try {
         await prisma.contact.updateMany({
           where: { sessionId, jid },
-          data: { unreadCount: 0 },
+          data: { tenantId: req.user!.tenantId, unreadCount: 0 },
         })
 
         if (io) {
@@ -667,7 +676,7 @@ router.post(
     const { contact, jid } = access
     await prisma.contact.updateMany({
       where: { sessionId, jid },
-      data: { unreadCount: 0 },
+      data: { tenantId: req.user!.tenantId, unreadCount: 0 },
     })
     const io = req.app.get('io')
     if (io) {
@@ -727,6 +736,7 @@ router.post(
     const createdAt = Math.floor(Date.now() / 1000)
     const createdNote = await prisma.internalNote.create({
       data: {
+        tenantId: req.user!.tenantId,
         id: noteId,
         sessionId: req.params.sessionId as string,
         contactJid: access.jid,
@@ -737,6 +747,7 @@ router.post(
       },
     })
     logAudit({
+      tenantId: req.user!.tenantId,
       userId: req.user!.userId,
       userName: req.user!.name,
       userRole: req.user!.role,
@@ -782,6 +793,7 @@ router.delete(
       where: { id: req.params.noteId as string },
     })
     logAudit({
+      tenantId: req.user!.tenantId,
       userId: req.user!.userId,
       userName: req.user!.name,
       userRole: req.user!.role,
@@ -824,7 +836,7 @@ router.patch(
       where: {
         sessionId_jid: { sessionId: req.params.sessionId as string, jid },
       },
-      data: { tag },
+      data: { tenantId: req.user!.tenantId, tag },
     })
     const io = req.app.get('io')
     if (io) {
@@ -835,6 +847,7 @@ router.patch(
       })
     }
     logAudit({
+      tenantId: req.user!.tenantId,
       userId: req.user!.userId,
       userName: req.user!.name,
       userRole: req.user!.role,
@@ -872,6 +885,7 @@ router.post(
 
       await prisma.ticketHistory.create({
         data: {
+          tenantId: req.user!.tenantId,
           id: crypto.randomUUID(),
           ticketNumber: contact.ticketNumber,
           sessionId,
@@ -888,10 +902,11 @@ router.post(
     }
     await prisma.contact.update({
       where: { sessionId_jid: { sessionId, jid: decodedJid } },
-      data: { ticketStatus: 'closed' },
+      data: { tenantId: req.user!.tenantId, ticketStatus: 'closed' },
     })
     await prisma.message.create({
       data: {
+        tenantId: req.user!.tenantId,
         sessionId,
         remoteJid: decodedJid,
         sender: 'system',
@@ -921,6 +936,7 @@ router.post(
       })
     }
     logAudit({
+      tenantId: req.user!.tenantId,
       userId: req.user!.userId,
       userName: req.user!.name,
       userRole: req.user!.role,

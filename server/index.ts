@@ -28,7 +28,7 @@ import {
   markUserOffline,
 } from './utils/socketRoomManager'
 import { assignPendingContactsToAgent } from './utils/autoAssign'
-import { ROLES } from './utils/constants'
+import { DEFAULT_TENANT, ROLES } from './utils/constants'
 
 import authRoutes from './routes/auth.routes'
 import usersRoutes from './routes/users.routes'
@@ -189,6 +189,7 @@ io.use(async (socket, next) => {
       userId: user.id,
       role: user.role,
       name: user.name || 'Unknown',
+      tenantId: user.tenantId || DEFAULT_TENANT.ID,
     }
     next()
   } catch (err) {
@@ -201,10 +202,11 @@ interface SocketUser {
   userId: string
   role: string
   name: string
+  tenantId: string
 }
 
 io.on('connection', (socket) => {
-  const { userId, role, name } = (socket as any).user as SocketUser
+  const { userId, role, name, tenantId } = (socket as any).user as SocketUser
   console.log(
     `[Socket] Connected: ${socket.id} | user=${userId} | role=${role} | name=${name}`
   )
@@ -260,8 +262,9 @@ io.on('connection', (socket) => {
           }
         }
 
-        const result = await sendMessage(sessionId, jid, text)
+        const result = await sendMessage(sessionId, jid, text, tenantId)
         logAudit({
+          tenantId,
           userId,
           userName: name,
           userRole: role,

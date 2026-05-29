@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { BufferJSON, type AuthenticationCreds } from '@whiskeysockets/baileys'
 import { prisma } from '../db'
+import { DEFAULT_TENANT } from '../utils/constants'
 import 'dotenv/config'
 
 const AUTH_DIR = path.join(__dirname, '..', 'auth_sessions')
@@ -63,7 +64,7 @@ async function migrate() {
 
       const now = Math.floor(Date.now() / 1000)
       await prisma.authCreds.create({
-        data: { sessionId, data: serialize(creds), updatedAt: now },
+        data: { tenantId: DEFAULT_TENANT.ID, sessionId, data: serialize(creds), updatedAt: now },
       })
 
       const keyFiles = fs.readdirSync(sessionPath).filter(f => f !== 'creds.json' && f.endsWith('.json'))
@@ -84,8 +85,8 @@ async function migrate() {
 
         await prisma.authKey.upsert({
           where: { sessionId_type_keyId: { sessionId, type, keyId } },
-          create: { sessionId, type, keyId, data: serialize(keyData) },
-          update: { data: serialize(keyData) },
+          create: { tenantId: DEFAULT_TENANT.ID, sessionId, type, keyId, data: serialize(keyData) },
+          update: { tenantId: DEFAULT_TENANT.ID, data: serialize(keyData) },
         })
         keyCount++
       }

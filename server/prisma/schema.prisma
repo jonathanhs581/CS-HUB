@@ -8,21 +8,51 @@ generator client {
   provider = "prisma-client-js"
 }
 
+model Tenant {
+  id        String  @id @default(uuid())
+  name      String
+  slug      String  @unique
+  status    String  @default("active")
+  plan      String? @default("pilot")
+  createdAt Int     @map("created_at")
+  updatedAt Int?    @map("updated_at")
+
+  sessions        Session[]
+  contacts        Contact[]
+  messages        Message[]
+  users           User[]
+  internalNotes   InternalNote[]
+  auditLogs       AuditLog[]
+  cannedResponses CannedResponse[]
+  systemSettings  SystemSetting[]
+  ticketHistory   TicketHistory[]
+  agentStateLogs  AgentStateLog[]
+  authCreds       AuthCreds[]
+  authKeys        AuthKey[]
+
+  @@index([status])
+  @@map("tenants")
+}
+
 model Session {
   id        String   @id
+  tenantId  String?  @map("tenant_id")
   name      String
   status    String   @default("disconnected")
   createdAt DateTime @default(now()) @map("created_at")
 
+  tenant        Tenant?        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   contacts      Contact[]
   messages      Message[]
   internalNotes InternalNote[]
 
+  @@index([tenantId, status])
   @@map("sessions")
 }
 
 model Contact {
   id             Int     @id @default(autoincrement())
+  tenantId       String? @map("tenant_id")
   sessionId      String  @map("session_id")
   jid            String
   name           String? @default("")
@@ -39,6 +69,7 @@ model Contact {
   firstRespondedAt Int?  @map("first_responded_at")
   channel        String? @default("whatsapp")
 
+  tenant       Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   session      Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   assignedUser User?   @relation("AssignedContacts", fields: [assignedTo], references: [id], onDelete: SetNull)
 
@@ -51,11 +82,15 @@ model Contact {
   @@index([sessionId, ticketStatus, lastTimestamp])
   @@index([assignedTo, sessionId, ticketStatus, lastTimestamp])
   @@index([ticketNumber])
+  @@index([tenantId, sessionId, ticketStatus, lastTimestamp])
+  @@index([tenantId, assignedTo, ticketStatus])
+  @@index([tenantId, ticketNumber])
   @@map("contacts")
 }
 
 model Message {
   id            Int     @id @default(autoincrement())
+  tenantId      String? @map("tenant_id")
   sessionId     String  @map("session_id")
   remoteJid     String  @map("remote_jid")
   sender        String? @default("")
@@ -68,32 +103,41 @@ model Message {
   mediaFilename String? @map("media_filename")
   mediaSize     Int?    @map("media_size")
 
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
   @@index([sessionId, remoteJid])
   @@index([sessionId, remoteJid, timestamp])
   @@index([timestamp])
   @@index([isFromMe, timestamp])
+  @@index([tenantId, sessionId, remoteJid, timestamp])
+  @@index([tenantId, timestamp])
   @@map("messages")
 }
 
 model User {
   id           String  @id @default(uuid())
+  tenantId     String? @map("tenant_id")
   clerkUserId  String? @unique @map("clerk_user_id")
   name         String
   email        String  @unique
   role         String  @default("unset")
+  platformRole String? @map("platform_role")
   status       String  @default("offline")
   createdAt    Int     @map("created_at")
 
+  tenant   Tenant?   @relation(fields: [tenantId], references: [id], onDelete: SetNull)
   contacts Contact[] @relation("AssignedContacts")
 
   @@index([role, status])
+  @@index([tenantId, role, status])
+  @@index([platformRole])
   @@map("users")
 }
 
 model InternalNote {
   id            String @id
+  tenantId      String? @map("tenant_id")
   sessionId     String @map("session_id")
   contactJid    String @map("contact_jid")
   note          String
@@ -101,14 +145,17 @@ model InternalNote {
   createdByName String @map("created_by_name")
   createdAt     Int    @map("created_at")
 
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
   @@index([sessionId, contactJid])
+  @@index([tenantId, sessionId, contactJid])
   @@map("internal_notes")
 }
 
 model AuditLog {
   id          String  @id
+  tenantId    String? @map("tenant_id")
   userId      String  @map("user_id")
   userName    String  @map("user_name")
   userRole    String  @map("user_role")
@@ -120,14 +167,19 @@ model AuditLog {
   ipAddress   String? @map("ip_address")
   createdAt   Int     @map("created_at")
 
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+
   @@index([userId])
   @@index([action])
   @@index([createdAt])
+  @@index([tenantId, createdAt])
+  @@index([tenantId, action, createdAt])
   @@map("audit_logs")
 }
 
 model CannedResponse {
   id            String  @id
+  tenantId      String? @map("tenant_id")
   sessionId     String? @map("session_id")
   title         String
   shortcut      String  @unique
@@ -137,21 +189,29 @@ model CannedResponse {
   createdByName String  @map("created_by_name")
   createdAt     Int     @map("created_at")
 
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
   @@index([category])
+  @@index([tenantId, category])
   @@map("canned_responses")
 }
 
 model SystemSetting {
   key       String  @id
+  tenantId  String? @map("tenant_id")
   value     String
   updatedBy String? @map("updated_by")
   updatedAt Int?    @map("updated_at")
 
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, key])
   @@map("system_settings")
 }
 
 model TicketHistory {
   id           String  @id
+  tenantId     String? @map("tenant_id")
   ticketNumber String  @map("ticket_number")
   sessionId    String  @map("session_id")
   jid          String
@@ -163,38 +223,55 @@ model TicketHistory {
   closedBy     String? @map("closed_by")
   closedByName String? @map("closed_by_name")
 
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
   @@index([ticketNumber])
   @@index([sessionId, jid])
   @@index([closedAt])
+  @@index([tenantId, closedAt])
+  @@index([tenantId, sessionId, jid])
+  @@index([tenantId, ticketNumber])
   @@map("ticket_history")
 }
 
 model AgentStateLog {
   id        String @id @default(uuid())
+  tenantId  String? @map("tenant_id")
   userId    String @map("user_id")
   state     String
   changedAt Int    @map("changed_at")
 
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
   @@index([userId, changedAt])
+  @@index([tenantId, userId, changedAt])
   @@map("agent_state_logs")
 }
 
 model AuthCreds {
+  tenantId  String? @map("tenant_id")
   sessionId String @id @map("session_id")
   data      String
   updatedAt Int    @map("updated_at")
 
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, sessionId])
   @@map("auth_creds")
 }
 
 model AuthKey {
   id        Int    @id @default(autoincrement())
+  tenantId  String? @map("tenant_id")
   sessionId String @map("session_id")
   type      String
   keyId     String @map("key_id")
   data      String?
 
+  tenant Tenant? @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
   @@unique([sessionId, type, keyId])
   @@index([sessionId, type])
+  @@index([tenantId, sessionId, type])
   @@map("auth_keys")
 }

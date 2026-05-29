@@ -50,6 +50,7 @@ router.post('/', authMiddleware, requireRole(ROLES.SUPER_ADMIN, ROLES.SUPERVISOR
     const created = await prisma.cannedResponse.create({
       data: {
         id,
+        tenantId: req.user!.tenantId,
         sessionId: session_id || null,
         title: title.trim(),
         shortcut: cleanShortcut,
@@ -62,6 +63,7 @@ router.post('/', authMiddleware, requireRole(ROLES.SUPER_ADMIN, ROLES.SUPERVISOR
     })
 
     logAudit({
+      tenantId: req.user!.tenantId,
       userId: req.user!.userId, userName: req.user!.name, userRole: req.user!.role,
       action: 'knowledge_base_added', targetType: 'canned_response', targetLabel: cleanShortcut,
       ipAddress: getClientIp(req),
@@ -96,6 +98,7 @@ router.patch('/:id', authMiddleware, requireRole(ROLES.SUPER_ADMIN, ROLES.SUPERV
   if (category !== undefined) updateData.category = category
 
   if (Object.keys(updateData).length === 0) return res.status(400).json({ error: 'No fields to update' })
+  updateData.tenantId = target.tenantId || req.user!.tenantId
 
   try {
     const updated = await prisma.cannedResponse.update({
@@ -116,6 +119,7 @@ router.delete('/:id', authMiddleware, requireRole(ROLES.SUPER_ADMIN, ROLES.SUPER
   await prisma.cannedResponse.delete({ where: { id: req.params.id } })
 
   logAudit({
+    tenantId: req.user!.tenantId,
     userId: req.user!.userId, userName: req.user!.name, userRole: req.user!.role,
     action: 'knowledge_base_deleted', targetType: 'canned_response', targetLabel: target.shortcut,
     ipAddress: getClientIp(req),
