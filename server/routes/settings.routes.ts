@@ -8,7 +8,10 @@ const router = Router()
 
 router.get('/', authMiddleware, requireRole('super_admin'), async (req, res) => {
   try {
-    const rows = await prisma.systemSetting.findMany({ select: { key: true, value: true } })
+    const rows = await prisma.systemSetting.findMany({
+      where: { tenantId: req.user!.tenantId },
+      select: { key: true, value: true },
+    })
     const result: Record<string, any> = {}
     for (const row of rows) {
       const numVal = Number(row.value)
@@ -25,8 +28,12 @@ router.get('/', authMiddleware, requireRole('super_admin'), async (req, res) => 
 
 router.get('/sla', authMiddleware, requireApprovedRole(ROLES.SUPER_ADMIN, ROLES.SUPERVISOR, ROLES.AGENT), async (req, res) => {
   try {
-    const yellow = await prisma.systemSetting.findUnique({ where: { key: 'sla_yellow_mins' } })
-    const red = await prisma.systemSetting.findUnique({ where: { key: 'sla_red_mins' } })
+    const yellow = await prisma.systemSetting.findFirst({
+      where: { tenantId: req.user!.tenantId, key: 'sla_yellow_mins' },
+    })
+    const red = await prisma.systemSetting.findFirst({
+      where: { tenantId: req.user!.tenantId, key: 'sla_red_mins' },
+    })
     res.json({
       sla_yellow_mins: parseInt(yellow?.value || '15'),
       sla_red_mins: parseInt(red?.value || '60'),
@@ -48,17 +55,17 @@ router.patch('/', authMiddleware, requireRole('super_admin'), async (req, res) =
       const v = parseInt(max_tickets_per_agent)
       if (isNaN(v) || v < 1 || v > 100) return res.status(400).json({ error: 'max_tickets_per_agent must be 1-100' })
       updates.push(prisma.systemSetting.upsert({
-        where: { key: 'max_tickets_per_agent' },
+        where: { tenantId_key: { tenantId: req.user!.tenantId, key: 'max_tickets_per_agent' } },
         create: { key: 'max_tickets_per_agent', tenantId: req.user!.tenantId, value: String(v), updatedBy: req.user!.userId, updatedAt: now },
-        update: { tenantId: req.user!.tenantId, value: String(v), updatedBy: req.user!.userId, updatedAt: now },
+        update: { value: String(v), updatedBy: req.user!.userId, updatedAt: now },
       }))
     }
 
     if (auto_assign_enabled !== undefined) {
       updates.push(prisma.systemSetting.upsert({
-        where: { key: 'auto_assign_enabled' },
+        where: { tenantId_key: { tenantId: req.user!.tenantId, key: 'auto_assign_enabled' } },
         create: { key: 'auto_assign_enabled', tenantId: req.user!.tenantId, value: auto_assign_enabled ? 'true' : 'false', updatedBy: req.user!.userId, updatedAt: now },
-        update: { tenantId: req.user!.tenantId, value: auto_assign_enabled ? 'true' : 'false', updatedBy: req.user!.userId, updatedAt: now },
+        update: { value: auto_assign_enabled ? 'true' : 'false', updatedBy: req.user!.userId, updatedAt: now },
       }))
     }
 
@@ -66,9 +73,9 @@ router.patch('/', authMiddleware, requireRole('super_admin'), async (req, res) =
       const v = parseInt(sla_yellow_mins)
       if (isNaN(v) || v < 1 || v > 1440) return res.status(400).json({ error: 'sla_yellow_mins must be 1-1440' })
       updates.push(prisma.systemSetting.upsert({
-        where: { key: 'sla_yellow_mins' },
+        where: { tenantId_key: { tenantId: req.user!.tenantId, key: 'sla_yellow_mins' } },
         create: { key: 'sla_yellow_mins', tenantId: req.user!.tenantId, value: String(v), updatedBy: req.user!.userId, updatedAt: now },
-        update: { tenantId: req.user!.tenantId, value: String(v), updatedBy: req.user!.userId, updatedAt: now },
+        update: { value: String(v), updatedBy: req.user!.userId, updatedAt: now },
       }))
     }
 
@@ -76,15 +83,18 @@ router.patch('/', authMiddleware, requireRole('super_admin'), async (req, res) =
       const v = parseInt(sla_red_mins)
       if (isNaN(v) || v < 1 || v > 1440) return res.status(400).json({ error: 'sla_red_mins must be 1-1440' })
       updates.push(prisma.systemSetting.upsert({
-        where: { key: 'sla_red_mins' },
+        where: { tenantId_key: { tenantId: req.user!.tenantId, key: 'sla_red_mins' } },
         create: { key: 'sla_red_mins', tenantId: req.user!.tenantId, value: String(v), updatedBy: req.user!.userId, updatedAt: now },
-        update: { tenantId: req.user!.tenantId, value: String(v), updatedBy: req.user!.userId, updatedAt: now },
+        update: { value: String(v), updatedBy: req.user!.userId, updatedAt: now },
       }))
     }
 
     if (updates.length > 0) await prisma.$transaction(updates)
 
-    const rows = await prisma.systemSetting.findMany({ select: { key: true, value: true } })
+    const rows = await prisma.systemSetting.findMany({
+      where: { tenantId: req.user!.tenantId },
+      select: { key: true, value: true },
+    })
     const result: Record<string, any> = {}
     for (const row of rows) {
       const numVal = Number(row.value)
@@ -101,16 +111,20 @@ router.patch('/', authMiddleware, requireRole('super_admin'), async (req, res) =
 
 router.get('/agents/workload', authMiddleware, requireRole('super_admin', 'supervisor'), async (req, res) => {
   try {
-    const maxSetting = await prisma.systemSetting.findUnique({ where: { key: 'max_tickets_per_agent' } })
+    const maxSetting = await prisma.systemSetting.findFirst({
+      where: { tenantId: req.user!.tenantId, key: 'max_tickets_per_agent' },
+    })
     const maxTickets = parseInt(maxSetting?.value || '20')
 
-    const unassigned_count = await prisma.contact.count({ where: { assignedTo: null } })
+    const unassigned_count = await prisma.contact.count({
+      where: { tenantId: req.user!.tenantId, assignedTo: null },
+    })
 
     const agents = await prisma.user.findMany({
-      where: { role: 'agent' },
+      where: { tenantId: req.user!.tenantId, role: 'agent' },
       select: {
         id: true, name: true, status: true,
-        _count: { select: { contacts: true } },
+        _count: { select: { contacts: { where: { tenantId: req.user!.tenantId } } } },
       },
       orderBy: { name: 'asc' },
     })

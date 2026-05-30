@@ -38,6 +38,7 @@ router.get(
   requireRole('super_admin'),
   asyncHandler(async (req, res) => {
     const users = await prisma.user.findMany({
+      where: { tenantId: req.user!.tenantId },
       select: {
         id: true,
         clerkUserId: true,
@@ -59,7 +60,11 @@ router.get(
   requireRole('super_admin', 'supervisor', 'agent'),
   asyncHandler(async (req, res) => {
     const agents = await prisma.user.findMany({
-      where: { role: 'agent', status: { not: 'invited' } },
+      where: {
+        tenantId: req.user!.tenantId,
+        role: 'agent',
+        status: { not: 'invited' },
+      },
       select: { id: true, name: true, status: true },
       orderBy: { name: 'asc' },
     })
@@ -168,7 +173,8 @@ router.patch(
     }
 
     const target = await prisma.user.findUnique({ where: { id } })
-    if (!target) return res.status(404).json({ error: 'User not found' })
+    if (!target || target.tenantId !== req.user!.tenantId)
+      return res.status(404).json({ error: 'User not found' })
 
     if (role && id === req.user!.userId) {
       return res.status(400).json({ error: 'Cannot change your own role' })
@@ -253,11 +259,12 @@ router.delete(
       return res.status(400).json({ error: 'Cannot delete your own account' })
     }
     const target = await prisma.user.findUnique({ where: { id } })
-    if (!target) return res.status(404).json({ error: 'User not found' })
+    if (!target || target.tenantId !== req.user!.tenantId)
+      return res.status(404).json({ error: 'User not found' })
 
     if (target.role === 'super_admin') {
       const superAdminCount = await prisma.user.count({
-        where: { role: 'super_admin' },
+        where: { tenantId: req.user!.tenantId, role: 'super_admin' },
       })
       if (superAdminCount <= 1) {
         return res

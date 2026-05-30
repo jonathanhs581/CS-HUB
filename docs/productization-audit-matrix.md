@@ -731,29 +731,32 @@ Implemented default tenant:
 - `00000000-0000-0000-0000-000000000001`
 - slug: `default`
 
-Still intentionally not solved in Migration 3:
+Still intentionally not solved after tenant write-path migration:
 
-1. Read paths are not fully filtered by tenant.
-2. Socket event rooms are not yet tenant-isolated.
-3. `CannedResponse.shortcut` is still globally unique.
-4. `Contact.ticketNumber` is still globally unique.
-5. Auth storage lookup/delete helpers are not yet tenant-required.
+1. Socket event rooms are not yet tenant-isolated.
+2. `CannedResponse.shortcut` is still globally unique.
+3. `Contact.ticketNumber` is still globally unique.
+4. Auth storage lookup/delete helpers are not yet tenant-required.
+5. Real integration tests for cross-tenant isolation are still required before external onboarding.
 
-Migration 4 Slice 1 status:
+Migration 4 HTTP read-path status:
 
 1. Core `sessions.routes.ts` reads and direct contact/message/note/ticket search access are tenant-scoped.
 2. `media.routes.ts` media lookup is tenant-scoped.
 3. `monitoring.routes.ts` activity feed and reset-unread write are tenant-scoped.
 4. `dashboard.routes.ts` CSV export is tenant-scoped.
-5. Remaining read paths still need review: users, canned responses, settings, audit logs, monitoring overview/agents/queue, dashboard summary, and socket event delivery.
+5. `users.routes.ts`, `canned.routes.ts`, and `audit.routes.ts` are tenant-scoped for reads and ownership-sensitive mutations.
+6. `monitoring.routes.ts` overview/agents/queue and `dashboard.routes.ts` summary aggregates are tenant-scoped.
+7. `settings.routes.ts` and runtime setting consumers now use per-tenant `SystemSetting` rows keyed by `(tenantId, key)`.
+8. Remaining Migration 4 work is socket event delivery isolation and real integration tests.
 
 #### Migration 4: Read Path Tenant-Scoped
 
 Code changes:
 
-1. Core reads filter by `tenantId`.
+1. HTTP reads filter by `tenantId`.
 2. Route ownership matrix checklist passes.
-3. Socket event ownership matrix checklist passes.
+3. Socket event ownership matrix checklist remains pending.
 
 Validation:
 

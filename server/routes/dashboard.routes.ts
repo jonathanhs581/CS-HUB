@@ -34,8 +34,11 @@ router.get('/summary', asyncHandler(async (req, res) => {
   const channelFilter = channel && channel !== 'all' ? { channel } : {}
 
   const slaSettings = await prisma.systemSetting.findMany({
-    where: { key: { in: ['sla_red_mins', 'sla_yellow_mins'] } } },
-  )
+    where: {
+      tenantId: req.user!.tenantId,
+      key: { in: ['sla_red_mins', 'sla_yellow_mins'] },
+    },
+  })
   const slaRedMins = parseInt(slaSettings.find(s => s.key === 'sla_red_mins')?.value) || 60
   const slaYellowMins = parseInt(slaSettings.find(s => s.key === 'sla_yellow_mins')?.value) || 15
   const nowTs = Math.floor(Date.now() / 1000)
@@ -56,10 +59,11 @@ router.get('/summary', asyncHandler(async (req, res) => {
     agentClosedCounts,
   ] = await Promise.all([
     prisma.contact.count({
-      where: { assignedTo: null, ticketStatus: 'open', ...channelFilter },
+      where: { tenantId: req.user!.tenantId, assignedTo: null, ticketStatus: 'open', ...channelFilter },
     }),
     prisma.contact.count({
       where: {
+        tenantId: req.user!.tenantId,
         ticketStatus: 'open',
         firstRespondedAt: null,
         ticketOpenedAt: { lt: slaRedThreshold, not: null },
@@ -68,6 +72,7 @@ router.get('/summary', asyncHandler(async (req, res) => {
     }),
     prisma.contact.count({
       where: {
+        tenantId: req.user!.tenantId,
         ticketStatus: 'open',
         firstRespondedAt: null,
         ticketOpenedAt: { lt: slaYellowThreshold, gte: slaRedThreshold, not: null },
@@ -76,6 +81,7 @@ router.get('/summary', asyncHandler(async (req, res) => {
     }),
     prisma.contact.findMany({
       where: {
+        tenantId: req.user!.tenantId,
         firstRespondedAt: { not: null },
         ticketOpenedAt: { not: null, gte: startTs, lt: endTs },
         ...channelFilter,
@@ -84,6 +90,7 @@ router.get('/summary', asyncHandler(async (req, res) => {
     }),
     prisma.contact.findMany({
       where: {
+        tenantId: req.user!.tenantId,
         firstRespondedAt: { not: null },
         ticketOpenedAt: { not: null, gte: yesterdayStart, lt: yesterdayEnd },
         ...channelFilter,
@@ -91,24 +98,25 @@ router.get('/summary', asyncHandler(async (req, res) => {
       select: { ticketOpenedAt: true, firstRespondedAt: true },
     }),
     prisma.user.findMany({
-      where: { role: 'agent' },
+      where: { tenantId: req.user!.tenantId, role: 'agent' },
       select: { id: true, name: true, status: true },
     }),
     prisma.$queryRaw<Array<{ hour: number; count: number }>>`
       SELECT EXTRACT(HOUR FROM to_timestamp(timestamp))::int AS hour, COUNT(*)::int AS count
       FROM messages
-      WHERE is_from_me = 0 AND timestamp >= ${startTs} AND timestamp < ${endTs}
+      WHERE tenant_id = ${req.user!.tenantId} AND is_from_me = 0 AND timestamp >= ${startTs} AND timestamp < ${endTs}
       GROUP BY hour ORDER BY hour
     `,
     prisma.contact.count({
-      where: { ticketStatus: 'open', ...channelFilter },
+      where: { tenantId: req.user!.tenantId, ticketStatus: 'open', ...channelFilter },
     }),
     prisma.ticketHistory.count({
-      where: { closedAt: { gte: startTs, lt: endTs } },
+      where: { tenantId: req.user!.tenantId, closedAt: { gte: startTs, lt: endTs } },
     }),
     prisma.contact.groupBy({
       by: ['assignedTo'],
       where: {
+        tenantId: req.user!.tenantId,
         assignedTo: { not: null },
         ticketStatus: 'open',
         ...channelFilter,
@@ -117,7 +125,7 @@ router.get('/summary', asyncHandler(async (req, res) => {
     }),
     prisma.auditLog.groupBy({
       by: ['userId'],
-      where: { action: 'ticket_closed' },
+      where: { tenantId: req.user!.tenantId, action: 'ticket_closed' },
       _count: { _all: true },
     }),
   ])
@@ -161,6 +169,7 @@ router.get('/summary', asyncHandler(async (req, res) => {
   const agentIds = allAgents.map(a => a.id)
   const agentFRTData = await prisma.contact.findMany({
     where: {
+      tenantId: req.user!.tenantId,
       assignedTo: { in: agentIds },
       firstRespondedAt: { not: null },
       ticketOpenedAt: { not: null },

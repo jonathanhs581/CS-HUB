@@ -10,12 +10,27 @@ import { ROLES, LIMITS } from '../utils/constants'
 
 const router = Router()
 
+async function verifyTenantSession(sessionId: string | null | undefined, tenantId: string) {
+  if (!sessionId) return true
+  const session = await prisma.session.findUnique({
+    where: { id: sessionId },
+    select: { tenantId: true },
+  })
+  return session?.tenantId === tenantId
+}
+
 router.get('/', authMiddleware, requireApprovedRole(ROLES.SUPER_ADMIN, ROLES.SUPERVISOR, ROLES.AGENT), asyncHandler(async (req, res) => {
   const { sessionId } = req.query as { sessionId?: string }
-  let whereClause: any = {}
+  let whereClause: any = { tenantId: req.user!.tenantId }
 
   if (sessionId) {
-    whereClause = { OR: [{ sessionId: null }, { sessionId }] }
+    if (!(await verifyTenantSession(sessionId, req.user!.tenantId))) {
+      return res.json([])
+    }
+    whereClause = {
+      tenantId: req.user!.tenantId,
+      OR: [{ sessionId: null }, { sessionId }],
+    }
   }
 
   const rows = await prisma.cannedResponse.findMany({
@@ -45,6 +60,9 @@ router.post('/', authMiddleware, requireRole(ROLES.SUPER_ADMIN, ROLES.SUPERVISOR
   const cleanShortcut = shortcut.trim()
   const id = crypto.randomUUID()
   const now = Math.floor(Date.now() / 1000)
+  if (!(await verifyTenantSession(session_id, req.user!.tenantId))) {
+    return res.status(404).json({ error: 'Session not found' })
+  }
 
   try {
     const created = await prisma.cannedResponse.create({
@@ -79,7 +97,8 @@ router.post('/', authMiddleware, requireRole(ROLES.SUPER_ADMIN, ROLES.SUPERVISOR
 router.patch('/:id', authMiddleware, requireRole(ROLES.SUPER_ADMIN, ROLES.SUPERVISOR), asyncHandler(async (req, res) => {
   const { id } = req.params
   const target = await prisma.cannedResponse.findUnique({ where: { id } })
-  if (!target) return res.status(404).json({ error: 'Canned response not found' })
+  if (!target || target.tenantId !== req.user!.tenantId)
+    return res.status(404).json({ error: 'Canned response not found' })
 
   const { title, shortcut, content, category } = req.body as any
 
@@ -98,6 +117,9 @@ router.patch('/:id', authMiddleware, requireRole(ROLES.SUPER_ADMIN, ROLES.SUPERV
   if (category !== undefined) updateData.category = category
 
   if (Object.keys(updateData).length === 0) return res.status(400).json({ error: 'No fields to update' })
+  if (updateData.sessionId && !(await verifyTenantSession(updateData.sessionId, req.user!.tenantId))) {
+    return res.status(404).json({ error: 'Session not found' })
+  }
   updateData.tenantId = target.tenantId || req.user!.tenantId
 
   try {
@@ -114,7 +136,8 @@ router.patch('/:id', authMiddleware, requireRole(ROLES.SUPER_ADMIN, ROLES.SUPERV
 
 router.delete('/:id', authMiddleware, requireRole(ROLES.SUPER_ADMIN, ROLES.SUPERVISOR), asyncHandler(async (req, res) => {
   const target = await prisma.cannedResponse.findUnique({ where: { id: req.params.id } })
-  if (!target) return res.status(404).json({ error: 'Canned response not found' })
+  if (!target || target.tenantId !== req.user!.tenantId)
+    return res.status(404).json({ error: 'Canned response not found' })
 
   await prisma.cannedResponse.delete({ where: { id: req.params.id } })
 

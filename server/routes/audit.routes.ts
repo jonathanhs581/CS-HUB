@@ -16,7 +16,7 @@ router.get('/', authMiddleware, requireRole(ROLES.SUPER_ADMIN), asyncHandler(asy
   )
   const offset = (page - 1) * limit
 
-  const whereClause: any = {}
+  const whereClause: any = { tenantId: req.user!.tenantId }
 
   if (req.query.action && req.query.action !== 'All Actions') {
     whereClause.action = req.query.action
@@ -51,6 +51,7 @@ router.get('/', authMiddleware, requireRole(ROLES.SUPER_ADMIN), asyncHandler(asy
 
 router.get('/actions', authMiddleware, requireRole(ROLES.SUPER_ADMIN), asyncHandler(async (req, res) => {
   const actions = await prisma.auditLog.findMany({
+    where: { tenantId: req.user!.tenantId },
     select: { action: true },
     distinct: ['action'],
     orderBy: { action: 'asc' },

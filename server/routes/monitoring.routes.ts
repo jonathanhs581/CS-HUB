@@ -35,26 +35,27 @@ router.get('/overview', asyncHandler(async (req, res) => {
     sessions,
   ] = await Promise.all([
     prisma.user.findMany({
-      where: { role: 'agent' },
+      where: { tenantId: req.user!.tenantId, role: 'agent' },
       select: { id: true, status: true },
     }),
     prisma.message.count({
-      where: { timestamp: { gte: tsToday } },
+      where: { tenantId: req.user!.tenantId, timestamp: { gte: tsToday } },
     }),
     prisma.auditLog.count({
-      where: { action: 'ticket_closed', createdAt: { gte: tsToday } },
+      where: { tenantId: req.user!.tenantId, action: 'ticket_closed', createdAt: { gte: tsToday } },
     }),
     prisma.contact.aggregate({
-      where: { unreadCount: { gt: 0 }, ...rc },
+      where: { tenantId: req.user!.tenantId, unreadCount: { gt: 0 }, ...rc },
       _sum: { unreadCount: true },
     }),
     prisma.contact.count({
-      where: { assignedTo: null, ticketStatus: 'open', ...rc },
+      where: { tenantId: req.user!.tenantId, assignedTo: null, ticketStatus: 'open', ...rc },
     }),
     prisma.contact.count({
-      where: { tag: 'urgent', ticketStatus: 'open', ...rc },
+      where: { tenantId: req.user!.tenantId, tag: 'urgent', ticketStatus: 'open', ...rc },
     }),
     prisma.session.findMany({
+      where: { tenantId: req.user!.tenantId },
       select: {
         id: true, name: true, status: true,
         _count: { select: { contacts: true } },
@@ -70,7 +71,7 @@ router.get('/overview', asyncHandler(async (req, res) => {
 
   const sessionUnreads = await prisma.contact.groupBy({
     by: ['sessionId'],
-    where: { unreadCount: { gt: 0 } },
+    where: { tenantId: req.user!.tenantId, unreadCount: { gt: 0 } },
     _sum: { unreadCount: true },
   })
   const unreadMap = Object.fromEntries(sessionUnreads.map(s => [s.sessionId, s._sum.unreadCount || 0]))
@@ -92,38 +93,40 @@ router.get('/overview', asyncHandler(async (req, res) => {
 
 router.get('/agents', asyncHandler(async (req, res) => {
   const agents = await prisma.user.findMany({
-    where: { role: 'agent' },
+    where: { tenantId: req.user!.tenantId, role: 'agent' },
     select: { id: true, name: true, status: true },
   })
 
   const agentIds = agents.map(a => a.id)
 
   const [maxSetting, ticketCounts, closedCounts, lastActivities, latestStateLogs, allTopTickets] = await Promise.all([
-    prisma.systemSetting.findUnique({ where: { key: 'max_tickets_per_agent' } }),
+    prisma.systemSetting.findFirst({
+      where: { tenantId: req.user!.tenantId, key: 'max_tickets_per_agent' },
+    }),
     prisma.contact.groupBy({
       by: ['assignedTo'],
-      where: { assignedTo: { in: agentIds }, ticketStatus: 'open' },
+      where: { tenantId: req.user!.tenantId, assignedTo: { in: agentIds }, ticketStatus: 'open' },
       _count: { _all: true },
       _sum: { unreadCount: true },
     }),
     prisma.auditLog.groupBy({
       by: ['userId'],
-      where: { action: 'ticket_closed', userId: { in: agentIds } },
+      where: { tenantId: req.user!.tenantId, action: 'ticket_closed', userId: { in: agentIds } },
       _count: { _all: true },
     }),
     prisma.auditLog.groupBy({
       by: ['userId'],
-      where: { action: 'message_sent', userId: { in: agentIds } },
+      where: { tenantId: req.user!.tenantId, action: 'message_sent', userId: { in: agentIds } },
       _max: { createdAt: true },
     }),
     prisma.agentStateLog.findMany({
-      where: { userId: { in: agentIds } },
+      where: { tenantId: req.user!.tenantId, userId: { in: agentIds } },
       orderBy: { changedAt: 'desc' },
       select: { userId: true, changedAt: true },
     }),
     Promise.all(agentIds.map(agentId =>
       prisma.contact.findMany({
-        where: { assignedTo: agentId, ticketStatus: 'open' },
+        where: { tenantId: req.user!.tenantId, assignedTo: agentId, ticketStatus: 'open' },
         include: { session: { select: { name: true } } },
         orderBy: { lastTimestamp: 'desc' },
         take: 5,
@@ -173,7 +176,7 @@ router.get('/queue', asyncHandler(async (req, res) => {
   const limit = Math.min(100, Math.max(1, parseInt(req.query.limit as string) || 50))
   const skip = (page - 1) * limit
 
-  const whereClause: any = { assignedTo: null, ticketStatus: 'open', ...rc }
+  const whereClause: any = { tenantId: req.user!.tenantId, assignedTo: null, ticketStatus: 'open', ...rc }
 
   const [total, queue] = await Promise.all([
     prisma.contact.count({ where: whereClause }),

@@ -18,7 +18,9 @@ interface AvailableAgent {
 
 async function getAvailableAgent(tenantId: string = DEFAULT_TENANT.ID): Promise<AvailableAgent | null> {
   const effectiveTenantId = tenantId || DEFAULT_TENANT.ID
-  const maxSetting = await prisma.systemSetting.findUnique({ where: { key: 'max_tickets_per_agent' } })
+  const maxSetting = await prisma.systemSetting.findFirst({
+    where: { tenantId: effectiveTenantId, key: 'max_tickets_per_agent' },
+  })
   const maxTickets = parseInt(maxSetting?.value || '20')
 
   const onlineAgentIds = await getOnlineAgentIds()
@@ -70,7 +72,9 @@ async function getAvailableAgent(tenantId: string = DEFAULT_TENANT.ID): Promise<
 export async function autoAssignContact(sessionId: string, jid: string, io: Server, tenantId: string = DEFAULT_TENANT.ID) {
   const effectiveTenantId = tenantId || DEFAULT_TENANT.ID
   try {
-    const setting = await prisma.systemSetting.findUnique({ where: { key: 'auto_assign_enabled' } })
+    const setting = await prisma.systemSetting.findFirst({
+      where: { tenantId: effectiveTenantId, key: 'auto_assign_enabled' },
+    })
     if (!setting || setting.value !== 'true') {
       console.log(`[AutoAssign] ℹ️  Skipped: auto_assign_enabled != 'true'`)
       return
@@ -136,16 +140,20 @@ export async function autoAssignContact(sessionId: string, jid: string, io: Serv
 
 export async function assignPendingContactsToAgent(agentId: string, io: Server) {
   try {
-    const setting = await prisma.systemSetting.findUnique({ where: { key: 'auto_assign_enabled' } })
+    const agent = await prisma.user.findUnique({ where: { id: agentId } })
+    const agentTenantId = agent?.tenantId || DEFAULT_TENANT.ID
+    const setting = await prisma.systemSetting.findFirst({
+      where: { tenantId: agentTenantId, key: 'auto_assign_enabled' },
+    })
     if (setting?.value !== 'true') {
       console.log(`[AutoAssign:Online] ℹ️  Skipped: auto_assign_enabled is not 'true'`)
       return
     }
 
-    const maxSetting = await prisma.systemSetting.findUnique({ where: { key: 'max_tickets_per_agent' } })
+    const maxSetting = await prisma.systemSetting.findFirst({
+      where: { tenantId: agentTenantId, key: 'max_tickets_per_agent' },
+    })
     const maxTickets = parseInt(maxSetting?.value || '20')
-    const agent = await prisma.user.findUnique({ where: { id: agentId } })
-    const agentTenantId = agent?.tenantId || DEFAULT_TENANT.ID
 
     const currentCount = await prisma.contact.count({
       where: {

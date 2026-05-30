@@ -87,7 +87,9 @@ async function seedDefaultCannedResponses() {
 }
 
 async function seedSystemSettings() {
-  const currentSettings = await prisma.systemSetting.findMany()
+  const currentSettings = await prisma.systemSetting.findMany({
+    where: { tenantId: DEFAULT_TENANT.ID },
+  })
   const existingKeys = currentSettings.map(s => s.key)
 
   const seedTimestamp = Math.floor(Date.now() / 1000)

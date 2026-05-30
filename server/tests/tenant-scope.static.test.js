@@ -105,16 +105,16 @@ describe('tenant productization guardrails', () => {
     }
   })
 
-  test('Migration 4 data-bleed risk remains explicitly documented', () => {
+  test('remaining Migration 4 gates are explicitly documented', () => {
     const auditMatrix = readRepo('docs/productization-audit-matrix.md')
     const enginePlan = readRepo('docs/productization-engine-plan.md')
 
-    expect(auditMatrix).toContain('Still intentionally not solved in Migration 3')
-    expect(auditMatrix).toContain('Read paths are not fully filtered by tenant')
+    expect(auditMatrix).toContain('Still intentionally not solved after tenant write-path migration')
+    expect(auditMatrix).toContain('HTTP read-path status')
     expect(auditMatrix).toContain('Socket event rooms are not yet tenant-isolated')
     expect(auditMatrix).toContain('Migration 4 must not be considered complete without automated integration tests')
 
-    expect(enginePlan).toContain('Step 6 is partially implemented for core sessions/contact/message/media reads')
+    expect(enginePlan).toContain('Step 6 is implemented for HTTP tenant-owned reads and aggregate endpoints')
     expect(enginePlan).toContain('Do not onboard external tenants until read-path and socket-event isolation tests pass')
   })
 
@@ -144,5 +144,46 @@ describe('tenant productization guardrails', () => {
     expect(dashboardRoute).toContain('where: { tenantId: req.user!.tenantId },')
     expect(dashboardRoute).toContain('tenantId: req.user!.tenantId,\n      ticketOpenedAt:')
     expect(dashboardRoute).toContain('tenantId: req.user!.tenantId,\n      openedAt:')
+  })
+
+  test('Migration 4 slice 2 scopes peripheral, aggregate, and settings reads', () => {
+    const schema = readServer('prisma/schema.prisma')
+    const usersRoute = readServer('routes/users.routes.ts')
+    const cannedRoute = readServer('routes/canned.routes.ts')
+    const auditRoute = readServer('routes/audit.routes.ts')
+    const monitoringRoute = readServer('routes/monitoring.routes.ts')
+    const dashboardRoute = readServer('routes/dashboard.routes.ts')
+    const settingsRoute = readServer('routes/settings.routes.ts')
+    const autoAssign = readServer('utils/autoAssign.ts')
+
+    expect(schema).toContain('id        String  @id @default(uuid())')
+    expect(schema).toContain('@@unique([tenantId, key])')
+
+    expect(usersRoute).toContain('where: { tenantId: req.user!.tenantId }')
+    expect(usersRoute).toContain('target.tenantId !== req.user!.tenantId')
+    expect(usersRoute).toContain("where: { tenantId: req.user!.tenantId, role: 'super_admin' }")
+
+    expect(cannedRoute).toContain('verifyTenantSession')
+    expect(cannedRoute).toContain('let whereClause: any = { tenantId: req.user!.tenantId }')
+    expect(cannedRoute).toContain('target.tenantId !== req.user!.tenantId')
+
+    expect(auditRoute).toContain('const whereClause: any = { tenantId: req.user!.tenantId }')
+    expect(auditRoute).toContain('where: { tenantId: req.user!.tenantId }')
+
+    expect(monitoringRoute).toContain("where: { tenantId: req.user!.tenantId, role: 'agent' }")
+    expect(monitoringRoute).toContain("where: { tenantId: req.user!.tenantId, key: 'max_tickets_per_agent' }")
+    expect(monitoringRoute).toContain("const whereClause: any = { tenantId: req.user!.tenantId, assignedTo: null, ticketStatus: 'open', ...rc }")
+
+    expect(dashboardRoute).toContain("tenantId: req.user!.tenantId,\n      key: { in: ['sla_red_mins', 'sla_yellow_mins'] },")
+    expect(dashboardRoute).toContain('WHERE tenant_id = ${req.user!.tenantId}')
+
+    expect(settingsRoute).toContain('where: { tenantId: req.user!.tenantId }')
+    expect(settingsRoute).toContain('tenantId_key: { tenantId: req.user!.tenantId')
+    expect(settingsRoute).toContain("where: { tenantId: req.user!.tenantId, key: 'max_tickets_per_agent' }")
+    expect(settingsRoute).toContain("where: { tenantId: req.user!.tenantId, assignedTo: null }")
+
+    expect(autoAssign).toContain("where: { tenantId: effectiveTenantId, key: 'max_tickets_per_agent' }")
+    expect(autoAssign).toContain("where: { tenantId: effectiveTenantId, key: 'auto_assign_enabled' }")
+    expect(autoAssign).toContain("where: { tenantId: agentTenantId, key: 'auto_assign_enabled' }")
   })
 })
