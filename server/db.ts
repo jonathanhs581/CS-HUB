@@ -38,20 +38,32 @@ async function ensureDefaultTenantBackfill() {
     update: {},
   })
 
-  await prisma.$transaction([
-    prisma.session.updateMany({ where: { tenantId: null }, data: { tenantId: DEFAULT_TENANT.ID } }),
-    prisma.contact.updateMany({ where: { tenantId: null }, data: { tenantId: DEFAULT_TENANT.ID } }),
-    prisma.message.updateMany({ where: { tenantId: null }, data: { tenantId: DEFAULT_TENANT.ID } }),
-    prisma.user.updateMany({ where: { tenantId: null }, data: { tenantId: DEFAULT_TENANT.ID } }),
-    prisma.internalNote.updateMany({ where: { tenantId: null }, data: { tenantId: DEFAULT_TENANT.ID } }),
-    prisma.auditLog.updateMany({ where: { tenantId: null }, data: { tenantId: DEFAULT_TENANT.ID } }),
-    prisma.cannedResponse.updateMany({ where: { tenantId: null }, data: { tenantId: DEFAULT_TENANT.ID } }),
-    prisma.systemSetting.updateMany({ where: { tenantId: null }, data: { tenantId: DEFAULT_TENANT.ID } }),
-    prisma.ticketHistory.updateMany({ where: { tenantId: null }, data: { tenantId: DEFAULT_TENANT.ID } }),
-    prisma.agentStateLog.updateMany({ where: { tenantId: null }, data: { tenantId: DEFAULT_TENANT.ID } }),
-    prisma.authCreds.updateMany({ where: { tenantId: null }, data: { tenantId: DEFAULT_TENANT.ID } }),
-    prisma.authKey.updateMany({ where: { tenantId: null }, data: { tenantId: DEFAULT_TENANT.ID } }),
-  ])
+  const backfillModels: any[] = [
+    prisma.session,
+    prisma.contact,
+    prisma.message,
+    prisma.user,
+    prisma.internalNote,
+    prisma.auditLog,
+    prisma.cannedResponse,
+    prisma.systemSetting,
+    prisma.ticketHistory,
+    prisma.agentStateLog,
+    prisma.authCreds,
+    prisma.authKey,
+  ]
+
+  const backfills: any[] = []
+  for (const model of backfillModels) {
+    const count = await model.count({ where: { tenantId: null } })
+    if (count > 0) {
+      backfills.push(model.updateMany({ where: { tenantId: null }, data: { tenantId: DEFAULT_TENANT.ID } }))
+    }
+  }
+
+  if (backfills.length > 0) {
+    await prisma.$transaction(backfills)
+  }
 }
 
 async function seedDefaultCannedResponses() {
@@ -131,6 +143,14 @@ async function seedDefaultAdmin() {
 
 async function migrateIndonesianTags() {
   const tagMap: Record<string, string> = { 'teknis': 'technical', 'komplain': 'complaint', 'umum': 'general' }
+  const legacyValues = Object.keys(tagMap)
+  const [legacyContactCount, legacyCannedCount] = await Promise.all([
+    prisma.contact.count({ where: { tag: { in: legacyValues } } }),
+    prisma.cannedResponse.count({ where: { category: { in: legacyValues } } }),
+  ])
+
+  if (legacyContactCount === 0 && legacyCannedCount === 0) return
+
   let migrated = 0
 
   for (const [oldVal, newVal] of Object.entries(tagMap)) {

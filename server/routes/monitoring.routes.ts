@@ -99,7 +99,7 @@ router.get('/agents', asyncHandler(async (req, res) => {
 
   const agentIds = agents.map(a => a.id)
 
-  const [maxSetting, ticketCounts, closedCounts, lastActivities, latestStateLogs, allTopTickets] = await Promise.all([
+  const [maxSetting, ticketCounts, closedCounts, lastActivities, latestStateLogs, topTickets] = await Promise.all([
     prisma.systemSetting.findFirst({
       where: { tenantId: req.user!.tenantId, key: 'max_tickets_per_agent' },
     }),
@@ -124,14 +124,11 @@ router.get('/agents', asyncHandler(async (req, res) => {
       orderBy: { changedAt: 'desc' },
       select: { userId: true, changedAt: true },
     }),
-    Promise.all(agentIds.map(agentId =>
-      prisma.contact.findMany({
-        where: { tenantId: req.user!.tenantId, assignedTo: agentId, ticketStatus: 'open' },
-        include: { session: { select: { name: true } } },
-        orderBy: { lastTimestamp: 'desc' },
-        take: 5,
-      }),
-    )),
+    prisma.contact.findMany({
+      where: { tenantId: req.user!.tenantId, assignedTo: { in: agentIds }, ticketStatus: 'open' },
+      include: { session: { select: { name: true } } },
+      orderBy: [{ assignedTo: 'asc' }, { lastTimestamp: 'desc' }],
+    }),
   ])
 
   const ticketMap = Object.fromEntries(ticketCounts.map(tc => [tc.assignedTo, tc]))
@@ -144,8 +141,17 @@ router.get('/agents', asyncHandler(async (req, res) => {
       stateChangeMap[log.userId] = log.changedAt
     }
   }
+  const topTicketsByAgent = new Map<string, typeof topTickets>()
+  for (const ticket of topTickets) {
+    if (!ticket.assignedTo) continue
+    const agentTickets = topTicketsByAgent.get(ticket.assignedTo) || []
+    if (agentTickets.length < 5) {
+      agentTickets.push(ticket)
+      topTicketsByAgent.set(ticket.assignedTo, agentTickets)
+    }
+  }
 
-  const result = agents.map((a, idx) => {
+  const result = agents.map((a) => {
     const countRow = ticketMap[a.id]
     return {
       ...a,
@@ -156,7 +162,7 @@ router.get('/agents', asyncHandler(async (req, res) => {
       status_changed_at: stateChangeMap[a.id] || null,
       avg_response_time: null,
       max_tickets: maxTickets,
-      tickets: (allTopTickets[idx] || []).map(t => ({
+      tickets: (topTicketsByAgent.get(a.id) || []).map(t => ({
         jid: t.jid,
         name: t.name,
         session_name: t.session?.name || t.sessionId,

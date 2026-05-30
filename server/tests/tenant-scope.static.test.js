@@ -101,8 +101,11 @@ describe('tenant productization guardrails', () => {
       'authCreds',
       'authKey',
     ]) {
-      expect(db).toContain(`prisma.${model}.updateMany({ where: { tenantId: null }`)
+      expect(db).toContain(`prisma.${model}`)
     }
+    expect(db).toContain('const count = await model.count({ where: { tenantId: null } })')
+    expect(db).toContain('if (backfills.length > 0)')
+    expect(db).toContain('model.updateMany({ where: { tenantId: null }, data: { tenantId: DEFAULT_TENANT.ID } })')
   })
 
   test('remaining Migration 4 gates are explicitly documented', () => {
@@ -227,5 +230,27 @@ describe('tenant productization guardrails', () => {
     expect(socketRoomManager).not.toContain('export function emitGlobal')
     expect(sessionManager).toContain('emitToTenantSuperAdmins')
     expect(messageProcessor).toContain('emitToTenantAssignedAndAdmins')
+  })
+
+  test('quick win performance and deploy guardrails remain in place', () => {
+    const packageJson = readServer('package.json')
+    const dockerfile = readServer('Dockerfile')
+    const schema = readServer('prisma/schema.prisma')
+    const db = readServer('db.ts')
+    const monitoringRoute = readServer('routes/monitoring.routes.ts')
+    const ci = readRepo('.github/workflows/ci.yml')
+
+    expect(packageJson).toContain('"start": "bun --no-env-file index.ts"')
+    expect(ci).toContain('bun run prisma:generate')
+    expect(dockerfile).toContain('HEALTHCHECK')
+    expect(dockerfile).toContain('/api/health')
+
+    expect(schema).toContain('category      String? @default("general")')
+    expect(db).toContain('legacyContactCount')
+    expect(db).toContain('if (legacyContactCount === 0 && legacyCannedCount === 0) return')
+
+    expect(monitoringRoute).not.toContain('Promise.all(agentIds.map')
+    expect(monitoringRoute).toContain("orderBy: [{ assignedTo: 'asc' }, { lastTimestamp: 'desc' }]")
+    expect(monitoringRoute).toContain('topTicketsByAgent')
   })
 })

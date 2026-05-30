@@ -184,7 +184,7 @@ model CannedResponse {
   title         String
   shortcut      String  @unique
   content       String
-  category      String? @default("umum")
+  category      String? @default("general")
   createdById   String  @map("created_by_id")
   createdByName String  @map("created_by_name")
   createdAt     Int     @map("created_at")

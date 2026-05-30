@@ -12,4 +12,7 @@ COPY . .
 
 ENV NODE_ENV=production
 
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+  CMD bun -e "const res = await fetch('http://localhost:' + (process.env.PORT || 3001) + '/api/health'); process.exit(res.ok ? 0 : 1)"
+
 CMD ["bun", "run", "start"]
