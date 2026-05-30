@@ -96,12 +96,14 @@ router.post(
 
     const cleanEmail = email.toLowerCase().trim()
     const trimmedName = name.trim()
+    if (trimmedName.length > 200)
+      return res.status(400).json({ error: 'Name must be 200 characters or less' })
     if (!EMAIL_RE.test(cleanEmail)) {
       return res.status(400).json({ error: 'Invalid email format' })
     }
 
     const existingUser = await prisma.user.findFirst({
-      where: { email: cleanEmail },
+      where: { email: cleanEmail, tenantId: req.user!.tenantId },
     })
     if (existingUser) {
       return res.status(409).json({ error: 'Email already registered' })

@@ -200,6 +200,7 @@ describe('tenant productization guardrails', () => {
     const authMiddleware = readServer('middleware/authMiddleware.ts')
     const socketRoomManager = readServer('utils/socketRoomManager.ts')
     const sessionManager = readServer('sessionManager.ts')
+    const dashboardRoute = readServer('routes/dashboard.routes.ts')
     const messageProcessor = readServer('utils/messageProcessor.ts')
 
     expect(envExample).not.toContain('SUPABASE_ANON_KEY=')
@@ -209,6 +210,8 @@ describe('tenant productization guardrails', () => {
     expect(index).not.toContain("skip: (req) => req.method === 'GET' && req.path === '/auth/me'")
     expect(index).toContain('joinTenantRooms(socket, tenantId, userId, role)')
     expect(index).toContain('text.length > 4096')
+    expect(index).toContain('sessionId.length > 100')
+    expect(index).toContain('jid.length > 200')
     expect(index).toContain("select: { tenantId: true }")
 
     expect(requestHelpers).not.toContain("req.headers['x-forwarded-for']")
@@ -230,6 +233,15 @@ describe('tenant productization guardrails', () => {
     expect(socketRoomManager).not.toContain('export function emitGlobal')
     expect(sessionManager).toContain('emitToTenantSuperAdmins')
     expect(messageProcessor).toContain('emitToTenantAssignedAndAdmins')
+
+    expect(messageProcessor).not.toContain("replace(/&/g, '&amp;')")
+    expect(messageProcessor).not.toContain("replace(/</g, '&lt;')")
+
+    expect(dashboardRoute).toContain("/^[=+\\-@\\t\\r]/.test(escaped)")
+
+    expect(sessionsRoute).toContain('Session name must be 100 characters or less')
+    expect(usersRoute).toContain('Name must be 200 characters or less')
+    expect(usersRoute).toContain('where: { email: cleanEmail, tenantId: req.user!.tenantId }')
   })
 
   test('quick win performance and deploy guardrails remain in place', () => {

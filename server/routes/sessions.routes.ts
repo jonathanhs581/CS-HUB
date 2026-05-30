@@ -156,6 +156,8 @@ router.post(
     const { name } = req.body as { name: string }
     if (!name || !name.trim())
       return res.status(400).json({ error: 'Session name is required' })
+    if (name.trim().length > 100)
+      return res.status(400).json({ error: 'Session name must be 100 characters or less' })
     const sessionId = 'wa_' + crypto.randomBytes(6).toString('hex')
     console.log(`[API] Creating session: ${sessionId} (${name.trim()})`)
     res.json({ id: sessionId, name: name.trim(), status: 'scanning' })

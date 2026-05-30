@@ -241,6 +241,8 @@ io.on('connection', (socket) => {
         !sessionId.trim() ||
         !jid.trim() ||
         !text.trim() ||
+        sessionId.length > 100 ||
+        jid.length > 200 ||
         text.length > 4096
       ) {
         return socket.emit('message-error', { error: 'Invalid message' })

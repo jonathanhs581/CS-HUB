@@ -44,13 +44,7 @@ export function extractMessageText(msg: any): string | null {
 
 export function sanitizeText(text: string | null | undefined, maxLength = 10000): string | null | undefined {
   if (!text || typeof text !== 'string') return text
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#x27;')
-    .substring(0, maxLength)
+  return text.substring(0, maxLength)
 }
 
 async function resolveParticipantName(

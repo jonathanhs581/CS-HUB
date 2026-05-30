@@ -6,3 +6,6 @@ auth_sessions/
 crash.log
 media/*
 !media/.gitkeep
+test*.js
+diagnose*.js
+cleanup*.js

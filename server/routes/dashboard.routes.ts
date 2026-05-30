@@ -238,7 +238,11 @@ router.get('/summary', asyncHandler(async (req, res) => {
 function escapeCsv(value: any): string {
   if (value == null) return '""'
   const str = String(value)
-  return `"${str.replace(/"/g, '""')}"`
+  const escaped = str.replace(/"/g, '""')
+  if (/^[=+\-@\t\r]/.test(escaped)) {
+    return `"'${escaped}"`
+  }
+  return `"${escaped}"`
 }
 
 function formatCsvTimestamp(ts: number | null): string {

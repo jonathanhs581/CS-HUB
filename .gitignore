@@ -40,3 +40,6 @@ desktop.ini
 *.log
 npm-debug.log*
 crash.log
+
+# Temp / diagnostic scripts
+temp_*.js
