@@ -121,6 +121,8 @@ describe('tenant productization guardrails', () => {
   test('Migration 4 slice 1 scopes core session/contact/message/media reads', () => {
     const sessionsRoute = readServer('routes/sessions.routes.ts')
     const mediaRoute = readServer('routes/media.routes.ts')
+    const monitoringRoute = readServer('routes/monitoring.routes.ts')
+    const dashboardRoute = readServer('routes/dashboard.routes.ts')
 
     expect(sessionsRoute).toContain('where: { tenantId: req.user!.tenantId }')
     expect(sessionsRoute).toContain('contact.tenantId !== req.user!.tenantId')
@@ -133,5 +135,14 @@ describe('tenant productization guardrails', () => {
 
     expect(mediaRoute).toContain('where: { tenantId: req.user!.tenantId, mediaUrl }')
     expect(mediaRoute).toContain('contact.tenantId !== req.user!.tenantId')
+
+    expect(monitoringRoute).toContain('tenantId: req.user!.tenantId,\n        action: { in:')
+    expect(monitoringRoute).toContain('where: { tenantId: req.user!.tenantId, isFromMe: 0 }')
+    expect(monitoringRoute).toContain('where: { tenantId: req.user!.tenantId }')
+
+    expect(dashboardRoute).toContain('tenantId: req.user!.tenantId,\n        role: { in:')
+    expect(dashboardRoute).toContain('where: { tenantId: req.user!.tenantId },')
+    expect(dashboardRoute).toContain('tenantId: req.user!.tenantId,\n      ticketOpenedAt:')
+    expect(dashboardRoute).toContain('tenantId: req.user!.tenantId,\n      openedAt:')
   })
 })

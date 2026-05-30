@@ -250,10 +250,14 @@ router.get('/export', asyncHandler(async (req, res) => {
 
   const [agentMap, sessionMap] = await Promise.all([
     prisma.user.findMany({
-      where: { role: { in: ['agent', 'super_admin', 'supervisor'] } },
+      where: {
+        tenantId: req.user!.tenantId,
+        role: { in: ['agent', 'super_admin', 'supervisor'] },
+      },
       select: { id: true, name: true },
     }),
     prisma.session.findMany({
+      where: { tenantId: req.user!.tenantId },
       select: { id: true, name: true },
     }),
   ])
@@ -278,6 +282,7 @@ router.get('/export', asyncHandler(async (req, res) => {
 
   const openTickets = await prisma.contact.findMany({
     where: {
+      tenantId: req.user!.tenantId,
       ticketOpenedAt: { gte: startTs, lt: endTs },
       ...channelFilter,
     },
@@ -304,6 +309,7 @@ router.get('/export', asyncHandler(async (req, res) => {
 
   const closedTickets = await prisma.ticketHistory.findMany({
     where: {
+      tenantId: req.user!.tenantId,
       openedAt: { gte: startTs, lt: endTs },
     },
     orderBy: { closedAt: 'desc' },

@@ -743,7 +743,9 @@ Migration 4 Slice 1 status:
 
 1. Core `sessions.routes.ts` reads and direct contact/message/note/ticket search access are tenant-scoped.
 2. `media.routes.ts` media lookup is tenant-scoped.
-3. Remaining read paths still need review: users, canned responses, settings, audit logs, monitoring, dashboard, and socket event delivery.
+3. `monitoring.routes.ts` activity feed and reset-unread write are tenant-scoped.
+4. `dashboard.routes.ts` CSV export is tenant-scoped.
+5. Remaining read paths still need review: users, canned responses, settings, audit logs, monitoring overview/agents/queue, dashboard summary, and socket event delivery.
 
 #### Migration 4: Read Path Tenant-Scoped
 

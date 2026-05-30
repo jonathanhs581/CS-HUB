@@ -211,12 +211,15 @@ router.get('/queue', asyncHandler(async (req, res) => {
 router.get('/activity', asyncHandler(async (req, res) => {
   const [logs, recentMessages] = await Promise.all([
     prisma.auditLog.findMany({
-      where: { action: { in: ['user_status', 'contact_assigned', 'message_sent'] } },
+      where: {
+        tenantId: req.user!.tenantId,
+        action: { in: ['user_status', 'contact_assigned', 'message_sent'] },
+      },
       orderBy: { createdAt: 'desc' },
       take: 50,
     }),
     prisma.message.findMany({
-      where: { isFromMe: 0 },
+      where: { tenantId: req.user!.tenantId, isFromMe: 0 },
       include: { session: { select: { name: true } } },
       orderBy: { timestamp: 'desc' },
       take: 50,
@@ -259,6 +262,7 @@ router.get('/activity', asyncHandler(async (req, res) => {
 
     const contacts = await prisma.contact.findMany({
       where: {
+        tenantId: req.user!.tenantId,
         OR: contactPairs.map(p => ({ sessionId: p.sessionId, jid: p.jid })),
       },
       select: { sessionId: true, jid: true, name: true, assignedTo: true },
@@ -295,6 +299,7 @@ router.get('/activity', asyncHandler(async (req, res) => {
 
 router.post('/reset-unread', requireRole('super_admin'), asyncHandler(async (req, res) => {
   await prisma.contact.updateMany({
+    where: { tenantId: req.user!.tenantId },
     data: { unreadCount: 0 },
   })
   const io = req.app.get('io')
