@@ -62,11 +62,7 @@ export function validateServerEnv() {
     console.warn(`[Env] Missing env var(s) in ${appEnv}: ${missing.join(', ')}. Startup will continue outside staging/production.`)
   }
 
-  if (!isBlank(process.env.SUPABASE_ANON_KEY) && !isBlank(process.env.SUPABASE_SERVICE_ROLE_KEY)) {
-    return
-  }
-
   if (isStrict && isBlank(process.env.SUPABASE_SERVICE_ROLE_KEY)) {
-    throw new Error(`[Env] SUPABASE_SERVICE_ROLE_KEY is required in ${appEnv}. Do not rely on SUPABASE_ANON_KEY for backend media storage.`)
+    throw new Error(`[Env] SUPABASE_SERVICE_ROLE_KEY is required in ${appEnv} for backend media storage.`)
   }
 }

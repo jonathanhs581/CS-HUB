@@ -1,18 +1,18 @@
 import type { Server } from 'socket.io'
 import { prisma } from '../db'
-import { emitGlobal } from './socketRoomManager'
+import { emitToTenant } from './socketRoomManager'
 import { extractMessageText } from './messageProcessor'
 import { DEFAULT_TENANT } from './constants'
 
 const historySyncTimers = new Map<string, NodeJS.Timeout>()
 
-export function emitHistorySyncSoon(io: Server, sessionId: string) {
+export function emitHistorySyncSoon(io: Server, sessionId: string, tenantId: string = DEFAULT_TENANT.ID) {
   const existing = historySyncTimers.get(sessionId)
   if (existing) clearTimeout(existing)
 
   const timer = setTimeout(() => {
     historySyncTimers.delete(sessionId)
-    emitGlobal(io, 'history-sync', { sessionId })
+    emitToTenant(io, tenantId || DEFAULT_TENANT.ID, 'history-sync', { sessionId })
   }, 500)
 
   historySyncTimers.set(sessionId, timer)

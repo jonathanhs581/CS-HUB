@@ -3,8 +3,8 @@ import { prisma } from '../db'
 import { mapContact } from './fieldMapper'
 import {
   getOnlineAgentIds,
-  emitToUserAndAdmins,
-  emitToSuperAdmins,
+  emitToTenantUserAndAdmins,
+  emitToTenantSuperAdmins,
 } from './socketRoomManager'
 import { DEFAULT_TENANT } from './constants'
 
@@ -96,7 +96,7 @@ export async function autoAssignContact(sessionId: string, jid: string, io: Serv
     const agent = await getAvailableAgent(effectiveTenantId)
     if (!agent) {
       if (io) {
-        emitToSuperAdmins(io, 'unassigned-ticket', { sessionId, jid })
+        emitToTenantSuperAdmins(io, effectiveTenantId, 'unassigned-ticket', { sessionId, jid })
       }
       return
     }
@@ -125,7 +125,7 @@ export async function autoAssignContact(sessionId: string, jid: string, io: Serv
       where: { sessionId_jid: { sessionId, jid } },
     })
 
-    emitToUserAndAdmins(io, agent.id, 'contact-assigned', {
+    emitToTenantUserAndAdmins(io, effectiveTenantId, agent.id, 'contact-assigned', {
       sessionId,
       jid,
       assignedTo: { id: agent.id, name: agent.name },
@@ -218,7 +218,7 @@ export async function assignPendingContactsToAgent(agentId: string, io: Server) 
         where: { sessionId_jid: { sessionId: c.sessionId, jid: c.jid } },
       })
 
-      emitToUserAndAdmins(io, agentId, 'contact-assigned', {
+      emitToTenantUserAndAdmins(io, agentTenantId, agentId, 'contact-assigned', {
         sessionId: c.sessionId,
         jid: c.jid,
         assignedTo: { id: agentId, name: agentName },

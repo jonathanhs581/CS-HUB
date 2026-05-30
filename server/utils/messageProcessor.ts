@@ -1,7 +1,7 @@
 import { downloadMediaMessage, type WASocket } from '@whiskeysockets/baileys'
 import type { Server } from 'socket.io'
 import { prisma } from '../db'
-import { emitToAssignedAndAdmins, emitGlobal } from './socketRoomManager'
+import { emitToTenant, emitToTenantAssignedAndAdmins } from './socketRoomManager'
 import { mapContact } from './fieldMapper'
 import { uploadMedia } from './supabaseStorage'
 import { generateTicketNumber, deriveChannelPrefix } from './ticketGenerator'
@@ -281,8 +281,8 @@ export async function processMessage(
 
     const updatedContact = await prisma.contact.findUnique({ where: { sessionId_jid: { sessionId, jid: remoteJid } } })
     if (updatedContact && emitToFrontend) {
-      emitGlobal(io, 'ticket-new', { sessionId, jid: remoteJid, ticketNumber: newTicketNumber, contact: mapContact(updatedContact) })
-      emitGlobal(io, 'new-message', {
+      emitToTenant(io, effectiveTenantId, 'ticket-new', { sessionId, jid: remoteJid, ticketNumber: newTicketNumber, contact: mapContact(updatedContact) })
+      emitToTenant(io, effectiveTenantId, 'new-message', {
         sessionId, remoteJid, sender: 'system',
         messageText: `Ticket ${newTicketNumber} created automatically (new message after previous ticket was closed)`,
         timestamp: nowTs, isFromMe: false, messageId: `sys_${nowTs}`, isGroup: false,
@@ -326,14 +326,14 @@ export async function processMessage(
     const refreshedContact = await prisma.contact.findUnique({ where: { sessionId_jid: { sessionId, jid: remoteJid } } })
     const assignedTo = refreshedContact?.assignedTo
 
-    emitToAssignedAndAdmins(io, assignedTo, 'new-message', {
+    emitToTenantAssignedAndAdmins(io, effectiveTenantId, assignedTo, 'new-message', {
       sessionId, remoteJid, sender, messageText, timestamp,
       isFromMe: Boolean(isFromMe), messageId, isGroup,
       mediaUrl: media_url, mediaType: media_type, mediaFilename: media_filename, mediaSize: media_size,
     })
 
     if (!isFromMe) {
-      emitToAssignedAndAdmins(io, assignedTo, 'unread-update', {
+      emitToTenantAssignedAndAdmins(io, effectiveTenantId, assignedTo, 'unread-update', {
         sessionId, remoteJid, unreadCount: unreadCountUpdate,
       })
 

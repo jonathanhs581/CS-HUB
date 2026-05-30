@@ -7,7 +7,10 @@ import makeWASocket, {
 } from '@whiskeysockets/baileys'
 import type { Server } from 'socket.io'
 import { prisma } from './db'
-import { emitGlobal, emitToSuperAdmins } from './utils/socketRoomManager'
+import {
+  emitToTenant,
+  emitToTenantSuperAdmins,
+} from './utils/socketRoomManager'
 import { processMessage } from './utils/messageProcessor'
 import { updateExistingChatsFromHistory, updateExistingContactNames, emitHistorySyncSoon } from './utils/historySync'
 import { useDBAuthState, hasDBAuth, deleteDBAuth } from './utils/authState'
@@ -124,7 +127,7 @@ export async function createSession(
     currentStatus = hasExistingAuth ? 'connecting' : 'scanning'
     await prisma.session.create({ data: { id: sessionId, tenantId: effectiveTenantId, name: sessionName, status: currentStatus } })
   }
-  emitGlobal(io, 'connection-status', { sessionId, status: currentStatus })
+  emitToTenant(io, effectiveTenantId, 'connection-status', { sessionId, status: currentStatus })
 
   const participantNames = new Map<string, string>()
   sessionParticipantNames.set(sessionId, participantNames)
@@ -138,8 +141,8 @@ export async function createSession(
         const qrcode = (await import('qrcode')).default
         const qrDataUrl = await qrcode.toDataURL(qr, { width: 300 })
         await prisma.session.updateMany({ where: { id: sessionId }, data: { status: 'scanning' } })
-        emitToSuperAdmins(io, 'qr', { sessionId, qr: qrDataUrl })
-        emitGlobal(io, 'connection-status', { sessionId, status: 'scanning' })
+        emitToTenantSuperAdmins(io, effectiveTenantId, 'qr', { sessionId, qr: qrDataUrl })
+        emitToTenant(io, effectiveTenantId, 'connection-status', { sessionId, status: 'scanning' })
       } catch (err) {
         console.error(`[${sessionId}] QR conversion error:`, (err as Error).message)
       }
@@ -157,7 +160,7 @@ export async function createSession(
       } catch (dbErr) {
         console.error(`[${sessionId}] DB update failed during disconnect (non-fatal):`, (dbErr as Error).message)
       }
-      emitGlobal(io, 'connection-status', { sessionId, status: 'disconnected' })
+      emitToTenant(io, effectiveTenantId, 'connection-status', { sessionId, status: 'disconnected' })
       activeSessions.delete(sessionId)
       reconnectingSessions.delete(sessionId)
 
@@ -176,7 +179,7 @@ export async function createSession(
 
       if (category === 'fatal') {
         console.log(`[${sessionId}] Fatal disconnect (${statusCode}). Clearing session and alerting admins.`)
-        emitToSuperAdmins(io, 'session-error', {
+        emitToTenantSuperAdmins(io, effectiveTenantId, 'session-error', {
           sessionId,
           code: statusCode,
           message: fatalErrorMessage(statusCode!),
@@ -190,7 +193,7 @@ export async function createSession(
 
       if (category === 'conflict') {
         console.log(`[${sessionId}] Conflict disconnect (${statusCode}). Another instance owns this session. Stopping reconnect.`)
-        emitToSuperAdmins(io, 'session-error', {
+        emitToTenantSuperAdmins(io, effectiveTenantId, 'session-error', {
           sessionId,
           code: statusCode,
           message: 'Connection replaced by another device or server instance.',
@@ -207,7 +210,7 @@ export async function createSession(
         console.log(`[${sessionId}] Exhausted ${MAX_RECONNECT_ATTEMPTS} reconnect attempts. Stopping.`)
         exhaustedSessions.add(sessionId)
         reconnectAttempts.delete(sessionId)
-        emitToSuperAdmins(io, 'session-error', {
+        emitToTenantSuperAdmins(io, effectiveTenantId, 'session-error', {
           sessionId,
           code: statusCode,
           message: `Session failed to reconnect after ${MAX_RECONNECT_ATTEMPTS} attempts. Manual intervention required.`,
@@ -261,7 +264,7 @@ export async function createSession(
       } catch (dbErr) {
         console.error(`[${sessionId}] DB update failed during connect (non-fatal):`, (dbErr as Error).message)
       }
-      emitGlobal(io, 'connection-status', { sessionId, status: 'connected' })
+      emitToTenant(io, effectiveTenantId, 'connection-status', { sessionId, status: 'connected' })
     }
   })
 
@@ -276,7 +279,7 @@ export async function createSession(
         if (currentSession && currentSession.status !== 'connected') {
           console.log(`[${sessionId}] Self-healing status to 'connected' (message received while ${currentSession.status})`)
           await prisma.session.updateMany({ where: { id: sessionId }, data: { tenantId: effectiveTenantId, status: 'connected' } })
-          emitGlobal(io, 'connection-status', { sessionId, status: 'connected' })
+          emitToTenant(io, effectiveTenantId, 'connection-status', { sessionId, status: 'connected' })
         }
       } catch (err) { /* best effort */ }
     }
@@ -291,7 +294,7 @@ export async function createSession(
   sock.ev.on('chats.upsert', async (chats) => {
     try {
       const updated = await updateExistingChatsFromHistory(sessionId, chats, effectiveTenantId)
-      if (updated > 0) emitHistorySyncSoon(io, sessionId)
+      if (updated > 0) emitHistorySyncSoon(io, sessionId, effectiveTenantId)
     } catch (err) {
       console.error(`[${sessionId}] chats.upsert error:`, (err as Error).message)
     }
@@ -300,7 +303,7 @@ export async function createSession(
   sock.ev.on('chats.update', async (updates) => {
     try {
       const updated = await updateExistingChatsFromHistory(sessionId, updates, effectiveTenantId)
-      if (updated > 0) emitHistorySyncSoon(io, sessionId)
+      if (updated > 0) emitHistorySyncSoon(io, sessionId, effectiveTenantId)
     } catch (err) {
       console.error(`[${sessionId}] chats.update error:`, (err as Error).message)
     }
@@ -309,7 +312,7 @@ export async function createSession(
   sock.ev.on('contacts.upsert', async (contacts) => {
     try {
       const updated = await updateExistingContactNames(sessionId, contacts, effectiveTenantId)
-      if (updated > 0) emitHistorySyncSoon(io, sessionId)
+      if (updated > 0) emitHistorySyncSoon(io, sessionId, effectiveTenantId)
     } catch (err) {
       console.error(`[${sessionId}] contacts.upsert error:`, (err as Error).message)
     }
@@ -318,7 +321,7 @@ export async function createSession(
   sock.ev.on('contacts.update', async (updates) => {
     try {
       const updated = await updateExistingContactNames(sessionId, updates, effectiveTenantId)
-      if (updated > 0) emitHistorySyncSoon(io, sessionId)
+      if (updated > 0) emitHistorySyncSoon(io, sessionId, effectiveTenantId)
     } catch (err) {
       console.error(`[${sessionId}] contacts.update error:`, (err as Error).message)
     }
@@ -331,7 +334,7 @@ export async function createSession(
         updateExistingContactNames(sessionId, syncedContacts, effectiveTenantId),
       ])
 
-      if (chatUpdates > 0 || contactUpdates > 0) emitHistorySyncSoon(io, sessionId)
+      if (chatUpdates > 0 || contactUpdates > 0) emitHistorySyncSoon(io, sessionId, effectiveTenantId)
       if (progress != null || isLatest != null) {
         console.log(`[${sessionId}] History sync progress=${progress ?? 'n/a'} isLatest=${isLatest ?? 'n/a'} syncType=${syncType ?? 'n/a'} updates=${chatUpdates + contactUpdates}`)
       }

@@ -186,4 +186,46 @@ describe('tenant productization guardrails', () => {
     expect(autoAssign).toContain("where: { tenantId: effectiveTenantId, key: 'auto_assign_enabled' }")
     expect(autoAssign).toContain("where: { tenantId: agentTenantId, key: 'auto_assign_enabled' }")
   })
+
+  test('security hardening guards remain in place', () => {
+    const envExample = readServer('.env.example')
+    const index = readServer('index.ts')
+    const requestHelpers = readServer('utils/requestHelpers.ts')
+    const mediaRoute = readServer('routes/media.routes.ts')
+    const usersRoute = readServer('routes/users.routes.ts')
+    const sessionsRoute = readServer('routes/sessions.routes.ts')
+    const authMiddleware = readServer('middleware/authMiddleware.ts')
+    const socketRoomManager = readServer('utils/socketRoomManager.ts')
+    const sessionManager = readServer('sessionManager.ts')
+    const messageProcessor = readServer('utils/messageProcessor.ts')
+
+    expect(envExample).not.toContain('SUPABASE_ANON_KEY=')
+    expect(envExample).toContain('Never expose this value to the frontend')
+
+    expect(index).toContain("crossOriginResourcePolicy: { policy: 'same-origin' }")
+    expect(index).not.toContain("skip: (req) => req.method === 'GET' && req.path === '/auth/me'")
+    expect(index).toContain('joinTenantRooms(socket, tenantId, userId, role)')
+    expect(index).toContain('text.length > 4096')
+    expect(index).toContain("select: { tenantId: true }")
+
+    expect(requestHelpers).not.toContain("req.headers['x-forwarded-for']")
+    expect(requestHelpers).toContain("return req.ip || req.socket.remoteAddress || ''")
+
+    expect(mediaRoute).toContain('isSafeMediaStorageKey')
+    expect(mediaRoute).toContain("segment !== '..'")
+    expect(mediaRoute).toContain("return res.status(400).json({ error: 'Invalid filename' })")
+
+    expect(usersRoute).toContain('Invalid email format')
+    expect(sessionsRoute).toContain('Math.min(200, Math.max(1, parseInt(req.query.limit as string) || 200))')
+
+    expect(authMiddleware).toContain('pg_advisory_xact_lock')
+    expect(authMiddleware).toContain('const migrationMarker = `__migrating__:${newLocalUserId}`')
+    expect(authMiddleware).not.toContain("data: { createdById: '__migrating__' }")
+
+    expect(socketRoomManager).toContain('tenant_superadmin_${tenantId}')
+    expect(socketRoomManager).toContain('emitToTenantAssignedAndAdmins')
+    expect(socketRoomManager).not.toContain('export function emitGlobal')
+    expect(sessionManager).toContain('emitToTenantSuperAdmins')
+    expect(messageProcessor).toContain('emitToTenantAssignedAndAdmins')
+  })
 })

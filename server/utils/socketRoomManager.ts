@@ -54,6 +54,25 @@ export function emitToUser(
   io.to(`agent_${userId}`).emit(event, data)
 }
 
+function tenantRoom(tenantId: string) {
+  return `tenant_${tenantId}`
+}
+
+function tenantSuperAdminRoom(tenantId: string) {
+  return `tenant_superadmin_${tenantId}`
+}
+
+export function joinTenantRooms(socket: any, tenantId: string, userId: string, role: string) {
+  socket.join(tenantRoom(tenantId))
+  socket.join(`user_${userId}`)
+
+  if (role === ROLES.SUPER_ADMIN) {
+    socket.join(tenantSuperAdminRoom(tenantId))
+  } else if (role === ROLES.AGENT) {
+    socket.join(`agent_${userId}`)
+  }
+}
+
 export function emitToUserRoom(
   io: Server,
   userId: string,
@@ -63,8 +82,36 @@ export function emitToUserRoom(
   io.to(`user_${userId}`).emit(event, data)
 }
 
-export function emitToSuperAdmins(io: Server, event: string, data: unknown) {
-  io.to('superadmin').emit(event, data)
+export function emitToTenant(io: Server, tenantId: string, event: string, data: unknown) {
+  io.to(tenantRoom(tenantId)).emit(event, data)
+}
+
+export function emitToTenantSuperAdmins(io: Server, tenantId: string, event: string, data: unknown) {
+  io.to(tenantSuperAdminRoom(tenantId)).emit(event, data)
+}
+
+export function emitToTenantUserAndAdmins(
+  io: Server,
+  tenantId: string,
+  userId: string,
+  event: string,
+  data: unknown
+) {
+  emitToUser(io, userId, event, data)
+  emitToTenantSuperAdmins(io, tenantId, event, data)
+}
+
+export function emitToTenantAssignedAndAdmins(
+  io: Server,
+  tenantId: string,
+  assignedTo: string | null | undefined,
+  event: string,
+  data: unknown
+) {
+  if (assignedTo) {
+    emitToUser(io, assignedTo, event, data)
+  }
+  emitToTenantSuperAdmins(io, tenantId, event, data)
 }
 
 export function syncUserRoleRooms(io: Server, userId: string, role: string) {
@@ -75,46 +122,24 @@ export function syncUserRoleRooms(io: Server, userId: string, role: string) {
     const socket = io.sockets.sockets.get(socketId)
     if (!socket) continue
 
+    const socketUser = (socket as any).user
+    const tenantId = socketUser?.tenantId
+    if (tenantId) {
+      socket.leave(tenantSuperAdminRoom(tenantId))
+    }
     socket.leave('superadmin')
     socket.leave(`agent_${userId}`)
 
-    if (role === ROLES.SUPER_ADMIN) {
-      socket.join('superadmin')
+    if (role === ROLES.SUPER_ADMIN && tenantId) {
+      socket.join(tenantSuperAdminRoom(tenantId))
     } else if (role === ROLES.AGENT) {
       socket.join(`agent_${userId}`)
     }
 
-    const socketUser = (socket as any).user
     if (socketUser) {
       socketUser.role = role
     }
   }
-}
-
-export function emitToUserAndAdmins(
-  io: Server,
-  userId: string,
-  event: string,
-  data: unknown
-) {
-  emitToUser(io, userId, event, data)
-  emitToSuperAdmins(io, event, data)
-}
-
-export function emitToAssignedAndAdmins(
-  io: Server,
-  assignedTo: string | null | undefined,
-  event: string,
-  data: unknown
-) {
-  if (assignedTo) {
-    emitToUser(io, assignedTo, event, data)
-  }
-  emitToSuperAdmins(io, event, data)
-}
-
-export function emitGlobal(io: Server, event: string, data: unknown) {
-  io.emit(event, data)
 }
 
 export async function markUserOnline(io: Server, userId: string) {
@@ -145,7 +170,7 @@ export async function markUserOnline(io: Server, userId: string) {
         )
       )
 
-    emitToUserAndAdmins(io, user.id, 'user-status-update', {
+    emitToTenantUserAndAdmins(io, user.tenantId || DEFAULT_TENANT.ID, user.id, 'user-status-update', {
       changedAt,
       userId: user.id,
       name: user.name,
@@ -187,7 +212,7 @@ export async function markUserOffline(io: Server, userId: string) {
         )
       )
 
-    emitToUserAndAdmins(io, user.id, 'user-status-update', {
+    emitToTenantUserAndAdmins(io, user.tenantId || DEFAULT_TENANT.ID, user.id, 'user-status-update', {
       changedAt,
       userId: user.id,
       name: user.name,

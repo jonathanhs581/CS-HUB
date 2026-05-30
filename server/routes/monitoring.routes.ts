@@ -2,7 +2,7 @@ import { Router } from 'express'
 import { prisma } from '../db'
 import authMiddleware from '../middleware/authMiddleware'
 import { requireRole } from '../middleware/roleMiddleware'
-import { emitGlobal } from '../utils/socketRoomManager'
+import { emitToTenant } from '../utils/socketRoomManager'
 import { asyncHandler } from '../utils/asyncHandler'
 
 const router = Router()
@@ -307,7 +307,7 @@ router.post('/reset-unread', requireRole('super_admin'), asyncHandler(async (req
   })
   const io = req.app.get('io')
   if (io) {
-    emitGlobal(io, 'unread-update', null)
+    emitToTenant(io, req.user!.tenantId, 'unread-update', null)
   }
   res.json({ success: true, message: 'All unread counts reset to 0' })
 }))

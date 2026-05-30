@@ -32,6 +32,8 @@ const clerkClient = createClerkClient({
   secretKey: process.env.CLERK_SECRET_KEY,
 })
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
 router.get(
   '/',
   authMiddleware,
@@ -94,6 +96,9 @@ router.post(
 
     const cleanEmail = email.toLowerCase().trim()
     const trimmedName = name.trim()
+    if (!EMAIL_RE.test(cleanEmail)) {
+      return res.status(400).json({ error: 'Invalid email format' })
+    }
 
     const existingUser = await prisma.user.findFirst({
       where: { email: cleanEmail },

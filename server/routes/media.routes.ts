@@ -7,9 +7,21 @@ import { downloadMedia } from '../utils/supabaseStorage'
 import { asyncHandler } from '../utils/asyncHandler'
 
 const router = Router()
+const MAX_MEDIA_STORAGE_KEY_LENGTH = 255
+
+function isSafeMediaStorageKey(fileName: string) {
+  if (!fileName || fileName.length > MAX_MEDIA_STORAGE_KEY_LENGTH) return false
+  if (fileName.includes('\0') || fileName.includes('\\') || fileName.startsWith('/')) return false
+
+  const segments = fileName.split('/')
+  return segments.every((segment) => segment.length > 0 && segment !== '.' && segment !== '..')
+}
 
 router.get('/:fileName', authMiddleware, requireApprovedRole(ROLES.SUPER_ADMIN, ROLES.SUPERVISOR, ROLES.AGENT), asyncHandler(async (req, res) => {
   const fileName = decodeURIComponent(req.params.fileName as string)
+  if (!isSafeMediaStorageKey(fileName)) {
+    return res.status(400).json({ error: 'Invalid filename' })
+  }
   const mediaUrl = `/media/${encodeURIComponent(fileName)}`
 
   const message = await prisma.message.findFirst({

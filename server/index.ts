@@ -26,6 +26,7 @@ import {
   removeSocket,
   markUserOnline,
   markUserOffline,
+  joinTenantRooms,
 } from './utils/socketRoomManager'
 import { assignPendingContactsToAgent } from './utils/autoAssign'
 import { DEFAULT_TENANT, ROLES } from './utils/constants'
@@ -61,7 +62,7 @@ const io = new Server(server, {
 
 app.use(
   helmet({
-    crossOriginResourcePolicy: { policy: 'cross-origin' },
+    crossOriginResourcePolicy: { policy: 'same-origin' },
     contentSecurityPolicy: { directives: { defaultSrc: ["'none'"] } },
   })
 )
@@ -77,7 +78,6 @@ const globalLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many requests, please try again later' },
-  skip: (req) => req.method === 'GET' && req.path === '/auth/me',
 })
 app.use('/api/', globalLimiter)
 
@@ -211,12 +211,7 @@ io.on('connection', (socket) => {
     `[Socket] Connected: ${socket.id} | user=${userId} | role=${role} | name=${name}`
   )
 
-  if (role === ROLES.SUPER_ADMIN) {
-    socket.join('superadmin')
-  } else {
-    socket.join(`agent_${userId}`)
-  }
-  socket.join(`user_${userId}`)
+  joinTenantRooms(socket, tenantId, userId, role)
 
   addSocket(userId, socket.id)
   markUserOnline(io, userId).catch((err) =>
@@ -239,6 +234,18 @@ io.on('connection', (socket) => {
       jid: string
       text: string
     }) => {
+      if (
+        typeof sessionId !== 'string' ||
+        typeof jid !== 'string' ||
+        typeof text !== 'string' ||
+        !sessionId.trim() ||
+        !jid.trim() ||
+        !text.trim() ||
+        text.length > 4096
+      ) {
+        return socket.emit('message-error', { error: 'Invalid message' })
+      }
+
       const now = Date.now()
       msgTimestamps.push(now)
       while (msgTimestamps.length > 0 && msgTimestamps[0] < now - 60000)
@@ -250,12 +257,20 @@ io.on('connection', (socket) => {
       }
 
       try {
+        const session = await prisma.session.findUnique({
+          where: { id: sessionId },
+          select: { tenantId: true },
+        })
+        if (!session || session.tenantId !== tenantId) {
+          return socket.emit('message-error', { error: 'Session not found' })
+        }
+
         if (role === ROLES.AGENT) {
           const contact = await prisma.contact.findUnique({
             where: { sessionId_jid: { sessionId, jid } },
-            select: { assignedTo: true },
+            select: { assignedTo: true, tenantId: true },
           })
-          if (!contact || contact.assignedTo !== userId) {
+          if (!contact || contact.tenantId !== tenantId || contact.assignedTo !== userId) {
             return socket.emit('message-error', {
               error: 'You are not assigned to this contact',
             })
@@ -326,7 +341,16 @@ const CRASH_LOG_PATH = path.join(__dirname, 'crash.log')
 function writeCrashLog(type: string, err: unknown) {
   try {
     const timestamp = new Date().toISOString()
-    const entry = `\n[${timestamp}] ${type}\n${(err as any)?.stack || err}\n${'─'.repeat(60)}\n`
+    const error = err as Error
+    const entry = [
+      '',
+      `[${timestamp}] ${type}`,
+      `name=${error?.name || 'Error'}`,
+      `message=${error?.message || String(err)}`,
+      error?.stack || '',
+      '---',
+      '',
+    ].join('\n')
     fs.appendFileSync(CRASH_LOG_PATH, entry)
   } catch (_) {}
 }

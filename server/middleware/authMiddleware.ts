@@ -103,6 +103,9 @@ async function resolveIdentity(payload: any): Promise<{
 
 async function migrateLegacyUserId(tx: any, legacyUser: UserSelectWithCreatedAt, clerkUserId: string): Promise<UserSelectResult> {
   const newLocalUserId = crypto.randomUUID()
+  const migrationMarker = `__migrating__:${newLocalUserId}`
+
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${legacyUser.id}))`
 
   const affectedContacts = await tx.contact.findMany({
     where: { assignedTo: legacyUser.id },
@@ -119,37 +122,37 @@ async function migrateLegacyUserId(tx: any, legacyUser: UserSelectWithCreatedAt,
 
   await tx.internalNote.updateMany({
     where: { createdById: legacyUser.id },
-    data: { createdById: '__migrating__' },
+    data: { createdById: migrationMarker },
   })
 
   await tx.auditLog.updateMany({
     where: { userId: legacyUser.id },
-    data: { userId: '__migrating__' },
+    data: { userId: migrationMarker },
   })
 
   await tx.cannedResponse.updateMany({
     where: { createdById: legacyUser.id },
-    data: { createdById: '__migrating__' },
+    data: { createdById: migrationMarker },
   })
 
   await tx.systemSetting.updateMany({
     where: { updatedBy: legacyUser.id },
-    data: { updatedBy: '__migrating__' },
+    data: { updatedBy: migrationMarker },
   })
 
   await tx.ticketHistory.updateMany({
     where: { assignedTo: legacyUser.id },
-    data: { assignedTo: '__migrating__' },
+    data: { assignedTo: migrationMarker },
   })
 
   await tx.ticketHistory.updateMany({
     where: { closedBy: legacyUser.id },
-    data: { closedBy: '__migrating__' },
+    data: { closedBy: migrationMarker },
   })
 
   await tx.agentStateLog.updateMany({
     where: { userId: legacyUser.id },
-    data: { userId: '__migrating__' },
+    data: { userId: migrationMarker },
   })
 
   await tx.user.delete({
@@ -178,37 +181,37 @@ async function migrateLegacyUserId(tx: any, legacyUser: UserSelectWithCreatedAt,
   }
 
   await tx.internalNote.updateMany({
-    where: { createdById: '__migrating__' },
+    where: { createdById: migrationMarker },
     data: { createdById: newLocalUserId },
   })
 
   await tx.auditLog.updateMany({
-    where: { userId: '__migrating__' },
+    where: { userId: migrationMarker },
     data: { userId: newLocalUserId },
   })
 
   await tx.cannedResponse.updateMany({
-    where: { createdById: '__migrating__' },
+    where: { createdById: migrationMarker },
     data: { createdById: newLocalUserId },
   })
 
   await tx.systemSetting.updateMany({
-    where: { updatedBy: '__migrating__' },
+    where: { updatedBy: migrationMarker },
     data: { updatedBy: newLocalUserId },
   })
 
   await tx.ticketHistory.updateMany({
-    where: { assignedTo: '__migrating__' },
+    where: { assignedTo: migrationMarker },
     data: { assignedTo: newLocalUserId },
   })
 
   await tx.ticketHistory.updateMany({
-    where: { closedBy: '__migrating__' },
+    where: { closedBy: migrationMarker },
     data: { closedBy: newLocalUserId },
   })
 
   await tx.agentStateLog.updateMany({
-    where: { userId: '__migrating__' },
+    where: { userId: migrationMarker },
     data: { userId: newLocalUserId },
   })
 

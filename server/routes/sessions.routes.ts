@@ -16,10 +16,10 @@ import {
 } from '../sessionManager'
 import { assignPendingContactsToAgent } from '../utils/autoAssign'
 import {
-  emitToUserAndAdmins,
-  emitToAssignedAndAdmins,
-  emitGlobal,
-  emitToSuperAdmins,
+  emitToTenantUserAndAdmins,
+  emitToTenantAssignedAndAdmins,
+  emitToTenant,
+  emitToTenantSuperAdmins,
 } from '../utils/socketRoomManager'
 import {
   generateTicketNumber,
@@ -192,7 +192,7 @@ router.delete(
     }
     await deleteSession(req.params.id as string)
     const io = req.app.get('io')
-    if (io) emitGlobal(io, 'session-deleted', { sessionId: req.params.id })
+    if (io) emitToTenant(io, req.user!.tenantId, 'session-deleted', { sessionId: req.params.id })
     logAudit({
       tenantId: req.user!.tenantId,
       userId: req.user!.userId,
@@ -493,16 +493,18 @@ router.patch(
         fullContact: mapContact(updated),
       }
       if (assignedUser)
-        emitToUserAndAdmins(
+        emitToTenantUserAndAdmins(
           io,
+          req.user!.tenantId,
           assignedUser.id,
           'contact-assigned',
           assignPayload
         )
-      else emitToSuperAdmins(io, 'contact-assigned', assignPayload)
+      else emitToTenantSuperAdmins(io, req.user!.tenantId, 'contact-assigned', assignPayload)
       if (previousAssignee && previousAssignee !== userId)
-        emitToUserAndAdmins(
+        emitToTenantUserAndAdmins(
           io,
+          req.user!.tenantId,
           previousAssignee,
           'contact-assigned',
           assignPayload
@@ -604,17 +606,18 @@ router.post(
         isFromMe: true,
       }
 
-      emitToUserAndAdmins(io, newUserId, 'contact-assigned', assignPayload)
-      emitToUserAndAdmins(io, newUserId, 'new-message', msgPayload)
+      emitToTenantUserAndAdmins(io, req.user!.tenantId, newUserId, 'contact-assigned', assignPayload)
+      emitToTenantUserAndAdmins(io, req.user!.tenantId, newUserId, 'new-message', msgPayload)
 
       if (contact.assignedTo && contact.assignedTo !== newUserId) {
-        emitToUserAndAdmins(
+        emitToTenantUserAndAdmins(
           io,
+          req.user!.tenantId,
           contact.assignedTo,
           'contact-assigned',
           assignPayload
         )
-        emitToUserAndAdmins(io, contact.assignedTo, 'new-message', msgPayload)
+        emitToTenantUserAndAdmins(io, req.user!.tenantId, contact.assignedTo, 'new-message', msgPayload)
       }
     }
     res.json({ success: true })
@@ -635,7 +638,7 @@ router.get(
     )
     if (!access) return
     const { contact, jid } = access
-    const limit = parseInt(req.query.limit as string) || 200
+    const limit = Math.min(200, Math.max(1, parseInt(req.query.limit as string) || 200))
     const before = parseInt(req.query.before as string) || 0
     let messages
     if (before > 0) {
@@ -669,8 +672,9 @@ router.get(
               select: { assignedTo: true, tenantId: true },
             }))
           if (assignedContact?.tenantId === req.user!.tenantId) {
-            emitToAssignedAndAdmins(
+            emitToTenantAssignedAndAdmins(
               io,
+              req.user!.tenantId,
               assignedContact.assignedTo,
               'unread-update',
               { sessionId, remoteJid: jid, unreadCount: 0 }
@@ -707,7 +711,7 @@ router.post(
     })
     const io = req.app.get('io')
     if (io) {
-      emitToAssignedAndAdmins(io, contact.assignedTo, 'unread-update', {
+      emitToTenantAssignedAndAdmins(io, req.user!.tenantId, contact.assignedTo, 'unread-update', {
         sessionId,
         remoteJid: jid,
         unreadCount: 0,
@@ -872,7 +876,7 @@ router.patch(
     })
     const io = req.app.get('io')
     if (io) {
-      emitToAssignedAndAdmins(io, contact.assignedTo, 'contact-tagged', {
+      emitToTenantAssignedAndAdmins(io, req.user!.tenantId, contact.assignedTo, 'contact-tagged', {
         sessionId: req.params.sessionId as string,
         jid,
         tag: tag,
@@ -950,13 +954,13 @@ router.post(
     })
     const io = req.app.get('io')
     if (io) {
-      emitToAssignedAndAdmins(io, contact.assignedTo, 'ticket-closed', {
+      emitToTenantAssignedAndAdmins(io, req.user!.tenantId, contact.assignedTo, 'ticket-closed', {
         sessionId,
         jid: decodedJid,
         closedBy: req.user!.userId,
         ticketNumber: contact.ticketNumber,
       })
-      emitToAssignedAndAdmins(io, contact.assignedTo, 'new-message', {
+      emitToTenantAssignedAndAdmins(io, req.user!.tenantId, contact.assignedTo, 'new-message', {
         sessionId,
         remoteJid: decodedJid,
         sender: 'system',

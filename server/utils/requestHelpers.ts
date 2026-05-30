@@ -1,8 +1,7 @@
 import type { Request } from 'express'
 
 export const getClientIp = (req: Request): string => {
-  const xff = req.headers['x-forwarded-for']
-  return (typeof xff === 'string' ? xff : Array.isArray(xff) ? xff[0] : '') || req.socket.remoteAddress || req.ip || ''
+  return req.ip || req.socket.remoteAddress || ''
 }
 
 export const toSafeInt = (val: unknown, fallback = 0) => {

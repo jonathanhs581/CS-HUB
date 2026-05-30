@@ -7,7 +7,7 @@ import { assignPendingContactsToAgent } from '../utils/autoAssign'
 import { asyncHandler } from '../utils/asyncHandler'
 import { getClientIp } from '../utils/requestHelpers'
 import { ROLES, USER_STATUS } from '../utils/constants'
-import { emitToUserAndAdmins } from '../utils/socketRoomManager'
+import { emitToTenantUserAndAdmins } from '../utils/socketRoomManager'
 import { USER_SELECT } from '../middleware/authMiddleware'
 
 const router = Router()
@@ -74,7 +74,7 @@ router.patch('/status', authMiddleware, requireApprovedRole(ROLES.SUPER_ADMIN, R
   const io = req.app.get('io')
 
   if (io && user) {
-    emitToUserAndAdmins(io, user.id, 'user-status-update', {
+    emitToTenantUserAndAdmins(io, req.user!.tenantId, user.id, 'user-status-update', {
       changedAt,
       name: user.name,
       status: user.status,
