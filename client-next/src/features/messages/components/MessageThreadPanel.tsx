@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import {
   AlertTriangleIcon,
   FileTextIcon,
+  ListChecksIcon,
   MessageSquareMoreIcon,
   RefreshCwIcon,
   TagIcon,
@@ -424,15 +425,26 @@ function MediaPreview({ message }: MediaPreviewProps) {
 function EmptyThread() {
   return (
     <div className="grid h-full place-items-center px-6 text-center">
-      <div className="grid max-w-72 gap-3">
+      <div className="grid max-w-80 gap-4">
         <div className="mx-auto flex size-12 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground">
           <MessageSquareMoreIcon className="size-5" />
         </div>
         <div className="grid gap-1">
           <p className="text-sm font-medium">Select a conversation</p>
           <p className="text-xs text-muted-foreground">
-            Choose a ticket from the queue to load its stored message history.
+            Choose a ticket from the queue to reply, assign, add notes, or close it.
           </p>
+        </div>
+        <div className="rounded-lg border border-border bg-card p-3 text-left">
+          <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+            <ListChecksIcon className="size-4" />
+            Daily flow
+          </div>
+          <div className="mt-3 grid gap-2 text-xs text-muted-foreground">
+            <p>1. Pick channel</p>
+            <p>2. Open ticket</p>
+            <p>3. Reply or close</p>
+          </div>
         </div>
       </div>
     </div>

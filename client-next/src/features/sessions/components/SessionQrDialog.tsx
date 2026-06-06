@@ -160,7 +160,9 @@ export function SessionQrDialog() {
                 ? 'Request a new QR code before scanning.'
                 : qrStatus === 'connected'
                   ? 'The WhatsApp session is active.'
-                  : 'Link a WhatsApp device to this session.'}
+                : isExistingSessionFlow
+                  ? 'Open WhatsApp on the phone, go to Linked Devices, then scan this QR.'
+                  : 'Name this channel so the team knows which WhatsApp number it represents.'}
           </DialogDescription>
         </DialogHeader>
 
@@ -224,7 +226,7 @@ export function SessionQrDialog() {
               />
             </div>
             <p className="text-sm text-muted-foreground">
-              Waiting for WhatsApp to confirm the device link.
+              Open WhatsApp on the phone, tap Linked Devices, then scan this code.
               {countdown !== null ? ` ${countdown}s remaining.` : ''}
             </p>
           </div>
@@ -247,9 +249,10 @@ export function SessionQrDialog() {
               children={(field) => (
                 <Input
                   autoFocus
+                  aria-label="WhatsApp channel name"
                   onBlur={field.handleBlur}
                   onChange={(event) => field.handleChange(event.target.value)}
-                  placeholder="Session name"
+                  placeholder="Example: Sales WA or Support WA"
                   value={field.state.value}
                 />
               )}

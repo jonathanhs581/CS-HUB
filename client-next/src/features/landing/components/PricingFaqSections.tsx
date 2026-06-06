@@ -32,33 +32,54 @@ export function PricingSection() {
           {pricingPlans.map((plan) => (
             <div
               className={cn(
-                'rounded-2xl border p-6',
+                'flex rounded-2xl border p-6',
                 plan.featured
                   ? 'border-[#21a673] bg-[#173427]'
                   : 'border-white/12 bg-white/[0.04]',
               )}
               key={plan.name}
             >
-              <div className="flex items-center justify-between gap-3">
-                <h3 className="text-xl font-semibold">{plan.name}</h3>
-                {plan.featured ? (
-                  <span className="rounded-full bg-[#21a673] px-3 py-1 text-xs font-semibold text-white">
-                    Most practical
-                  </span>
-                ) : null}
-              </div>
-              <p className="mt-5 text-3xl font-semibold">{plan.price}</p>
-              <p className="mt-3 text-sm leading-7 text-white/65">
-                {plan.description}
-              </p>
-              <Separator className="my-6 bg-white/10" />
-              <div className="grid gap-3">
-                {plan.features.map((feature) => (
-                  <div className="flex items-start gap-3" key={feature}>
-                    <CheckIcon className="mt-0.5 size-4 text-[#71d8ae]" />
-                    <p className="text-sm text-white/78">{feature}</p>
+              <div className="flex min-h-[440px] w-full flex-col">
+                <div className="flex min-h-20 items-start justify-between gap-3">
+                  <div>
+                    <h3 className="text-xl font-semibold">{plan.name}</h3>
+                    <p className="mt-2 text-xs leading-5 text-white/55">
+                      {plan.bestFor}
+                    </p>
                   </div>
-                ))}
+                  {plan.featured ? (
+                    <span className="rounded-md bg-[#21a673] px-2.5 py-1 text-xs font-semibold text-white">
+                      Recommended
+                    </span>
+                  ) : null}
+                </div>
+                <p className="mt-5 text-3xl font-semibold">{plan.price}</p>
+                <p className="mt-3 min-h-14 text-sm leading-7 text-white/65">
+                  {plan.description}
+                </p>
+                <Separator className="my-6 bg-white/10" />
+                <div className="grid gap-3">
+                  {plan.features.map((feature) => (
+                    <div className="flex items-start gap-3" key={feature}>
+                      <CheckIcon className="mt-0.5 size-4 text-[#71d8ae]" />
+                      <p className="text-sm text-white/78">{feature}</p>
+                    </div>
+                  ))}
+                </div>
+                <a
+                  className={cn(
+                    buttonVariants({ variant: plan.featured ? 'default' : 'outline', size: 'sm' }),
+                    'mt-auto w-full',
+                    plan.featured
+                      ? 'bg-[#21a673] text-white hover:bg-[#1c9165]'
+                      : 'border-white/15 bg-white/5 text-white hover:bg-white/10 hover:text-white',
+                  )}
+                  href={SALES_WHATSAPP_URL}
+                  rel="noreferrer"
+                  target="_blank"
+                >
+                  Bahas pilot
+                </a>
               </div>
             </div>
           ))}
@@ -112,8 +133,9 @@ export function FinalCtaSection() {
               Siap melihat apakah workflow ini cocok untuk tim kamu?
             </h2>
             <p className="mt-5 max-w-2xl text-base leading-8 text-white/65">
-              Book demo singkat. Kita lihat cara tim kamu handle WhatsApp hari
-              ini, lalu setup pilot yang masuk akal.
+              Book demo singkat. Kita lihat volume chat, jumlah agent, dan
+              bottleneck WhatsApp hari ini, lalu putuskan pilot yang paling
+              kecil tapi bisa membuktikan value.
             </p>
           </div>
           <a

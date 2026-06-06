@@ -50,8 +50,9 @@ export function SolutionSection() {
             Tetap pakai WhatsApp. Operasionalnya yang dibuat rapi.
           </h2>
           <p className="mt-6 max-w-2xl text-base leading-8 text-[#52615a]">
-            CS-HUB memberi tim CS shared inbox, assignment, internal notes,
-            canned response, SLA tracking, dan monitoring dalam satu workspace.
+            CS-HUB tidak meminta customer pindah channel. Customer tetap chat
+            lewat WhatsApp, sementara tim internal bekerja dengan ticket,
+            assignment, notes, template, SLA, dan monitoring.
           </p>
         </div>
 
@@ -59,7 +60,7 @@ export function SolutionSection() {
           <div className="grid gap-3">
             {[
               ['Queue yang terlihat', 'Ticket baru langsung masuk ke daftar prioritas.'],
-              ['Agent yang jelas', 'Setiap percakapan punya owner dan status.'],
+              ['Owner chat yang jelas', 'Setiap percakapan punya agent, status, dan SLA.'],
               ['Konteks tetap utuh', 'Notes, media, dan riwayat tetap berada di ticket.'],
             ].map(([title, description]) => (
               <div className="rounded-xl border border-white/10 bg-white/6 p-4" key={title}>
@@ -121,7 +122,7 @@ export function FeatureSection() {
         <div className="mt-12 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
           {features.map((feature) => (
             <div
-              className="rounded-2xl border border-black/10 bg-white p-6 shadow-sm shadow-black/[0.03]"
+              className="rounded-xl border border-black/10 bg-white p-6 transition-colors hover:border-[#117a52]/30 hover:bg-[#fbfcf9]"
               key={feature.title}
             >
               <feature.icon className="size-6 text-[#117a52]" />
@@ -154,7 +155,7 @@ export function WorkflowSection() {
           <div className="grid gap-3">
             {workflowSteps.map((step, index) => (
               <div
-                className="grid grid-cols-[48px_1fr] items-center gap-4 rounded-xl border border-black/10 bg-[#f7f8f5] p-4"
+                className="grid grid-cols-[48px_1fr] items-center gap-4 rounded-xl border border-black/10 bg-white p-4"
                 key={step}
               >
                 <span className="grid size-10 place-items-center rounded-lg bg-[#17201b] text-sm font-semibold text-white">

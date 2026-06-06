@@ -189,7 +189,10 @@ export function ContactListPanel() {
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         {!selectedSessionId ? (
-          <EmptyContacts title="No session selected" />
+          <EmptyContacts
+            description="Choose a WhatsApp channel first. Tickets for that channel will appear here."
+            title="No channel selected"
+          />
         ) : contactsQuery.isPending ? (
           <ContactListLoading />
         ) : contactsQuery.isError ? (
@@ -211,8 +214,13 @@ export function ContactListPanel() {
           </div>
         ) : filteredContacts.length === 0 ? (
           <EmptyContacts
+            description={
+              visibleContacts.length === 0
+                ? 'New customer conversations will appear here after WhatsApp receives a message.'
+                : 'Try another search term, tag, or ticket status.'
+            }
             title={
-              visibleContacts.length === 0 ? 'No tickets found' : 'No results found'
+              visibleContacts.length === 0 ? 'No tickets yet' : 'No results found'
             }
           />
         ) : (
@@ -296,10 +304,11 @@ function ContactRow({
 }
 
 type EmptyContactsProps = {
+  description: string
   title: string
 }
 
-function EmptyContacts({ title }: EmptyContactsProps) {
+function EmptyContacts({ description, title }: EmptyContactsProps) {
   return (
     <div className="grid place-items-center px-4 py-14 text-center sm:px-5">
       <div className="grid max-w-52 gap-3">
@@ -309,7 +318,7 @@ function EmptyContacts({ title }: EmptyContactsProps) {
         <div className="grid gap-1">
           <p className="text-sm font-medium">{title}</p>
           <p className="text-xs text-muted-foreground">
-            Incoming conversations appear here after a session is selected.
+            {description}
           </p>
         </div>
       </div>

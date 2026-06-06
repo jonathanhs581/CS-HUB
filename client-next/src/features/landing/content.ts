@@ -19,10 +19,10 @@ export const navLinks = [
 ]
 
 export const problemPoints = [
-  'Chat customer kelewat.',
-  'Owner sulit melihat siapa menangani siapa.',
-  'Agent mengulang jawaban yang sama.',
-  'Tidak ada data response time.',
+  'Chat masuk tidak punya owner yang jelas.',
+  'Owner baru sadar ada masalah setelah customer komplain.',
+  'Agent mengulang jawaban yang sama sepanjang hari.',
+  'Tidak ada data response time untuk evaluasi tim.',
 ]
 
 export const audiences = [
@@ -95,10 +95,16 @@ export const features: LandingFeature[] = [
 
 export const workflowSteps = [
   'Book demo',
-  'Kami setup dashboard',
+  'Kami mapping alur CS kamu',
+  'Dashboard dan role disiapkan',
   'Bisnis scan WhatsApp sendiri',
-  'Invite agent',
-  'Mulai handle chat dari shared inbox',
+  'Tim mulai handle ticket dari shared inbox',
+]
+
+export const proofPoints = [
+  ['14 hari', 'pilot terarah sebelum komit panjang'],
+  ['1-2 jam', 'setup awal bersama founder'],
+  ['2-10 agent', 'range tim yang paling cocok sekarang'],
 ]
 
 export const pilotDeliverables = [
@@ -138,6 +144,7 @@ export const pricingPlans = [
     name: 'Starter',
     price: 'Rp499rb',
     description: 'Untuk bisnis kecil yang mulai merapikan operasional CS.',
+    bestFor: 'Owner yang ingin satu nomor WA lebih terkontrol.',
     features: [
       '1 nomor WhatsApp',
       'Sampai 3 agent',
@@ -151,6 +158,7 @@ export const pricingPlans = [
     name: 'Team',
     price: 'Rp999rb',
     description: 'Untuk tim yang butuh monitoring dan kontrol harian.',
+    bestFor: 'Tim CS aktif yang butuh assignment dan SLA.',
     featured: true,
     features: [
       'Sampai 2 nomor WhatsApp',
@@ -165,6 +173,7 @@ export const pricingPlans = [
     name: 'Business',
     price: 'Mulai Rp1,999jt',
     description: 'Untuk operasional yang butuh setup dan reporting lebih dekat.',
+    bestFor: 'Bisnis dengan beberapa nomor atau proses lebih kompleks.',
     features: [
       'Multi nomor WhatsApp',
       'Training tim',

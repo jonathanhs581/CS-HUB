@@ -155,7 +155,20 @@ export function SessionListPanel() {
         ) : sessions.length === 0 ? (
           <div className="grid gap-2 px-4 py-10 text-sm text-muted-foreground sm:px-5">
             <p className="font-medium text-foreground">No sessions yet</p>
-            <p>Create a WhatsApp channel from the session actions.</p>
+            <p>
+              Add the first channel, then scan QR from WhatsApp Linked Devices.
+            </p>
+            {canManageSessions ? (
+              <Button
+                className="mt-3 w-fit"
+                onClick={() => openQrDialog(null)}
+                size="sm"
+                type="button"
+              >
+                <PlusIcon className="size-4" />
+                Add channel
+              </Button>
+            ) : null}
           </div>
         ) : (
           sessions.map((session) => {

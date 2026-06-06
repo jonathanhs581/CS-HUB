@@ -41,5 +41,8 @@ desktop.ini
 npm-debug.log*
 crash.log
 
+# QA browser profiles (may contain cookies/session data)
+qa/**/pw-user-data/
+
 # Temp / diagnostic scripts
 temp_*.js
