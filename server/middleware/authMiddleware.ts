@@ -363,7 +363,7 @@ async function authMiddleware(req: import('express').Request, res: import('expre
     }
     next()
   } catch (err) {
-    console.error(`[AuthMiddleware] ❌ Auth failed for ${req.method} ${req.originalUrl}:`, (err as Error).message || err)
+    console.error(`[AuthMiddleware] Auth failed for ${req.method} ${req.path}:`, (err as Error).message || err)
     if ((err as any).reason) console.error(`[AuthMiddleware]    Reason:`, (err as any).reason)
     if ((err as any).code) console.error(`[AuthMiddleware]    Code:`, (err as any).code)
     return res.status(401).json({ error: 'Unauthorized' })
