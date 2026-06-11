@@ -1,0 +1,6 @@
+node_modules
+.env
+.env.*
+crash.log
+auth_sessions
+*.log

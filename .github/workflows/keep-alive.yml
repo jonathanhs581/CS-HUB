@@ -1,0 +1,50 @@
+name: Supabase Keep Alive
+
+on:
+  schedule:
+    # Run daily so the Free-tier Supabase project stays below the 7-day inactivity window.
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+
+jobs:
+  keep-alive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      KEEP_ALIVE_READY_URL: ${{ secrets.KEEP_ALIVE_READY_URL }}
+      SUPABASE_PROJECT_URL: ${{ secrets.SUPABASE_PROJECT_URL || secrets.SUPABASE_URL }}
+      SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY || secrets.SUPABASE_SERVICE_KEY }}
+    steps:
+      - name: Ping deployed backend readiness endpoint
+        if: ${{ env.KEEP_ALIVE_READY_URL != '' }}
+        run: |
+          response=$(curl --silent --show-error --output /tmp/keep-alive-ready.json --write-out "%{http_code}" \
+            "$KEEP_ALIVE_READY_URL")
+
+          if [ "$response" -ge 200 ] && [ "$response" -lt 300 ]; then
+            echo "Backend keep-alive berhasil (HTTP $response)"
+          else
+            echo "Backend keep-alive gagal (HTTP $response)"
+            exit 1
+          fi
+
+      - name: Ping Supabase REST API directly
+        if: ${{ env.SUPABASE_PROJECT_URL != '' && env.SUPABASE_SERVICE_ROLE_KEY != '' }}
+        run: |
+          response=$(curl --silent --show-error --output /tmp/keep-alive-supabase.json --write-out "%{http_code}" \
+            -H "apikey: $SUPABASE_SERVICE_ROLE_KEY" \
+            -H "Authorization: Bearer $SUPABASE_SERVICE_ROLE_KEY" \
+            "$SUPABASE_PROJECT_URL/rest/v1/system_settings?select=key&limit=1")
+
+          if [ "$response" -ge 200 ] && [ "$response" -lt 300 ]; then
+            echo "Supabase keep-alive berhasil (HTTP $response)"
+          else
+            echo "Supabase keep-alive gagal (HTTP $response)"
+            exit 1
+          fi
+
+      - name: Validate keep-alive secrets
+        if: ${{ env.KEEP_ALIVE_READY_URL == '' && (env.SUPABASE_PROJECT_URL == '' || env.SUPABASE_SERVICE_ROLE_KEY == '') }}
+        run: |
+          echo "Set KEEP_ALIVE_READY_URL or both SUPABASE_PROJECT_URL and SUPABASE_SERVICE_ROLE_KEY as GitHub Actions secrets."
+          exit 1

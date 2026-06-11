@@ -1,0 +1,62 @@
+# Dependencies
+node_modules/
+package-lock.json
+
+# Database
+server/wa_dashboard.db
+*.sqlite
+*.sqlite3
+*.db
+
+# Auth sessions (contains private keys)
+server/auth_sessions/
+server/media/
+
+# Build output
+client/dist/
+client-next/dist/
+
+# Environment
+.env
+.env.*
+!.env.example
+.env.local
+.env.*.local
+client/.env
+client/.env.*
+!client/.env.example
+client/.env.local
+client/.env.*.local
+server/.env
+server/.env.*
+!server/.env.example
+server/.env.local
+server/.env.*.local
+client-next/.env
+client-next/.env.*
+!client-next/.env.example
+client-next/.env.local
+client-next/.env.*.local
+.vercel/
+.railway/
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE
+.vscode/
+.idea/
+
+# Logs
+*.log
+npm-debug.log*
+crash.log
+server/crash.log
+
+# QA browser profiles (may contain cookies/session data)
+qa/**/pw-user-data/
+
+# Temp / diagnostic scripts
+temp_*.js

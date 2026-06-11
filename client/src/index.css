@@ -1,0 +1,164 @@
+@import "tailwindcss";
+
+/* ─── WhatsApp Dark Theme Palette ─── */
+:root {
+  --bg-sidebar: #111B21;
+  --bg-contact-list: #111B21;
+  --bg-contact-hover: #2A3942;
+  --bg-contact-active: #2A3942;
+  --bg-chat: #0B141A;
+  --bg-chat-header: #202C33;
+  --bg-bubble-sent: #005C4B;
+  --bg-bubble-received: #202C33;
+  --text-primary: #E9EDEF;
+  --text-secondary: #8696A0;
+  --accent-green: #00A884;
+  --border-color: #313D45;
+  --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
+}
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+body {
+  font-family: var(--font-sans);
+  background-color: var(--bg-sidebar);
+  color: var(--text-primary);
+  overflow: hidden;
+  height: 100vh;
+}
+
+#root {
+  height: 100vh;
+}
+
+/* ─── Main Layout: CSS Grid ─── */
+
+.app-layout {
+  display: grid;
+  height: 100vh;
+  overflow: hidden;
+  grid-template-columns: 1fr;
+}
+
+@media (min-width: 768px) {
+  .app-layout {
+    grid-template-columns: 200px 1fr;
+  }
+
+  .app-layout .panel-sidebar {
+    display: flex;
+  }
+}
+
+@media (min-width: 1024px) {
+  .app-layout {
+    grid-template-columns: 220px 320px 1fr;
+  }
+
+  .app-layout .panel-sidebar {
+    display: flex;
+  }
+}
+
+/* Panel base */
+.panel-sidebar,
+.panel-contacts,
+.panel-chat {
+  height: 100vh;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.panel-sidebar {
+  background: var(--bg-sidebar);
+  border-right: 1px solid var(--border-color);
+}
+
+.panel-contacts {
+  background: var(--bg-contact-list);
+  border-right: 1px solid var(--border-color);
+}
+
+.panel-chat {
+  background: var(--bg-chat);
+}
+
+/* ─── Mobile: one panel at a time ─── */
+@media (max-width: 767px) {
+  .app-layout .panel-sidebar {
+    display: none;
+  }
+
+  .app-layout .panel-chat {
+    display: none;
+  }
+
+  .app-layout .panel-contacts {
+    display: flex;
+  }
+
+  .app-layout.chat-active .panel-contacts {
+    display: none;
+  }
+
+  .app-layout.chat-active .panel-chat {
+    display: flex;
+  }
+}
+
+/* ─── Scrollbar ─── */
+::-webkit-scrollbar {
+  width: 5px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border-color);
+  border-radius: 10px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-secondary);
+}
+
+/* ─── Animations ─── */
+@keyframes fadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-fade-up {
+  animation: fadeUp 0.25s ease-out;
+}
+
+@keyframes pulse-ring {
+  0% {
+    box-shadow: 0 0 0 0 rgba(0, 168, 132, 0.5);
+  }
+
+  70% {
+    box-shadow: 0 0 0 6px rgba(0, 168, 132, 0);
+  }
+
+  100% {
+    box-shadow: 0 0 0 0 rgba(0, 168, 132, 0);
+  }
+}
+
+.status-pulse {
+  animation: pulse-ring 2s infinite;
+}

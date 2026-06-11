@@ -1,0 +1,14 @@
+title = "CS-HUB gitleaks configuration"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Documented placeholders and example values"
+regexes = [
+  '''sk_test_your_clerk_secret_key''',
+  '''pk_test_your_clerk_publishable_key''',
+  '''your-service-role-key-here''',
+  '''your-supabase-anon-key''',
+  '''postgresql://postgres:postgres@localhost:54322/power_ai\\?schema=public'''
+]

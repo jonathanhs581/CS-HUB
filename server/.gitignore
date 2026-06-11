@@ -1,0 +1,11 @@
+
+node_modules/
+.env
+wa_dashboard.db
+auth_sessions/
+crash.log
+media/*
+!media/.gitkeep
+test*.js
+diagnose*.js
+cleanup*.js

@@ -1,0 +1,58 @@
+{
+  "name": "wa-dashboard-server",
+  "version": "1.0.0",
+  "description": "Multi-WhatsApp Dashboard Backend",
+  "main": "index.ts",
+  "scripts": {
+    "start": "bun --no-env-file index.ts",
+    "dev": "tsx watch index.ts",
+    "test:tenant": "bun test tests/tenant-scope.static.test.js",
+    "typecheck": "tsc --noEmit",
+    "studio": "prisma studio",
+    "migrate:dev": "prisma migrate dev",
+    "migrate:deploy": "prisma migrate deploy",
+    "db:push": "prisma db push",
+    "prisma:generate": "prisma generate"
+  },
+  "dependencies": {
+    "@clerk/backend": "^1.34.0",
+    "@prisma/client": "^5.22.0",
+    "@sentry/node": "^10.54.0",
+    "@supabase/supabase-js": "^2.106.2",
+    "@whiskeysockets/baileys": "^6.17.16",
+    "compression": "^1.8.1",
+    "cors": "^2.8.6",
+    "dotenv": "^17.4.2",
+    "express": "^4.22.2",
+    "express-rate-limit": "^8.5.2",
+    "helmet": "^8.2.0",
+    "multer": "^2.1.1",
+    "qrcode": "^1.5.4",
+    "socket.io": "^4.8.3"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "overrides": {
+    "axios": "1.16.1",
+    "@clerk/shared": "3.47.6",
+    "file-type": "22.0.1",
+    "follow-redirects": "1.16.0",
+    "music-metadata": "11.12.3",
+    "protobufjs": "^7.5.8",
+    "uuid": "14.0.0",
+    "ws": "8.21.0"
+  },
+  "devDependencies": {
+    "@types/compression": "^1.8.1",
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.6",
+    "@types/multer": "^2.1.0",
+    "@types/node": "^25.9.1",
+    "@types/qrcode": "^1.5.6",
+    "prisma": "^5.22.0",
+    "ts-morph": "^28.0.0",
+    "tsx": "^4.22.3",
+    "typescript": "^6.0.3"
+  }
+}
