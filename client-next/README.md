@@ -1,6 +1,6 @@
-# Power AI
+# CS-HUB
 
-This is the TypeScript React client for Power AI. It keeps the existing backend contract and Clerk authentication flow while organizing the frontend into smaller feature folders with typed services, TanStack Query, Zustand, shadcn/ui, and Tailwind CSS.
+This is the TypeScript React client for CS-HUB. It keeps the existing backend contract and Clerk authentication flow while organizing the frontend into smaller feature folders with typed services, TanStack Query, Zustand, shadcn/ui, and Tailwind CSS.
 
 ## Stack
 

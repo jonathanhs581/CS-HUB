@@ -35,6 +35,9 @@ jobs:
       - name: Typecheck
         run: bun run typecheck
 
+      - name: Test ticket routing and tenant scope
+        run: bun test tests
+
       - name: Audit dependencies
         run: bun audit --audit-level=moderate
 

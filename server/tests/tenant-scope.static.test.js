@@ -8,11 +8,11 @@ const repoRoot = dirname(serverRoot)
 const defaultTenantId = '00000000-0000-0000-0000-000000000001'
 
 function readServer(relativePath) {
-  return readFileSync(join(serverRoot, relativePath), 'utf8')
+  return readFileSync(join(serverRoot, relativePath), 'utf8').replaceAll('\r\n', '\n')
 }
 
 function readRepo(relativePath) {
-  return readFileSync(join(repoRoot, relativePath), 'utf8')
+  return readFileSync(join(repoRoot, relativePath), 'utf8').replaceAll('\r\n', '\n')
 }
 
 describe('tenant productization guardrails', () => {
@@ -23,8 +23,8 @@ describe('tenant productization guardrails', () => {
     expect(existsSync(migrationOne)).toBe(true)
     expect(existsSync(migrationTwo)).toBe(true)
 
-    const addTenant = readFileSync(migrationOne, 'utf8')
-    const backfill = readFileSync(migrationTwo, 'utf8')
+    const addTenant = readFileSync(migrationOne, 'utf8').replaceAll('\r\n', '\n')
+    const backfill = readFileSync(migrationTwo, 'utf8').replaceAll('\r\n', '\n')
 
     expect(addTenant).toContain('CREATE TABLE "tenants"')
     expect(backfill).toContain(defaultTenantId)
